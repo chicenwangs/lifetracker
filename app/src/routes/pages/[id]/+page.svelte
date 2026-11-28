@@ -12,14 +12,18 @@
 	import IconPicker from '$lib/components/IconPicker.svelte';
 	import BottomSheet from '$lib/components/BottomSheet.svelte';
 	import { isPhone } from '$lib/client/phone';
-	import type { PageDTO, PageNode, UndoRef } from '$lib/types';
+	import type { PageDTO, PageNode, BacklinkDTO, UndoRef } from '$lib/types';
 
 	let { data } = $props();
 	const pg = $derived(data.page as PageDTO);
 	const tree = $derived(data.tree as PageNode[]);
+	const backlinks = $derived(data.backlinks as BacklinkDTO[]);
 	const phone = isPhone(); // the menu opens after mount: the phone sheet vs the desktop popover
 	let title = $state('');
 	let saveState = $state<'idle' | 'saving' | 'saved' | 'failed' | 'conflict'>('idle');
+	/** C2: open by default at 1-5 rows, closed above 5 (a page change resets it) */
+	// svelte-ignore state_referenced_locally
+	let blOpen = $state(backlinks.length > 0 && backlinks.length <= 5);
 	let editor: PageEditor | undefined = $state();
 	let menu = $state(false);
 	let moving = $state(false);
@@ -36,6 +40,7 @@
 		shownId = pg.id;
 		title = pg.title;
 		saveState = 'idle';
+		blOpen = backlinks.length > 0 && backlinks.length <= 5;
 	});
 
 	const rec = $derived(data.record);
@@ -235,6 +240,16 @@
 			showError(e);
 		}
 	}
+	/** C3/D-V4-32: the server sends the block's plain text; bold the target title wherever it appears */
+	function snipParts(snippet: string, target: string): { t: string; b: boolean }[] {
+		const needle = target.trim();
+		if (!needle) return [{ t: snippet, b: false }];
+		const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		return snippet
+			.split(new RegExp(`(${esc})`))
+			.map((t, i) => ({ t, b: i % 2 === 1 }))
+			.filter((p) => p.t);
+	}
 </script>
 
 <svelte:head><title>{pg.title || 'Untitled'} · Pages · Life Tracker</title></svelte:head>
@@ -414,8 +429,40 @@
 			</div>
 		{/if}
 		{#key pg.id}
-			<PageEditor bind:this={editor} page={pg} onstate={(s) => (saveState = s)} />
+			<PageEditor
+				bind:this={editor}
+				page={pg}
+				onstate={(s) => (saveState = s)}
+				onsaved={() => void invalidateAll().catch(() => {})}
+			/>
 		{/key}
+		{#if backlinks.length}
+			<!-- card 20 (DESIGN §2.5): read-only, inline, nothing journaled -->
+			<section class="backl" aria-labelledby="bl-h">
+				<h2 id="bl-h">
+					<button class="bl-toggle" type="button" aria-expanded={blOpen} onclick={() => (blOpen = !blOpen)}>
+						Linked from ({backlinks.length})
+						<span class="chev" aria-hidden="true">{blOpen ? '▾' : '▸'}</span>
+					</button>
+				</h2>
+				{#if blOpen}
+					<ul>
+						{#each backlinks as b (b.id)}
+							<li class:arch={b.archived}>
+								<a class="bl-a" href="/pages/{b.id}">
+									{#if b.icon}<span class="bl-ic" aria-hidden="true">{b.icon}</span>{/if}
+									<b>{b.title || 'Untitled'}</b>{#if b.archived}<span class="bl-arch"> · archived</span>{/if}
+								</a>
+								{#if b.snippet}<span class="bl-s"
+										>{#each snipParts(b.snippet, pg.title) as s, i (i)}{#if s.b}<b>{s.t}</b
+												>{:else}{s.t}{/if}{/each}</span
+									>{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</section>
+		{/if}
 	</div>
 </article>
 <svelte:window
@@ -684,5 +731,90 @@
 		align-items: center;
 		margin-bottom: 8px;
 		font-size: 13px;
+	}
+	/* card 20 (DESIGN §2.5): after the last block, under a --rule line; one row per source page */
+	.backl {
+		margin-top: 28px;
+		padding-top: 14px;
+		border-top: 1px solid var(--rule);
+	}
+	.backl h2 {
+		margin: 0 0 4px;
+		font-size: 13px;
+	}
+	.bl-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 24px;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--quiet);
+		font: inherit;
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.bl-toggle:hover {
+		color: var(--ink);
+	}
+	.backl ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.backl li {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 28px;
+		font-size: 13px;
+	}
+	.backl li.arch {
+		opacity: 0.55;
+	}
+	.bl-a {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		flex: none;
+		min-height: 24px;
+		color: var(--ink);
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.bl-a:hover b {
+		text-decoration: underline;
+	}
+	.bl-arch {
+		color: var(--quiet);
+		font-weight: 400;
+	}
+	.bl-s {
+		flex: 1;
+		min-width: 60px;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		color: var(--quiet);
+	}
+	/* card 20 C8: rows and the chevron are 48 dp on phone; the snippet gets its own line */
+	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		.bl-toggle {
+			min-height: 48px;
+			font-size: 15px;
+		}
+		.backl li {
+			flex-direction: column;
+			align-items: flex-start;
+			gap: 0;
+			font-size: 14px;
+		}
+		.bl-a {
+			min-height: 48px;
+		}
+		.bl-s {
+			width: 100%;
+		}
 	}
 </style>

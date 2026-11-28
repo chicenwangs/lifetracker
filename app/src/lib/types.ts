@@ -174,6 +174,14 @@ export interface PageDTO extends PageNode {
 	/** what the viewer may do: their own page, or a share (D-01: explicit only) */
 	access: 'owner' | 'edit' | 'view';
 }
+/** one source page that links to this page (card 20, D-V4-32); snippet = the linking block's plain text */
+export interface BacklinkDTO {
+	id: string;
+	title: string;
+	icon: string | null;
+	archived: boolean;
+	snippet: string;
+}
 
 // ---------- Databases (FEATURES PG-DB, DESIGN §7) ----------
 export interface DbProp {
