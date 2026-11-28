@@ -37,14 +37,16 @@ export function tree(ownerId: string): PageNode[] {
 	).map((r) => ({ id: r.id, parentId: r.parent_page_id, title: r.title, icon: r.icon })); // prettier-ignore
 }
 
-/** last opened live pages (phone All pages · Recent, and the `[[` picker with n = 10, DESIGN §2.4) */
+/** last opened live pages (phone All pages · Recent, and the `[[` picker with n = 10, DESIGN §2.4).
+ * `exclude` leaves one page out: the picker never offers the page being edited (D-V4-56). */
 export function recent(
 	ownerId: string,
 	n = 5,
+	exclude: string | null = null,
 ): { id: string; title: string; icon: string | null; parent: string | null; lastOpenedAt: string }[] {
 	return db()
-		.prepare(`SELECT p.id, p.title, p.icon, par.title AS parent, p.last_opened_at AS lastOpenedAt FROM pages p LEFT JOIN pages par ON par.id = p.parent_page_id AND par.deleted_at IS NULL WHERE p.owner_id = ? AND p.deleted_at IS NULL AND p.archived_at IS NULL AND p.last_opened_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM database_records r WHERE r.page_id = p.id) ORDER BY p.last_opened_at DESC LIMIT ?`)
-		.all(ownerId, n) as { id: string; title: string; icon: string | null; parent: string | null; lastOpenedAt: string }[]; // prettier-ignore
+		.prepare(`SELECT p.id, p.title, p.icon, par.title AS parent, p.last_opened_at AS lastOpenedAt FROM pages p LEFT JOIN pages par ON par.id = p.parent_page_id AND par.deleted_at IS NULL WHERE p.owner_id = ? AND p.deleted_at IS NULL AND p.archived_at IS NULL AND p.last_opened_at IS NOT NULL AND p.id != ? AND NOT EXISTS (SELECT 1 FROM database_records r WHERE r.page_id = p.id) ORDER BY p.last_opened_at DESC LIMIT ?`)
+		.all(ownerId, exclude ?? '', n) as { id: string; title: string; icon: string | null; parent: string | null; lastOpenedAt: string }[]; // prettier-ignore
 }
 
 /** ids of a page and everything under it (live rows) */

@@ -165,7 +165,7 @@
 						.map((h) => ({ id: h.id, title: h.title, icon: h.icon, archived: !!h.archived }))
 				: (
 						await get<{ pages: { id: string; title: string; icon: string | null; parent: string | null }[] }>(
-							'/api/pages/recent?n=10',
+							`/api/pages/recent?n=10&exclude=${encodeURIComponent(page.id)}`, // never a link to itself (D-V4-56)
 						)
 					).pages;
 			const items: MentionItem[] = rows.map((h) => ({ ...h, run: (e, r) => insertMention(e, r, h) }));

@@ -53,6 +53,12 @@ test('C10 the picker sits above the keyboard with 5 rows × 48 dp and no footer 
 	const rows = menu(page).locator('.rows');
 	expect((await rows.boundingBox())!.height).toBeLessThanOrEqual(5 * 48 + 1);
 	expect(await menu(page).getByRole('option').count()).toBeGreaterThan(5);
+	// D-V4-56: the page being edited is never offered, not even in Recent
+	await expect(
+		menu(page)
+			.getByRole('option')
+			.filter({ hasText: `Kb here ${tag}` }),
+	).toHaveCount(0);
 	// every row is 48 dp; no hint row is shown or read out
 	await expectTargets48(page);
 	await expect(menu(page).locator('.keys')).toBeHidden();

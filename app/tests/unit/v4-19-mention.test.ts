@@ -87,6 +87,17 @@ describe('v4 card 19 · [[ mention', () => {
 		expect((await getRecent('?n=10')).some((p) => p.id === theirs.id)).toBe(false);
 	});
 
+	it('C2 D-V4-56 recent leaves the page being edited out (a page never offers a link to itself)', async () => {
+		const other = page('Self other');
+		const here = page('Self here');
+		at(other.id, '2026-11-10T00:00:00Z');
+		at(here.id, '2026-11-12T00:00:00Z');
+		expect(pages.recent(me, 10).map((r) => r.id)).toEqual([here.id, other.id]);
+		expect(pages.recent(me, 10, here.id).map((r) => r.id)).toEqual([other.id]);
+		// and through the picker's route
+		expect((await getRecent(`?n=10&exclude=${here.id}`)).map((p) => p.id)).toEqual([other.id]);
+	});
+
 	it('C3 findByTitle carries the icon, and only my live pages (archived marked)', () => {
 		const net = page('Network map', null, '🗺️');
 		expect(pages.findByTitle(me, 'net')).toEqual([

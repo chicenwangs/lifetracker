@@ -157,8 +157,10 @@ test('C2 an empty query shows Recent with the icon and the parent title, last op
 	await expect(home).toHaveCount(1);
 	await expect(home).toContainText('🖥️');
 	await expect(home.locator('small')).toHaveCount(0); // nothing at top level
-	// last opened first: the page just opened leads, and nothing past 10
-	await expect(options(page).first()).toContainText(`Here ${tag}`);
+	// D-V4-56: the page being edited is never offered in Recent either
+	await expect(rowOf(`Here ${tag}`)).toHaveCount(0);
+	// last opened first: the newest other page leads, and nothing past 10
+	await expect(options(page).first()).toContainText(`Inbox ${tag}`);
 	expect(await options(page).count()).toBeLessThanOrEqual(10);
 });
 
