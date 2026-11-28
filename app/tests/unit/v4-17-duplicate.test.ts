@@ -141,7 +141,7 @@ describe('v4 card 17 · duplicate page', () => {
 		// never rewritten to the copy: the source's own id survives in the doc and resolves as the source
 		expect(JSON.stringify(pages.get(me, copy.id).doc)).toContain(`"pageId":"${src.id}"`);
 		expect(JSON.stringify(pages.get(me, copy.id).doc)).not.toContain(`"pageId":"${copy.id}"`);
-		expect(pages.get(me, copy.id).links[src.id]).toEqual({ title: 'Links', archived: false });
+		expect(pages.get(me, copy.id).links[src.id]).toEqual({ title: 'Links', icon: null, archived: false });
 	});
 
 	it('C4 database block: schema only (props + views, zero records), node points at the copy, configs remapped', () => {
@@ -269,11 +269,12 @@ describe('v4 card 17 · duplicate page', () => {
 		shares.put('page', me, src.id, shares.shareSchema.parse({ username: 'neina', permission: 'view' }));
 		const copy = duplicate(other, src.id);
 		const info = pages.get(other, copy.id, false);
-		expect(info.links[src.id]).toEqual({ title: 'Shared links', archived: false });
+		expect(info.links[src.id]).toEqual({ title: 'Shared links', icon: null, archived: false });
 		expect(info.links[secret.id]).toBeNull();
 		// the source owner still keeps its own view of its links
 		expect(pages.get(me, src.id, false).links[secret.id]).toEqual({
 			title: 'Secret target',
+			icon: null,
 			archived: false,
 		});
 	});

@@ -233,8 +233,8 @@ describe('C3 page_links is rebuilt for the copy; a source self-link stays on the
 		const flat = JSON.stringify(copied.doc);
 		expect(flat).toContain(`"pageId":"${src.id}"`);
 		expect(flat).not.toContain(`"pageId":"${copy.id}"`);
-		expect(copied.links[src.id]).toEqual({ title: 'Blind17 C3 source', archived: false });
-		expect(copied.links[target.id]).toEqual({ title: 'Blind17 C3 target', archived: false });
+		expect(copied.links[src.id]).toEqual({ title: 'Blind17 C3 source', icon: null, archived: false });
+		expect(copied.links[target.id]).toEqual({ title: 'Blind17 C3 target', icon: null, archived: false });
 		expect(rowsOf(src.id)).toEqual(srcLinks);
 	});
 });

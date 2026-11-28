@@ -977,9 +977,9 @@ test('v2 P3 Pages: tree, slash menu, internal link survives rename, pin cap, arc
 	await page.keyboard.press('Control+End');
 	await page.keyboard.press('Enter');
 	await page.keyboard.type('/link');
-	await page.keyboard.press('Enter');
-	await page.getByLabel('Search your pages').fill('Leg');
-	await page.getByRole('button', { name: 'Leg day' }).click();
+	await page.keyboard.press('Enter'); // card 19: inserts "[[" and opens the page picker
+	await page.keyboard.type('Leg');
+	await page.getByRole('listbox', { name: 'Link to page' }).getByRole('option').first().click();
 	await expect(page.locator('.state')).toContainText('Saved');
 	await page.goto(childUrl);
 	await expect(page.locator('.pm')).toBeVisible(); // hydrated (the editor mounts on the client)

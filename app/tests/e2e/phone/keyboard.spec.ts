@@ -77,8 +77,8 @@ test('Pages: "/" menu and link picker stay above the keyboard (#282)', async () 
 	await expect(menu).toBeVisible();
 	await onScreen(menu);
 	await menu.getByRole('option', { name: /Link to page/ }).click();
-	const picker = page.getByRole('dialog', { name: 'Link to page' });
-	await expect(picker.getByRole('button').nth(5)).toBeVisible();
+	const picker = page.getByRole('listbox', { name: 'Link to page' }); // card 19 replaced the old dialog
+	await expect(picker.getByRole('option').nth(4)).toBeVisible();
 	await onScreen(picker);
 });
 

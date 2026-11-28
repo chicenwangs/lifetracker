@@ -62,7 +62,7 @@ describe('Pages', () => {
 		pages.update(me, src.id, { doc: doc(p('see'), link(target.id)) });
 		pages.update(me, target.id, { title: 'Gym log' });
 		pages.move(me, target.id, src.id);
-		expect(pages.get(me, src.id).links[target.id]).toEqual({ title: 'Gym log', archived: false });
+		expect(pages.get(me, src.id).links[target.id]).toEqual({ title: 'Gym log', icon: null, archived: false });
 	});
 
 	it('doc round-trips; unknown nodes, unsafe links, images without alt are refused', () => {
@@ -117,7 +117,7 @@ describe('Pages', () => {
 		expect(treeIds()).not.toContain(a.id);
 		expect(search(me, 'recipes').map((h) => h.id)).toEqual([]);
 		expect(search(me, 'recipes', { includeArchived: true }).map((h) => h.id)).toEqual([a.id]);
-		expect(pages.get(me, src.id).links[a.id]).toEqual({ title: 'Old recipes', archived: true });
+		expect(pages.get(me, src.id).links[a.id]).toEqual({ title: 'Old recipes', icon: null, archived: true });
 		expect(pages.get(me, a.id).archived).toBe(true);
 	});
 
