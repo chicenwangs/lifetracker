@@ -147,6 +147,13 @@ async function slash(query: string, arrows = 0) {
 	await page.keyboard.press('Enter');
 }
 
+/** a repo file as text, whether the runner's cwd is app/ or the repo root */
+function repoText(rel: string): string {
+	const file = [join(process.cwd(), rel), join(process.cwd(), '..', rel)].find((f) => existsSync(f));
+	expect(file, rel).toBeTruthy();
+	return readFileSync(file!, 'utf8');
+}
+
 function hexToRgb(hex: string): string {
 	const h = hex.replace('#', '');
 	const n = Number.parseInt(h, 16);
@@ -283,10 +290,7 @@ test('C2 desktop: Grey/Blue/Yellow/Red render the DESIGN light/dark pairs from n
 	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
 
 	// the token table in docs/THEME.md carries the same pairs
-	const doc = ['docs/THEME.md', '../docs/THEME.md']
-		.map((f) => join(process.cwd(), f))
-		.find((f) => existsSync(f))!;
-	const md = readFileSync(doc, 'utf8').toLowerCase();
+	const md = repoText('docs/THEME.md').toLowerCase();
 	for (const [tone, pair] of Object.entries(TONES)) {
 		expect(md, tone).toContain(`--callout-${tone}-bg`);
 		expect(md, tone).toContain(pair.light[0]!);
@@ -294,6 +298,39 @@ test('C2 desktop: Grey/Blue/Yellow/Red render the DESIGN light/dark pairs from n
 		expect(md, tone).toContain(pair.dark[0]!);
 		expect(md, tone).toContain(pair.dark[1]!);
 	}
+
+	// no colour is hard-coded outside the pairs: app.css defines each pair once in :root and once in
+	// :root[data-theme='dark'], the callout CSS uses those tokens, and the node view names no colour
+	const css = repoText('app/src/app.css');
+	const darkAt = css.indexOf(":root[data-theme='dark']");
+	expect(darkAt).toBeGreaterThan(0);
+	const scopes = { light: css.slice(0, darkAt), dark: css.slice(darkAt) } as const;
+	for (const [tone, pair] of Object.entries(TONES)) {
+		for (const kind of ['bg', 'bar'] as const) {
+			const name = `--callout-${tone}-${kind}`;
+			for (const theme of themes) {
+				const want = pair[theme][kind === 'bg' ? 0 : 1];
+				const decls = [...scopes[theme].matchAll(new RegExp(`${name}\\s*:\\s*([^;]+);`, 'g'))].map((m) =>
+					m[1]!.trim().toLowerCase(),
+				);
+				expect(decls, `${name} ${theme}`).toEqual([want]);
+			}
+		}
+	}
+	const editorSrc = repoText('app/src/lib/editor/PageEditor.svelte');
+	const calloutRules = [...editorSrc.matchAll(/\.doc :global\(\.callout[^{]*\{[^}]*\}/g)].map((m) => m[0]);
+	expect(calloutRules.length).toBeGreaterThanOrEqual(5); // the box, its four tones and the emoji chrome
+	for (const rule of calloutRules) expect(rule).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+	for (const tone of Object.keys(TONES)) {
+		const rule = calloutRules.find((r) => r.includes(`.callout[data-tone='${tone}']`));
+		expect(rule, tone).toBeTruthy();
+		expect(rule).toContain(`--cal-bg: var(--callout-${tone}-bg)`);
+		expect(rule).toContain(`--cal-bar: var(--callout-${tone}-bar)`);
+	}
+	// the callout node view and the tone values it writes are colour-free too
+	expect(repoText('app/src/lib/editor/extensions.svelte.ts')).not.toMatch(
+		/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i,
+	);
 });
 
 // ---- C3 ----------------------------------------------------------------------------------------------------
@@ -742,10 +779,54 @@ test('C15 desktop: empty states, "Save failed · Retry" keeps the text, and a vi
 	// the saved toggle is still open (the state is part of the doc, not a view toggle)
 	const savedToggle = (await getPage(page, p.id)).doc.content.find((n) => n.type === 'toggle')!;
 	expect(savedToggle.attrs!.open).toBe(true);
+
+	// offline: the existing page save state (offline badge + "Save failed · Retry") keeps the text, and the
+	// retry after going back online saves it
+	await clickText(page.locator('.callout .cal-c > p'));
+	await page.keyboard.press('End');
+	await page.context().setOffline(true);
+	await expect(page.locator('.offline')).toBeVisible();
+	await expect(page.locator('.offline')).toContainText("changes aren't saved");
+	await page.keyboard.type(' offline', { delay: 20 });
+	await expect(page.getByRole('button', { name: 'Save failed \u00b7 Retry' })).toBeVisible();
+	await expect(page.locator('.callout')).toContainText(' offline'); // still in the editor
+	await page.context().setOffline(false);
+	await expect(page.locator('.offline')).toHaveCount(0);
+	// nothing reached the server while offline
+	expect(JSON.stringify((await getPage(page, p.id)).doc.content)).not.toContain(' offline');
+	await page.getByRole('button', { name: 'Save failed \u00b7 Retry' }).click();
+	await expect(saveState()).toContainText('Saved');
+	await docWhere(p.id, (d) => JSON.stringify(d).includes(' offline'));
+
 	// close it before sharing, so the shared page proves the viewer can expand it
 	await page.locator('.tog-chev').click();
 	await expect(page.locator('.tog')).toHaveAttribute('data-open', 'false');
 	await docWhere(p.id, (d) => d.find((n) => n.type === 'toggle')?.attrs?.open === false);
+
+	// loading: the page shell is server-rendered with no skeleton; the three blocks mount on the client
+	const noJs = await browser.newContext({
+		javaScriptEnabled: false,
+		storageState: await page.context().storageState(),
+		viewport: { width: 1440, height: 900 },
+	});
+	try {
+		const shell = await noJs.newPage();
+		await shell.goto(`/pages/${p.id}`);
+		// the authenticated page shell comes from the server (no JS needed): breadcrumbs, title field, menu
+		await expect(shell.locator('.pagev .bar')).toBeVisible();
+		await expect(shell.locator('.pagev .crumbs')).toContainText('Pages');
+		await expect(shell.locator('.pagev .bar').getByRole('button', { name: 'Page menu' })).toBeVisible();
+		await expect(shell.getByLabel('Page title')).toBeAttached();
+		await expect(shell.locator('.pagev .state')).toHaveText(''); // no save state before the editor mounts
+		const body = shell.locator('.doc');
+		await expect(body).toBeAttached();
+		expect(await body.evaluate((n) => n.childElementCount)).toBe(0); // empty until the client mounts
+		expect((await body.innerText()).trim()).toBe('');
+		await expect(shell.locator('.callout, .tog, .toc')).toHaveCount(0);
+		await expect(shell.locator('[class*="skeleton"], [aria-busy="true"]')).toHaveCount(0);
+	} finally {
+		await noJs.close();
+	}
 
 	// view-only: a partner sees all three, the toggle still expands, but no emoji picker and no tone action
 	partnerUser = `b18${Date.now().toString(36).slice(-8)}`;
