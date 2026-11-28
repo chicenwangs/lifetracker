@@ -1,5 +1,6 @@
-<!-- Pages editor (FEATURES §6 PG-EDIT/BLOCKS/SLASH/MOVE/INLINE/TABLE/LINK). Tiptap is not $state: created in
-     onMount, destroyed on teardown (ADR-002). Autosave ~600 ms after the last change; failed save keeps the text. -->
+<!-- Pages editor (FEATURES §6 PG-EDIT/BLOCKS/SLASH/MOVE/INLINE/TABLE/LINK). Tiptap is created in onMount and
+     destroyed on teardown; only its reference is raw state, so the template can read it and Tiptap never sees a proxy (ADR-002).
+     Autosave ~600 ms after the last change; failed save keeps the text. -->
 <script lang="ts">
 	import { askText } from '$lib/client/dialog.svelte';
 	import { backCloses } from '$lib/client/layers';
@@ -14,7 +15,18 @@
 	import Image from '@tiptap/extension-image';
 	import { patch, get, post } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
-	import { BlockKeys, DatabaseBlock, PageLink, Slash, blockOps, type SlashItem } from './extensions.svelte';
+	import {
+		BlockKeys,
+		Callout,
+		DatabaseBlock,
+		PageLink,
+		Slash,
+		TableOfContents,
+		Toggle,
+		CALLOUT_TONES,
+		blockOps,
+		type SlashItem,
+	} from './extensions.svelte';
 	import type { PageDTO } from '$lib/types';
 
 	let {
@@ -28,12 +40,16 @@
 	} = $props();
 
 	let el: HTMLDivElement | undefined = $state();
-	let editor: Editor | null = null;
+	let editor: Editor | null = $state.raw(null);
 	let revision = 0;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let pending = false;
 	let inTable = $state(false);
 	let marks = $state<Record<string, boolean>>({});
+	// card 18: the current block is a callout (its Colour control shows only then), and its tone
+	let inCallout = $state(false);
+	let tone = $state('yellow');
+	const canEdit = $derived(page.access !== 'view');
 
 	// ---------- "/" menu ----------
 	let picker = $state<{
@@ -52,6 +68,9 @@
 		{ title: 'Divider', hint: '---', run: (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run() },
 		{ title: 'Table', run: (e, r) => e.chain().focus().deleteRange(r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
 		{ title: 'Quote', run: (e, r) => e.chain().focus().deleteRange(r).toggleBlockquote().run() },
+		{ title: 'Callout', hint: 'Highlight a note', run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'callout', attrs: { emoji: '💡', tone: 'yellow' }, content: [{ type: 'paragraph' }] }).run() },
+		{ title: 'Toggle', hint: 'Hide details under a line', run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'toggle', attrs: { open: false }, content: [{ type: 'paragraph' }, { type: 'paragraph' }] }).run() },
+		{ title: 'Table of contents', hint: "List this page's headings", keys: 'toc', run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'toc' }).run() },
 		{ title: 'Code', run: (e, r) => e.chain().focus().deleteRange(r).toggleCodeBlock().run() },
 		{ title: 'Database', hint: 'table of records', run: (e, r) => { e.chain().focus().deleteRange(r).run(); void addDatabase(); } },
 		{ title: 'Link to page', hint: 'internal', run: (e, r) => { e.chain().focus().deleteRange(r).run(); picker = { q: '', hits: [], at: e.state.selection.from }; void findPages(''); } },
@@ -59,7 +78,10 @@
 		{ title: 'File', hint: 'upload', run: (e, r) => { e.chain().focus().deleteRange(r).run(); pickFile('file'); } },
 	]; // prettier-ignore
 	const items = (q: string) =>
-		ITEMS.filter((i) => i.title.toLowerCase().includes(q.toLowerCase())).slice(0, 14);
+		ITEMS.filter((i) => `${i.title} ${i.keys ?? ''}`.toLowerCase().includes(q.toLowerCase())).slice(
+			0,
+			ITEMS.length,
+		);
 
 	async function addDatabase() {
 		try {
@@ -180,6 +202,9 @@
 				Image.configure({ inline: false }),
 				PageLink.configure({ titles: page.links }),
 				DatabaseBlock,
+				Callout,
+				Toggle,
+				TableOfContents,
 				BlockKeys,
 				Slash.configure({ items }),
 			],
@@ -189,6 +214,8 @@
 			onUpdate: changed,
 			onTransaction: ({ editor: e }) => {
 				inTable = e.isActive('table');
+				inCallout = e.isActive('callout');
+				tone = String(e.getAttributes('callout').tone ?? 'yellow');
 				marks = { bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'), code: e.isActive('code'), link: e.isActive('link') };
 			},
 		}); // prettier-ignore
@@ -235,9 +262,15 @@
 		cmd((c) => c.extendMarkRange('link').setLink({ href }));
 	}
 	const op = (f: keyof typeof blockOps) => editor && (f === 'move' ? null : blockOps[f](editor.view));
+	// card 18 (D-V4-24): tone lives in today's block actions until card 29 moves it into the ⋮⋮ menu
+	const setTone = (v: string) => {
+		if (!editor || !editor.isEditable) return;
+		editor.chain().focus().updateAttributes('callout', { tone: v }).run();
+	};
 	// phone (#98): toolbar docks above the keyboard only while typing; block actions in one sheet
 	let typing = $state(false);
 	let blockMenu = $state(false);
+	let colourMenu = $state(false);
 	onMount(() => {
 		const dom = el?.querySelector('.pm');
 		const on = () => (typing = true);
@@ -323,6 +356,18 @@
 		>Duplicate</button
 	>
 	<button type="button" class="t desk" title="Delete block" onclick={() => op('remove')}>Delete block</button>
+	<!-- card 18 (D-V4-24): the callout tone, in today's desktop desk group (card 29 moves it to ⋮⋮) -->
+	{#if inCallout && canEdit}
+		<select
+			class="t desk"
+			aria-label="Colour"
+			title="Callout colour"
+			value={tone}
+			onchange={(e) => setTone(e.currentTarget.value)}
+		>
+			{#each CALLOUT_TONES as t (t.value)}<option value={t.value}>{t.label}</option>{/each}
+		</select>
+	{/if}
 	{#if inTable}
 		<span class="sep"></span>
 		<button type="button" class="t" onclick={() => cmd((c) => c.addRowAfter())}>+ Row</button>
@@ -346,17 +391,27 @@
 	}}
 />
 
-{#if blockMenu}
+{#if blockMenu && editor}
 	{@const run = (f: () => unknown) => () => (f(), editor?.commands.focus())}
 	<ActionSheet
 		title="Block"
 		actions={[
+			// card 18: the phone path for a callout's tone, only while it can be written
+			...(inCallout && editor.isEditable ? [{ label: 'Colour', run: () => (colourMenu = true) }] : []),
 			{ label: 'Move up', run: run(() => editor && blockOps.move(editor.view, -1)) },
 			{ label: 'Move down', run: run(() => editor && blockOps.move(editor.view, 1)) },
 			{ label: 'Duplicate', run: run(() => op('duplicate')) },
 			{ label: 'Delete block', danger: true, run: run(() => op('remove')) },
 		]}
 		onclose={() => (blockMenu = false)}
+	/>
+{/if}
+{#if colourMenu}
+	{@const run = (f: () => unknown) => () => (f(), editor?.commands.focus())}
+	<ActionSheet
+		title="Colour"
+		actions={CALLOUT_TONES.map((t) => ({ label: t.label, run: run(() => setTone(t.value)) }))}
+		onclose={() => (colourMenu = false)}
 	/>
 {/if}
 {#if picker}
@@ -625,6 +680,152 @@
 		border-left: 3px solid var(--rule);
 		margin-left: 0;
 		padding-left: 12px;
+	}
+	/* card 18 (DESIGN §2.3): callout tones come from the token pairs in app.css / THEME.md */
+	.doc :global(.callout) {
+		position: relative;
+		border-left: 3px solid var(--cal-bar);
+		border-radius: 10px;
+		background: var(--cal-bg);
+		padding: 6px 12px;
+		margin: 6px 0;
+	}
+	.doc :global(.callout[data-tone='grey']) {
+		--cal-bg: var(--callout-grey-bg);
+		--cal-bar: var(--callout-grey-bar);
+	}
+	.doc :global(.callout[data-tone='blue']) {
+		--cal-bg: var(--callout-blue-bg);
+		--cal-bar: var(--callout-blue-bar);
+	}
+	.doc :global(.callout[data-tone='yellow']) {
+		--cal-bg: var(--callout-yellow-bg);
+		--cal-bar: var(--callout-yellow-bar);
+	}
+	.doc :global(.callout[data-tone='red']) {
+		--cal-bg: var(--callout-red-bg);
+		--cal-bar: var(--callout-red-bar);
+	}
+	.doc :global(.callout .cal-emoji) {
+		display: block;
+		min-width: 24px;
+		min-height: 24px;
+		padding: 0;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--ink);
+		font: inherit;
+		font-size: 20px;
+		line-height: 1.2;
+		text-align: left;
+		cursor: pointer;
+	}
+	.doc :global(.callout .cal-emoji[hidden]) {
+		display: none;
+	}
+	.doc :global(.callout .cal-c > :first-child) {
+		margin-top: 0;
+	}
+	.doc :global(.tog) {
+		position: relative;
+		margin: 6px 0;
+	}
+	.doc :global(.tog-chev) {
+		position: absolute;
+		left: 0;
+		top: 2px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		padding: 0;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		color: var(--quiet);
+		font: inherit;
+		font-size: 13px;
+		line-height: 1;
+		cursor: pointer;
+	}
+	.doc :global(.tog-chev:hover) {
+		background: var(--pill);
+		color: var(--pill-ink);
+	}
+	.doc :global(.tog-c > :first-child) {
+		padding-left: 28px;
+	}
+	.doc :global(.tog-c > :not(:first-child)) {
+		margin-left: 24px;
+	}
+	.doc :global(.tog[data-open='false'] .tog-c > :not(:first-child)) {
+		display: none;
+	}
+	.doc :global(.tog-empty) {
+		color: var(--quiet);
+		pointer-events: none;
+	}
+	.doc :global(.toc) {
+		background: var(--ground);
+		border-radius: 10px;
+		padding: 8px 12px;
+		margin: 8px 0;
+	}
+	.doc :global(.toc-title) {
+		margin-bottom: 4px;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--quiet);
+	}
+	.doc :global(.toc-row) {
+		display: block;
+		width: 100%;
+		min-height: 24px;
+		padding: 2px 0;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		color: var(--ink);
+		font: inherit;
+		font-size: 14px;
+		text-align: left;
+		cursor: pointer;
+	}
+	.doc :global(.toc-row[data-level='2']) {
+		padding-left: 16px;
+	}
+	.doc :global(.toc-row[data-level='3']) {
+		padding-left: 32px;
+	}
+	.doc :global(.toc-row:hover) {
+		background: var(--pill-card);
+		color: var(--pill-ink);
+	}
+	.doc :global(.toc-empty) {
+		padding: 2px 0;
+		font-size: 13px;
+		color: var(--faint);
+	}
+	/* card 18 (DESIGN §0 line 11): chevron, callout emoji and every TOC row are 48 dp on phone */
+	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		.doc :global(.callout .cal-emoji),
+		.doc :global(.tog-chev) {
+			min-width: 48px;
+			min-height: 48px;
+		}
+		.doc :global(.tog-chev) {
+			top: 0;
+			font-size: 20px;
+		}
+		.doc :global(.tog-c > :first-child) {
+			padding-left: 52px;
+		}
+		.doc :global(.toc-row) {
+			min-height: 48px;
+			font-size: 15px;
+		}
 	}
 	.doc :global(pre) {
 		background: var(--pill);

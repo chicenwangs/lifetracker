@@ -50,6 +50,15 @@
 	--alert-ink: #8e2b26;
 	--ok-bg: #d3eece;
 	--ok-ink: #00003d;
+	/* callout tones (DESIGN §2.3 line 76, THEME.md). The only new colours v4 adds; every other block uses a token. */
+	--callout-grey-bg: #f3f2fa;
+	--callout-grey-bar: #6b6b8f;
+	--callout-blue-bg: #e3ecf7;
+	--callout-blue-bar: #2f5e8e;
+	--callout-yellow-bg: #faedb8;
+	--callout-yellow-bar: #8a6d00;
+	--callout-red-bg: #fbe3e1;
+	--callout-red-bar: #a83a35;
 	--heat: #00003d; /* week map fill */
 
 	--work-bg: #ced3ee;
@@ -150,6 +159,14 @@
 	--alert-ink: #f2a19c;
 	--ok-bg: #1e3b2c;
 	--ok-ink: #f3f1fa;
+	--callout-grey-bg: #201f48;
+	--callout-grey-bar: #8e8bb5;
+	--callout-blue-bg: #16304a;
+	--callout-blue-bar: #8db4da;
+	--callout-yellow-bg: #3a3416;
+	--callout-yellow-bar: #f3d053;
+	--callout-red-bg: #4a1f1d;
+	--callout-red-bar: #f2a19c;
 	--heat: #ced3ee;
 
 	--work-edge: #ced3ee;
