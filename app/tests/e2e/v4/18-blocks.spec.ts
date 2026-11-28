@@ -211,6 +211,14 @@ test('C4 clicking the callout emoji opens the card 16 picker and the picked emoj
 	await expect(picker).toBeVisible();
 	await savedAfter(page, id, () => picker.getByRole('button', { name: '📄', exact: true }).click());
 	await expect(page.getByRole('button', { name: 'Callout emoji' })).toHaveText('📄');
+	// the caller owns focus return (DESIGN §2.2): picking closes the picker and focuses the emoji button
+	await expect(page.getByRole('button', { name: 'Callout emoji' })).toBeFocused();
+	// Esc close returns focus too
+	await page.getByRole('button', { name: 'Callout emoji' }).click();
+	await expect(picker).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(picker).toBeHidden();
+	await expect(page.getByRole('button', { name: 'Callout emoji' })).toBeFocused();
 	await page.reload();
 	await expect(page.getByRole('button', { name: 'Callout emoji' })).toHaveText('📄');
 	const read = (await api(page, 'GET', `/api/pages/${id}`)).j as {
@@ -271,6 +279,26 @@ test('C5 C6 C7 the toggle starts closed, Enter toggles without splitting and the
 		page: { doc: { content: { type: string; attrs?: { open?: boolean } }[] } };
 	};
 	expect(read.page.doc.content[0]).toMatchObject({ type: 'toggle', attrs: { open: true } });
+});
+
+test('C7 C9 Enter in a toggle summary keeps the "/" menu working and never flips the toggle', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Toggle slash ${stamp()}`);
+	await page.goto(`/pages/${id}`);
+	await slash(page, '/toggle');
+	const tog = page.locator('.tog');
+	await expect(tog).toHaveAttribute('data-open', 'false');
+	// the slash menu owns Enter while it is open: the toggle's own Enter keymap must not run
+	await clickWait(page, tog.locator('.tog-c > p').first());
+	await page.keyboard.type('Summary /callout');
+	const menu = page.getByRole('listbox', { name: 'Insert block' });
+	await expect(menu).toBeVisible();
+	await page.keyboard.press('Enter');
+	await expect(menu).toBeHidden();
+	await expect(page.locator('.callout')).toHaveCount(1); // inserted, not swallowed
+	await expect(tog).toHaveAttribute('data-open', 'false'); // the toggle did not flip
+	await expect(tog.locator('.tog-c > p').first()).toHaveText('Summary');
 });
 
 test('C8 the TOC lists H1–H3 at 0/16/32 px, updates live and scrolls to the heading', async ({ page }) => {

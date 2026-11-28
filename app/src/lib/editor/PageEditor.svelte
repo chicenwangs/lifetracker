@@ -78,7 +78,10 @@
 		{ title: 'File', hint: 'upload', run: (e, r) => { e.chain().focus().deleteRange(r).run(); pickFile('file'); } },
 	]; // prettier-ignore
 	const items = (q: string) =>
-		ITEMS.filter((i) => `${i.title} ${i.keys ?? ''}`.toLowerCase().includes(q.toLowerCase())).slice(0, 18);
+		ITEMS.filter((i) => `${i.title} ${i.keys ?? ''}`.toLowerCase().includes(q.toLowerCase())).slice(
+			0,
+			ITEMS.length,
+		);
 
 	async function addDatabase() {
 		try {

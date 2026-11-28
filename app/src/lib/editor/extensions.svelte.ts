@@ -130,13 +130,17 @@ export const Callout = Node.create({
 			content.className = 'cal-c';
 			const host = document.createElement('div');
 			host.className = 'cal-pick';
+			// the picker's own keys never reach the editor keymaps underneath (Enter picks, it must not split or toggle)
+			host.addEventListener('keydown', (e) => e.stopPropagation());
 			dom.append(emoji, btn, content);
 			let cur = node;
 			let picker: ReturnType<typeof mount> | undefined;
-			const close = () => {
+			const close = (refocus = true) => {
 				if (picker) void unmount(picker);
 				picker = undefined;
 				host.remove();
+				// IconPicker leaves focus return to its caller (DESIGN §2.2)
+				if (refocus && !btn.hidden) btn.focus();
 			};
 			const paint = (n: PMNode) => {
 				cur = n;
@@ -175,7 +179,7 @@ export const Callout = Node.create({
 				// the chevron/emoji/picker chrome is ours; typing and selection inside the box go to ProseMirror
 				stopEvent: (e) => !content.contains(e.target as DomNode),
 				ignoreMutation: (m) => !content.contains(m.target as DomNode),
-				destroy: close,
+				destroy: () => close(false),
 			};
 		};
 	},
@@ -202,6 +206,11 @@ export const Toggle = Node.create({
 	addKeyboardShortcuts() {
 		return {
 			Enter: () => {
+				// the "/" menu (or the callout emoji picker) owns Enter while it is open
+				if (document.querySelector('[data-slash]')) return false;
+				const active = document.activeElement;
+				if (active instanceof Element && active.closest('button, input, select, textarea, [role="dialog"]'))
+					return false;
 				const { editor } = this;
 				const sel = editor.state.selection.$from;
 				if (!sel.parent.isTextblock) return false;
@@ -406,6 +415,8 @@ export interface SlashItem {
 /** "/" menu (PG-SLASH). Esc / cancel leaves "/text" as plain text. Not inside code. */
 export const Slash = Extension.create<{ items: (q: string) => SlashItem[] }>({
 	name: 'slash',
+	// the menu owns Enter while it is open: run before the toggle's Enter keymap (priority 1000)
+	priority: 2000,
 	addOptions: () => ({ items: () => [] }),
 	addProseMirrorPlugins() {
 		const items = this.options.items;
