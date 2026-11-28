@@ -1,5 +1,6 @@
-<!-- Pages editor (FEATURES §6 PG-EDIT/BLOCKS/SLASH/MOVE/INLINE/TABLE/LINK). Tiptap is not $state: created in
-     onMount, destroyed on teardown (ADR-002). Autosave ~600 ms after the last change; failed save keeps the text. -->
+<!-- Pages editor (FEATURES §6 PG-EDIT/BLOCKS/SLASH/MOVE/INLINE/TABLE/LINK). Tiptap is created in onMount and
+     destroyed on teardown; only its reference is raw state, so the template can read it and Tiptap never sees a proxy (ADR-002).
+     Autosave ~600 ms after the last change; failed save keeps the text. -->
 <script lang="ts">
 	import { askText } from '$lib/client/dialog.svelte';
 	import { backCloses } from '$lib/client/layers';
@@ -39,7 +40,7 @@
 	} = $props();
 
 	let el: HTMLDivElement | undefined = $state();
-	let editor: Editor | null = null;
+	let editor: Editor | null = $state.raw(null);
 	let revision = 0;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let pending = false;
