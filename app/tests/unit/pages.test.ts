@@ -67,7 +67,14 @@ describe('Pages', () => {
 
 	it('doc round-trips; unknown nodes, unsafe links, images without alt are refused', () => {
 		const a = page('A');
-		const d = doc({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Hi', marks: [{ type: 'bold' }] }] }, p('x'));
+		const d = doc(
+			{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Hi', marks: [{ type: 'bold' }] }] },
+			p('x'),
+			// card 18 blocks ride the same save path
+			{ type: 'callout', attrs: { emoji: '💡', tone: 'yellow' }, content: [p('note')] },
+			{ type: 'toggle', attrs: { open: true }, content: [p('summary'), p('body')] },
+			{ type: 'toc' },
+		);
 		pages.update(me, a.id, { doc: d });
 		expect(pages.get(me, a.id).doc).toEqual(d);
 		expect(() => pages.update(me, a.id, { doc: doc({ type: 'iframe' }) })).toThrow(/unknown block type/);

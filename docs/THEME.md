@@ -33,9 +33,15 @@ Caveman doc. Cosmetic only: no behaviour, data or API change. Values live in `ap
 | `--ground` | #F3F2FA | #201F48 | soft fills, tab track |
 | `--rule` | #E3E4F0 | #2C2B55 | grid lines |
 | `--alert-bg/ink` | #FBE3E1 / #8E2B26 | #4A1F1D / #F2A19C | `.alert` |
+| `--callout-grey-bg/bar` | #F3F2FA / #6B6B8F | #201F48 / #8E8BB5 | callout tone Grey |
+| `--callout-blue-bg/bar` | #E3ECF7 / #2F5E8E | #16304A / #8DB4DA | callout tone Blue |
+| `--callout-yellow-bg/bar` | #FAEDB8 / #8A6D00 | #3A3416 / #F3D053 | callout tone Yellow (the default) |
+| `--callout-red-bg/bar` | #FBE3E1 / #A83A35 | #4A1F1D / #F2A19C | callout tone Red |
 | `--ok-bg/ink` | #D3EECE / #00003D | #1E3B2C / #F3F1FA | `.ok-note` |
 | `--danger` | #A83A35 | #F2A19C | `.btn.danger` |
 | `--heat` | #00003D | #CED3EE | week map fill |
+
+The four callout tone pairs are the only colours v4 adds (DESIGN §0 line 9, §2.3 line 76); callout CSS uses the tokens only. The block's text stays `--ink`.
 
 ## Types — same chips both themes
 bg / ink (text on chip) / edge (on a plain card):

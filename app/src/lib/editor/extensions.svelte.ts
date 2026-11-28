@@ -1,12 +1,14 @@
 // Tiptap pieces for Pages (ADR-002): internal page link node, "/" menu, block operations.
-import { Extension, Node } from '@tiptap/core';
+import { Extension, Node, type Editor } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
-import { NodeSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
-import type { EditorView } from '@tiptap/pm/view';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { NodeSelection, Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { Suggestion } from '@tiptap/suggestion';
 import { mount, unmount } from 'svelte';
 import SlashMenu from './SlashMenu.svelte';
 import DatabaseView from '$lib/database/DatabaseView.svelte';
+import IconPicker from '$lib/components/IconPicker.svelte';
 
 /** internal link by page id (PG-10): shows the page's CURRENT title, or "unavailable". Titles come from storage. */
 export const PageLink = Node.create<{ titles: Record<string, { title: string; archived: boolean } | null> }>({
@@ -72,6 +74,281 @@ export const DatabaseBlock = Node.create({
 	},
 });
 
+/** card 18 (D-V4-24): the four callout tones, in DESIGN §2.3 order. Values are the only ones the UI writes. */
+export const CALLOUT_TONES = [
+	{ value: 'grey', label: 'Grey' },
+	{ value: 'blue', label: 'Blue' },
+	{ value: 'yellow', label: 'Yellow' },
+	{ value: 'red', label: 'Red' },
+] as const;
+
+/** set one node's attrs from a node view or command; one dispatch, so it lands in the editor history */
+function setNodeAttrs(editor: Editor, pos: number, attrs: Record<string, unknown>) {
+	const node = editor.state.doc.nodeAt(pos);
+	if (!node) return;
+	editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs }));
+}
+/** the DOM Node type; `Node` here is Tiptap's extension class */
+type DomNode = Parameters<Element['contains']>[0];
+
+/** callout (DESIGN §2.3): tone box + emoji, holds paragraphs and lists */
+export const Callout = Node.create({
+	name: 'callout',
+	group: 'block',
+	content: 'block+',
+	defining: true,
+	draggable: false,
+	addAttributes: () => ({ emoji: { default: '💡' }, tone: { default: 'yellow' } }),
+	parseHTML: () => [
+		{
+			tag: 'div[data-callout]',
+			getAttrs: (el) => {
+				const d = (el as HTMLElement).dataset;
+				return { emoji: d.emoji || '💡', tone: d.tone || 'yellow' };
+			},
+		},
+	],
+	renderHTML: ({ node, HTMLAttributes }) => [
+		'div',
+		{ ...HTMLAttributes, 'data-callout': '', 'data-tone': node.attrs.tone, 'data-emoji': node.attrs.emoji },
+		0,
+	],
+	addNodeView() {
+		return ({ node, editor, getPos }) => {
+			const dom = document.createElement('div');
+			dom.className = 'callout';
+			const emoji = document.createElement('span');
+			emoji.className = 'cal-emoji';
+			emoji.setAttribute('role', 'img');
+			emoji.setAttribute('aria-label', 'Callout emoji');
+			const btn = document.createElement('button');
+			btn.type = 'button';
+			btn.className = 'cal-emoji';
+			btn.setAttribute('aria-label', 'Callout emoji');
+			btn.contentEditable = 'false';
+			const content = document.createElement('div');
+			content.className = 'cal-c';
+			const host = document.createElement('div');
+			host.className = 'cal-pick';
+			dom.append(emoji, btn, content);
+			let cur = node;
+			let picker: ReturnType<typeof mount> | undefined;
+			const close = () => {
+				if (picker) void unmount(picker);
+				picker = undefined;
+				host.remove();
+			};
+			const paint = (n: PMNode) => {
+				cur = n;
+				dom.dataset.tone = String(n.attrs.tone ?? 'yellow');
+				const e = String(n.attrs.emoji ?? '💡');
+				emoji.textContent = e;
+				btn.textContent = e;
+				emoji.hidden = editor.isEditable;
+				btn.hidden = !editor.isEditable;
+			};
+			btn.addEventListener('mousedown', (e) => e.preventDefault());
+			btn.addEventListener('click', () => {
+				if (picker) return close();
+				dom.append(host);
+				picker = mount(IconPicker, {
+					target: host,
+					props: {
+						value: String(cur.attrs.emoji ?? '💡'),
+						onpick: (e: string | null) => {
+							close();
+							const pos = getPos();
+							if (typeof pos === 'number') setNodeAttrs(editor, pos, { emoji: e ?? '💡' });
+						},
+						onclose: close,
+					},
+				});
+			});
+			paint(node);
+			return {
+				dom,
+				contentDOM: content,
+				update(updated: PMNode) {
+					paint(updated);
+					return true;
+				},
+				// the chevron/emoji/picker chrome is ours; typing and selection inside the box go to ProseMirror
+				stopEvent: (e) => !content.contains(e.target as DomNode),
+				ignoreMutation: (m) => !content.contains(m.target as DomNode),
+				destroy: close,
+			};
+		};
+	},
+});
+
+/** toggle (DESIGN §2.3): summary paragraph + collapsible body; `open` lives in the node attrs (PLAN §2 item 5) */
+export const Toggle = Node.create({
+	name: 'toggle',
+	group: 'block',
+	content: 'paragraph block*',
+	defining: true,
+	draggable: false,
+	// Enter on the summary toggles instead of splitting: run before StarterKit's splitBlock
+	priority: 1000,
+	addAttributes: () => ({ open: { default: false } }),
+	parseHTML: () => [
+		{ tag: 'div[data-toggle]', getAttrs: (el) => ({ open: (el as HTMLElement).dataset.open === 'true' }) },
+	],
+	renderHTML: ({ node, HTMLAttributes }) => [
+		'div',
+		{ ...HTMLAttributes, 'data-toggle': '', 'data-open': node.attrs.open ? 'true' : 'false' },
+		0,
+	],
+	addKeyboardShortcuts() {
+		return {
+			Enter: () => {
+				const { editor } = this;
+				const sel = editor.state.selection.$from;
+				if (!sel.parent.isTextblock) return false;
+				for (let d = 1; d < sel.depth; d++) {
+					const at = sel.node(d);
+					if (at.type.name !== 'toggle' || sel.index(d) !== 0) continue;
+					const pos = sel.before(d);
+					const n = editor.state.doc.nodeAt(pos);
+					if (!n) return false;
+					setNodeAttrs(editor, pos, { open: !n.attrs.open });
+					return true;
+				}
+				return false;
+			},
+		};
+	},
+	/** an open toggle with a blank first body paragraph shows the empty-body line (a widget: real DOM text, not saved) */
+	addProseMirrorPlugins() {
+		return [
+			new Plugin({
+				key: new PluginKey('toggleEmpty'),
+				props: {
+					decorations(state) {
+						const out: Decoration[] = [];
+						state.doc.descendants((node, pos) => {
+							if (node.type.name !== 'toggle' || !node.attrs.open || node.childCount < 2) return;
+							const body = node.child(1);
+							if (!body.isTextblock || body.content.size > 0) return;
+							const at = pos + 1 + (node.firstChild?.nodeSize ?? 0) + 1;
+							const span = document.createElement('span');
+							span.className = 'tog-empty';
+							span.contentEditable = 'false';
+							span.textContent = 'Empty toggle. Type or drop blocks inside.';
+							out.push(Decoration.widget(at, span, { side: -1 }));
+						});
+						return DecorationSet.create(state.doc, out);
+					},
+				},
+			}),
+		];
+	},
+	addNodeView() {
+		return ({ node, editor, getPos }) => {
+			const dom = document.createElement('div');
+			dom.className = 'tog';
+			const chev = document.createElement('button');
+			chev.type = 'button';
+			chev.className = 'tog-chev';
+			chev.contentEditable = 'false';
+			const content = document.createElement('div');
+			content.className = 'tog-c';
+			dom.append(chev, content);
+			let cur = node;
+			let localOpen = !!node.attrs.open; // view-only pages expand without editing the doc
+			const paint = () => {
+				const open = editor.isEditable ? !!cur.attrs.open : localOpen;
+				dom.dataset.open = open ? 'true' : 'false';
+				chev.textContent = open ? '▾' : '▸';
+				chev.setAttribute('aria-expanded', open ? 'true' : 'false');
+				const summary = (cur.firstChild?.textContent ?? '').trim() || 'toggle';
+				chev.setAttribute('aria-label', `${open ? 'Collapse' : 'Expand'} ${summary}`);
+			};
+			chev.addEventListener('mousedown', (e) => e.preventDefault());
+			chev.addEventListener('click', () => {
+				const pos = getPos();
+				if (typeof pos === 'number' && editor.isEditable)
+					setNodeAttrs(editor, pos, { open: !cur.attrs.open });
+				else {
+					localOpen = !localOpen;
+					paint();
+				}
+			});
+			paint();
+			return {
+				dom,
+				contentDOM: content,
+				update(updated: PMNode) {
+					cur = updated;
+					paint();
+					return true;
+				},
+				stopEvent: (e) => !content.contains(e.target as DomNode),
+				ignoreMutation: (m) => !content.contains(m.target as DomNode),
+			};
+		};
+	},
+});
+
+/** table of contents (DESIGN §2.3): read-only live list of the page's H1–H3, click scrolls */
+export const TableOfContents = Node.create({
+	name: 'toc',
+	group: 'block',
+	atom: true,
+	selectable: true,
+	draggable: false,
+	parseHTML: () => [{ tag: 'div[data-toc]' }],
+	renderHTML: () => ['div', { 'data-toc': '' }],
+	addNodeView() {
+		return ({ editor }) => {
+			const dom = document.createElement('div');
+			dom.className = 'toc';
+			dom.contentEditable = 'false';
+			const title = document.createElement('div');
+			title.className = 'toc-title';
+			title.textContent = 'On this page';
+			const rows = document.createElement('div');
+			rows.className = 'toc-rows';
+			dom.append(title, rows);
+			const draw = () => {
+				rows.replaceChildren();
+				const hs: { level: number; text: string; pos: number }[] = [];
+				editor.state.doc.descendants((n, pos) => {
+					if (n.type.name === 'heading' && n.attrs.level >= 1 && n.attrs.level <= 3)
+						hs.push({ level: n.attrs.level, text: n.textContent, pos });
+				});
+				if (!hs.length) {
+					const none = document.createElement('div');
+					none.className = 'toc-empty';
+					none.textContent = 'Add headings to fill this';
+					rows.append(none);
+					return;
+				}
+				for (const h of hs) {
+					const b = document.createElement('button');
+					b.type = 'button';
+					b.className = 'toc-row';
+					b.dataset.level = String(h.level);
+					b.textContent = h.text || 'Untitled heading';
+					b.addEventListener('click', () => {
+						const at = editor.view.nodeDOM(h.pos);
+						if (at instanceof HTMLElement) at.scrollIntoView({ block: 'center' });
+					});
+					rows.append(b);
+				}
+			};
+			draw();
+			editor.on('transaction', draw);
+			return {
+				dom,
+				stopEvent: () => true,
+				ignoreMutation: () => true,
+				destroy: () => editor.off('transaction', draw),
+			};
+		};
+	},
+});
+
 /** keep undo groups apart: a block op right after typing must undo on its own (ADR-002 finding) */
 const send = (view: EditorView, tr: Transaction) => view.dispatch(closeHistory(tr));
 function current(state: EditorState) {
@@ -121,6 +398,8 @@ export const BlockKeys = Extension.create({
 export interface SlashItem {
 	title: string;
 	hint?: string;
+	/** extra search words: "/toc" must find "Table of contents" */
+	keys?: string;
 	run: (editor: import('@tiptap/core').Editor, range: { from: number; to: number }) => void;
 }
 
