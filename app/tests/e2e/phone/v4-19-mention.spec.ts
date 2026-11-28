@@ -113,3 +113,19 @@ test('C10 typing filters on phone, the create row is there, and tapping it makes
 	};
 	expect(tree.tree.find((n) => n.title === title)?.parentId).toBe(id);
 });
+
+test('C12 a drop after [[ opened shows the offline line on phone and sends nothing', async ({ page }) => {
+	await mk(page);
+	await page.getByLabel('Page content').click();
+	await page.keyboard.type('[[');
+	await expect(menu(page).getByRole('option').first()).toBeVisible(); // Recent is loaded
+	let fired = 0;
+	page.on('request', (r) => /\/api\/pages\/(find|recent)/.test(r.url()) && fired++);
+	await page.context().setOffline(true);
+	await expect(menu(page)).toContainText("You're offline");
+	await expect(menu(page).getByRole('option')).toHaveCount(0);
+	await page.keyboard.type('abc');
+	await page.waitForTimeout(300);
+	expect(fired).toBe(0);
+	await page.context().setOffline(false);
+});

@@ -368,6 +368,92 @@ test('C11 the page own undo removes an inserted link after the save; a link inse
 	await expect(page.locator('.pm')).not.toContainText('Undo target'); // the link and its query text are gone
 });
 
+test('C5 leaving the page mid-create still makes the child, and the toast says no link was added', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Nav mid ${stamp()}`);
+	const title = `Nav mid child ${stamp()}`;
+	await page.goto(`/pages/${id}`);
+	// hold the create POST: the response lands after the user has already left the page
+	let release!: () => void;
+	const gate = new Promise<void>((ok) => (release = ok));
+	let held = false;
+	await page.route('**/api/pages', async (r) => {
+		if (r.request().method() !== 'POST') return r.continue();
+		held = true;
+		await gate;
+		await r.continue();
+	});
+	await page.locator('.pm').click();
+	await page.keyboard.type(`[[${title}`);
+	await expect(options(page).first()).toContainText('+ Create page');
+	await page.keyboard.press('Enter');
+	await expect.poll(() => held).toBe(true);
+	// leave the page (client-side) while the POST is still in flight
+	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Pages' }).click();
+	await expect(page).toHaveURL(/\/pages$/);
+	release();
+	await expect(page.locator('.toast')).toContainText(`Created "${title}" · no link (you left the page)`);
+	// the child exists under the source page, and the source never got a link node
+	const tree = (await api(page, 'GET', '/api/pages')).j as {
+		tree: { id: string; parentId: string | null; title: string }[];
+	};
+	expect(tree.tree.find((n) => n.title === title)?.parentId).toBe(id);
+	const saved = (await api(page, 'GET', `/api/pages/${id}`)).j as { page: { doc: unknown } };
+	expect(JSON.stringify(saved.page.doc)).not.toContain('pageLink');
+	await page.unroute('**/api/pages');
+});
+
+test('C5 Undo after leaving the page also drops the saved link (no lingering "Unavailable page")', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Nav undo ${stamp()}`);
+	const title = `Nav undo child ${stamp()}`;
+	await page.goto(`/pages/${id}`);
+	await page.locator('.pm').click();
+	await page.keyboard.type(`[[${title}`);
+	await expect(options(page).first()).toContainText('+ Create page');
+	await savedAfter(page, id, () => page.keyboard.press('Enter'));
+	await expect(page.locator('a.pl')).toContainText(title);
+	// the link is on the saved page before we leave
+	const before = (await api(page, 'GET', `/api/pages/${id}`)).j as { page: { doc: unknown } };
+	expect(JSON.stringify(before.page.doc)).toContain('pageLink');
+	// leave the page, then use the app-level toast Undo (no editor is mounted any more)
+	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Pages' }).click();
+	await expect(page).toHaveURL(/\/pages$/);
+	const unlinked = page.waitForResponse(
+		(r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/pages/${id}`) && r.ok(),
+	);
+	await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+	await unlinked; // the server-side node removal landed before we look again
+	// back on the source: the node is gone from the saved doc, so no chip and no "Unavailable page"
+	await page.goto(`/pages/${id}`);
+	await expect(page.locator('a.pl')).toHaveCount(0);
+	await expect(page.locator('.pm')).not.toContainText('Unavailable page');
+	const after = (await api(page, 'GET', `/api/pages/${id}`)).j as { page: { doc: unknown } };
+	expect(JSON.stringify(after.page.doc)).not.toContain('pageLink');
+});
+
+test('C12 a connection drop after [[ opened shows the offline line and sends nothing', async ({ page }) => {
+	const id = await mkPage(page, `Drop mention ${stamp()}`);
+	await page.goto(`/pages/${id}`);
+	await page.locator('.pm').click();
+	await page.keyboard.type('[[');
+	await expect(options(page).first()).toBeVisible(); // Recent is loaded
+	let fired = 0;
+	page.on('request', (r) => /\/api\/pages\/(find|recent)/.test(r.url()) && fired++);
+	await page.context().setOffline(true);
+	await expect(menu(page)).toContainText("You're offline");
+	await expect(options(page)).toHaveCount(0);
+	await page.keyboard.type('abc');
+	await page.waitForTimeout(300);
+	expect(fired).toBe(0); // no search leaves the device
+	await page.context().setOffline(false);
+	await page.keyboard.type('x'); // back online: the search runs again
+	await expect(options(page).first()).toBeVisible();
+	await expect(menu(page)).not.toContainText("You're offline");
+});
+
 test.describe('C12 loading and error states', () => {
 	// page.route must see the API fetches; the app's shell service worker would answer them itself
 	test.use({ serviceWorkers: 'block' });
@@ -403,8 +489,16 @@ test.describe('C12 loading and error states', () => {
 		await expect(page.locator('.toast')).toContainText('Request failed (500)');
 		await expect(menu(page).locator('.alert, [role=alert]')).toHaveCount(0); // no inline alert or Retry in the picker
 		await expect(menu(page)).toBeVisible();
-		expect(await options(page).allInnerTexts()).toEqual(before);
+		// the page rows stay as they were; the create row follows the visible "[[Delayx", never "Delay"
+		const after = await options(page).allInnerTexts();
+		expect(after.filter((t) => !t.includes('+ Create page'))).toEqual(
+			before.filter((t) => !t.includes('+ Create page')),
+		);
+		await expect(options(page).filter({ hasText: '+ Create page' })).toContainText('+ Create page "Delayx"');
 		await page.unroute('**/api/pages/find*');
+		// and it really makes the page it names
+		await options(page).filter({ hasText: '+ Create page' }).click();
+		await expect(page.locator('.toast')).toContainText('Created "Delayx"');
 	});
 });
 

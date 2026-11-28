@@ -122,24 +122,63 @@
 		});
 		if (hit[0]) e.chain().focus().deleteRange(hit[0]).run();
 	}
+	/** this target's link nodes removed from a doc, or `changed: false` */
+	function stripLinks(nodes: unknown[], id: string): { content: unknown[]; changed: boolean } {
+		let changed = false;
+		const content = nodes.flatMap((n) => {
+			const o = n as { type?: string; attrs?: { pageId?: string }; content?: unknown[] };
+			if (o.type === 'pageLink' && o.attrs?.pageId === id) {
+				changed = true;
+				return [];
+			}
+			const inner = Array.isArray(o.content) ? stripLinks(o.content, id) : null;
+			if (!inner?.changed) return [n];
+			changed = true;
+			return [{ ...o, content: inner.content }];
+		});
+		return { content, changed };
+	}
+	/** the editor is gone (the user navigated away): drop this target's link nodes from the saved source page,
+	 * so Undo never leaves a chip that later reads "Unavailable page" (D-V4-31). One retry on a 409. */
+	async function unlinkOnServer(sourceId: string, targetId: string) {
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const r = await get<{ page: PageDTO }>(`/api/pages/${sourceId}`);
+			const { content, changed } = stripLinks(r.page.doc.content, targetId);
+			if (!changed) return;
+			try {
+				await patch(`/api/pages/${sourceId}`, {
+					doc: { type: 'doc', content },
+					revision: r.page.revision,
+				});
+				return;
+			} catch (err) {
+				if ((err as { status?: number }).status !== 409 || attempt) throw err;
+			}
+		}
+	}
 	/** the create row: a child of the page being edited (D-V4-31) */
 	async function createMention(e: Editor, range: { from: number; to: number }, title: string) {
 		if (mentionBusy || page.access !== 'owner') return;
 		mentionBusy = true;
+		const source = page.id; // captured: the editor may be gone by the time the POST lands
 		try {
 			const r = await post<{ page: PageDTO }>('/api/pages', {
-				parentId: page.id,
+				parentId: source,
 				title: title.slice(0, 300),
 			});
-			if (editor === e) insertMention(e, range, r.page); // still on this page
-			showToast(`Created "${r.page.title || 'Untitled'}"`, {
+			const shown = r.page.title || 'Untitled';
+			// navigated away mid-POST: there is no caret to insert at, so say the link was not added
+			const linked = editor === e;
+			if (linked) insertMention(e, range, r.page);
+			showToast(linked ? `Created "${shown}"` : `Created "${shown}" · no link (you left the page)`, {
 				undo: async () => {
 					try {
 						await del(`/api/pages/${r.page.id}`);
 					} catch (err) {
 						showError(err);
 					}
-					if (editor === e) dropMention(e, r.page.id); // a no-op once this page is gone
+					if (linked && editor === e) dropMention(e, r.page.id);
+					else await unlinkOnServer(source, r.page.id).catch(showError); // no stray "Unavailable page"
 					await invalidateAll().catch(() => {});
 				},
 			});
@@ -174,9 +213,17 @@
 				items.push({ title, create: true, run: (e, r) => void createMention(e, r, title) });
 			}
 			return (mentionLast = items);
-		} catch (e) {
-			showError(e);
-			return mentionLast; // rows stay as they were: no inline alert, no Retry here
+		} catch (err) {
+			showError(err);
+			// the last good rows stay on screen; if they had a create row it keeps matching the visible
+			// "[[text, never the previous query's title (a click would create the wrong page)
+			const hadCreate = mentionLast.some((i) => i.create);
+			const kept = mentionLast.filter((i) => !i.create);
+			if (hadCreate && t && page.access === 'owner') {
+				const title = t.slice(0, 300);
+				kept.push({ title, create: true, run: (e2, r) => void createMention(e2, r, title) });
+			}
+			return (mentionLast = kept);
 		}
 	}
 

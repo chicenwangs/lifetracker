@@ -85,7 +85,7 @@ Phone (board M-P1): cover 120 px, icon 44 px, no hover row: `Add icon` / `Add co
 - No match: only the create row + "No page called that".
 - Footer hint (desktop only): `↑↓ move · Enter link · Esc cancel`.
 - Inserted link = existing page-link chip (icon + title, underlined on hover).
-- Phone: BottomSheet docked above the keyboard, max 5 rows visible, 48 dp rows, no footer hint.
+- Phone: the same fixed popover (not `BottomSheet`, which would freeze the editor) above the on-screen keyboard, max 5 rows visible, 48 dp rows, no footer hint; Back closes it (D-V4-31).
 
 ### 2.5 Linked from (PR 20) · board D-P1 / M-P1
 - Heading `Linked from (3)` with chevron, open by default when 1–5, closed when more than 5.

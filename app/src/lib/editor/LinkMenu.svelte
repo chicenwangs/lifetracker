@@ -13,9 +13,9 @@
 		onclose: () => void;
 	} = $props();
 	let ih = $state(innerHeight); // shrinks with the on-screen keyboard (#282)
+	let online = $state(navigator.onLine); // a drop after the picker opened flips it live (SHOULD 3)
 	const below = $derived(ih - s.y - 64); // 64 = docked toolbar
 	const up = $derived(below < 200 && s.top > below);
-	const online = navigator.onLine;
 	/** the typed query bolded in the title: [before, match, after] */
 	function parts(title: string, q: string): [string, string, string] {
 		const t = title || 'Untitled';
@@ -26,7 +26,7 @@
 	}
 </script>
 
-<svelte:window bind:innerHeight={ih} />
+<svelte:window bind:innerHeight={ih} ononline={() => (online = true)} onoffline={() => (online = false)} />
 
 <div
 	use:backCloses={onclose}
