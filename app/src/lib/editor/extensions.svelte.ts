@@ -4,14 +4,17 @@ import { closeHistory } from '@tiptap/pm/history';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
-import { Suggestion } from '@tiptap/suggestion';
+import { Suggestion, exitSuggestion } from '@tiptap/suggestion';
 import { mount, unmount } from 'svelte';
 import SlashMenu from './SlashMenu.svelte';
+import LinkMenu from './LinkMenu.svelte';
 import DatabaseView from '$lib/database/DatabaseView.svelte';
 import IconPicker from '$lib/components/IconPicker.svelte';
 
-/** internal link by page id (PG-10): shows the page's CURRENT title, or "unavailable". Titles come from storage. */
-export const PageLink = Node.create<{ titles: Record<string, { title: string; archived: boolean } | null> }>({
+/** internal link by page id (PG-10): shows the page's CURRENT title + icon, or "unavailable". Titles come from storage. */
+export const PageLink = Node.create<{
+	titles: Record<string, { title: string; icon: string | null; archived: boolean } | null>;
+}>({
 	name: 'pageLink',
 	group: 'inline',
 	inline: true,
@@ -34,13 +37,17 @@ export const PageLink = Node.create<{ titles: Record<string, { title: string; ar
 	addNodeView() {
 		return ({ node }) => {
 			const a = document.createElement('a');
-			const t = (this.storage.titles as Record<string, { title: string; archived: boolean } | null>)[
-				node.attrs.pageId
-			];
-			a.className = 'pl' + (t === null ? ' gone' : '') + (t?.archived ? ' arch' : '');
+			const t = (
+				this.storage.titles as Record<
+					string,
+					{ title: string; icon: string | null; archived: boolean } | null
+				>
+			)[node.attrs.pageId];
+			a.className = 'pl' + (!t ? ' gone' : '') + (t?.archived ? ' arch' : '');
 			a.dataset.pageLink = node.attrs.pageId;
 			if (t) a.href = `/pages/${node.attrs.pageId}`;
-			a.textContent = t === null ? 'Unavailable page' : `↗ ${t?.title || 'Untitled'}`;
+			// card 19 (DESIGN §2.4): icon + title; a page without one keeps the old ↗ glyph
+			a.textContent = !t ? 'Unavailable page' : `${t.icon ? t.icon + ' ' : '↗ '}${t.title || 'Untitled'}`;
 			if (t?.archived) a.title = 'Archived page';
 			a.contentEditable = 'false';
 			return { dom: a };
@@ -451,6 +458,100 @@ export const Slash = Extension.create<{ items: (q: string) => SlashItem[] }>({
 							else if (event.key === 'ArrowUp') s.index = (s.index + n - 1) % n;
 							else if (event.key === 'Enter' && s.items[s.index]) pick?.(s.items[s.index] as SlashItem);
 							else return false;
+							return true;
+						},
+						onExit() {
+							if (comp) unmount(comp);
+							host?.remove();
+						},
+					};
+				},
+			}),
+		];
+	},
+}); // prettier-ignore
+
+/** one row of the `[[` picker: a page to link, or the create row */
+export interface MentionItem {
+	title: string;
+	/** target page; absent on the create row */
+	id?: string;
+	icon?: string | null;
+	/** parent page title, shown faint in Recent rows */
+	parent?: string | null;
+	archived?: boolean;
+	/** this row creates a page from the typed query instead of linking one */
+	create?: boolean;
+	run: (editor: Editor, range: { from: number; to: number }) => void;
+}
+export interface MentionState {
+	items: MentionItem[];
+	index: number;
+	x: number;
+	y: number;
+	top: number;
+	q: string;
+	loading: boolean;
+}
+/** the `[[` picker's own key: the "/" menu already owns the Suggestion default */
+const LINK_KEY = new PluginKey('pageMention');
+
+/** "[[" page picker (PG-LINK, DESIGN §2.4). Esc / deleting the brackets leaves "[[text" as plain text. Not in code. */
+export const PageMention = Extension.create<{
+	items: (q: string) => MentionItem[] | Promise<MentionItem[]>;
+}>({
+	name: 'pageMention',
+	// owns Enter and the arrows while open, like the "/" menu (before the toggle's Enter keymap)
+	priority: 2000,
+	addOptions: () => ({ items: () => [] }),
+	addProseMirrorPlugins() {
+		const items = this.options.items;
+		const editor = this.editor;
+		return [
+			Suggestion<MentionItem>({
+				editor,
+				pluginKey: LINK_KEY,
+				char: '[[',
+				// titles and create queries contain spaces: "[[My page"
+				allowSpaces: true,
+				allow: ({ state, range }) => !state.doc.resolve(range.from).parent.type.spec.code,
+				items: ({ query }) => items(query),
+				command: ({ editor, range, props }) => props.run(editor, range),
+				render: () => {
+					const s = $state<MentionState>({ items: [], index: 0, x: 0, y: 0, top: 0, q: '', loading: false });
+					let host: HTMLElement | undefined;
+					let comp: ReturnType<typeof mount> | undefined;
+					let pick: ((i: MentionItem) => void) | undefined;
+					const sync = (p: { items: MentionItem[]; command: (i: MentionItem) => void; query?: string; loading?: boolean; clientRect?: (() => DOMRect | null) | null }) => {
+						const r = p.clientRect?.();
+						Object.assign(s, { items: p.items, q: p.query ?? '', loading: !!p.loading, index: 0, x: r?.left ?? 0, y: r?.bottom ?? 0, top: r?.top ?? 0 }); // prettier-ignore
+						pick = p.command;
+					};
+					return {
+						onStart(p) {
+							host = document.body.appendChild(document.createElement('div'));
+							host.dataset.pageMention = '';
+							sync(p);
+							comp = mount(LinkMenu, {
+								target: host,
+								props: {
+									s,
+									onpick: (i: MentionItem) => pick?.(i),
+									// phone: Back closes the picker before the page (the surface registers like a sheet)
+									onclose: () => exitSuggestion(editor.view, LINK_KEY),
+								},
+							});
+						},
+						onUpdate: sync,
+						onKeyDown({ event }) {
+							const n = s.items.length;
+							// the picker owns the keys while open: Enter while a query is still loading must never
+							// split the block (the create row is always there on a non-empty query)
+							if (event.key === 'ArrowDown') s.index = n ? (s.index + 1) % n : 0;
+							else if (event.key === 'ArrowUp') s.index = n ? (s.index + n - 1) % n : 0;
+							else if (event.key === 'Enter') {
+								if (s.items[s.index]) pick?.(s.items[s.index] as MentionItem);
+							} else return false;
 							return true;
 						},
 						onExit() {

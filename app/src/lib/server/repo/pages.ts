@@ -37,11 +37,14 @@ export function tree(ownerId: string): PageNode[] {
 	).map((r) => ({ id: r.id, parentId: r.parent_page_id, title: r.title, icon: r.icon })); // prettier-ignore
 }
 
-/** last opened live pages (phone All pages · Recent, wireframe MPages) */
-export function recent(ownerId: string, n = 5): { id: string; title: string; lastOpenedAt: string }[] {
+/** last opened live pages (phone All pages · Recent, and the `[[` picker with n = 10, DESIGN §2.4) */
+export function recent(
+	ownerId: string,
+	n = 5,
+): { id: string; title: string; icon: string | null; parent: string | null; lastOpenedAt: string }[] {
 	return db()
-		.prepare(`SELECT id, title, last_opened_at AS lastOpenedAt FROM pages WHERE owner_id = ? AND deleted_at IS NULL AND archived_at IS NULL AND last_opened_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM database_records r WHERE r.page_id = pages.id) ORDER BY last_opened_at DESC LIMIT ?`)
-		.all(ownerId, n) as { id: string; title: string; lastOpenedAt: string }[]; // prettier-ignore
+		.prepare(`SELECT p.id, p.title, p.icon, par.title AS parent, p.last_opened_at AS lastOpenedAt FROM pages p LEFT JOIN pages par ON par.id = p.parent_page_id AND par.deleted_at IS NULL WHERE p.owner_id = ? AND p.deleted_at IS NULL AND p.archived_at IS NULL AND p.last_opened_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM database_records r WHERE r.page_id = p.id) ORDER BY p.last_opened_at DESC LIMIT ?`)
+		.all(ownerId, n) as { id: string; title: string; icon: string | null; parent: string | null; lastOpenedAt: string }[]; // prettier-ignore
 }
 
 /** ids of a page and everything under it (live rows) */
@@ -78,7 +81,7 @@ export function get(ownerId: string, id: string, opened = true, viewer = ownerId
 	for (const t of targets) {
 		const a = level('page', viewer, t);
 		const tr = a ? row(a.ownerId, t) : undefined;
-		links[t] = tr && !tr.deleted_at ? { title: tr.title, archived: !!tr.archived_at } : null;
+		links[t] = tr && !tr.deleted_at ? { title: tr.title, icon: tr.icon, archived: !!tr.archived_at } : null;
 	}
 	return {
 		id: r.id,

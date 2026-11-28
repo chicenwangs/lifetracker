@@ -3,8 +3,7 @@
      Autosave ~600 ms after the last change; failed save keeps the text. -->
 <script lang="ts">
 	import { askText } from '$lib/client/dialog.svelte';
-	import { backCloses } from '$lib/client/layers';
-	import { modal } from '$lib/client/modal';
+	import { invalidateAll } from '$lib/client/refresh';
 	import { finePointer } from '$lib/client/phone';
 	import ActionSheet from '$lib/components/ActionSheet.svelte';
 	import { onMount } from 'svelte';
@@ -13,18 +12,20 @@
 	import { TableKit } from '@tiptap/extension-table';
 	import { TaskItem, TaskList } from '@tiptap/extension-list';
 	import Image from '@tiptap/extension-image';
-	import { patch, get, post } from '$lib/client/api';
+	import { del, patch, get, post } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import {
 		BlockKeys,
 		Callout,
 		DatabaseBlock,
 		PageLink,
+		PageMention,
 		Slash,
 		TableOfContents,
 		Toggle,
 		CALLOUT_TONES,
 		blockOps,
+		type MentionItem,
 		type SlashItem,
 	} from './extensions.svelte';
 	import type { PageDTO } from '$lib/types';
@@ -52,11 +53,6 @@
 	const canEdit = $derived(page.access !== 'view');
 
 	// ---------- "/" menu ----------
-	let picker = $state<{
-		q: string;
-		hits: { id: string; title: string; archived: number }[];
-		at: number;
-	} | null>(null);
 	const ITEMS: SlashItem[] = [
 		{ title: 'Text', run: (e, r) => e.chain().focus().deleteRange(r).setParagraph().run() },
 		{ title: 'Heading 1', hint: '#', run: (e, r) => e.chain().focus().deleteRange(r).setNode('heading', { level: 1 }).run() },
@@ -73,7 +69,7 @@
 		{ title: 'Table of contents', hint: "List this page's headings", keys: 'toc', run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'toc' }).run() },
 		{ title: 'Code', run: (e, r) => e.chain().focus().deleteRange(r).toggleCodeBlock().run() },
 		{ title: 'Database', hint: 'table of records', run: (e, r) => { e.chain().focus().deleteRange(r).run(); void addDatabase(); } },
-		{ title: 'Link to page', hint: 'internal', run: (e, r) => { e.chain().focus().deleteRange(r).run(); picker = { q: '', hits: [], at: e.state.selection.from }; void findPages(''); } },
+		{ title: 'Link to page', hint: 'internal', run: (e, r) => e.chain().focus().deleteRange(r).insertContent('[[').run() },
 		{ title: 'Image', hint: 'upload', run: (e, r) => { e.chain().focus().deleteRange(r).run(); pickFile('image'); } },
 		{ title: 'File', hint: 'upload', run: (e, r) => { e.chain().focus().deleteRange(r).run(); pickFile('file'); } },
 	]; // prettier-ignore
@@ -95,31 +91,93 @@
 			showError(e);
 		}
 	}
-	async function findPages(q: string) {
-		try {
-			const r = await get<{ hits: { id: string; title: string; archived: number }[] }>(
-				`/api/pages/find?q=${encodeURIComponent(q)}`,
-			);
-			if (picker) picker.hits = r.hits.filter((h) => h.id !== page.id);
-		} catch (e) {
-			showError(e);
-		}
-	}
-	function insertLink(h: { id: string; title: string; archived: number }) {
-		if (!editor || !picker) return;
-		(editor.storage as unknown as { pageLink: { titles: PageDTO['links'] } }).pageLink.titles[h.id] = {
+	// ---------- "[[" page picker (PG-LINK, DESIGN §2.4) ----------
+	/** rows of the last good query: a failed one keeps what is on screen (DESIGN §3) */
+	let mentionLast: MentionItem[] = [];
+	let mentionBusy = false;
+	function insertMention(
+		e: Editor,
+		range: { from: number; to: number },
+		h: { id: string; title: string; icon?: string | null; archived?: boolean },
+	) {
+		(e.storage as unknown as { pageLink: { titles: PageDTO['links'] } }).pageLink.titles[h.id] = {
 			title: h.title,
+			icon: h.icon ?? null,
 			archived: !!h.archived,
 		};
-		editor
-			.chain()
+		e.chain()
 			.focus()
-			.insertContentAt(picker.at, [
+			.deleteRange(range)
+			.insertContent([
 				{ type: 'pageLink', attrs: { pageId: h.id } },
 				{ type: 'text', text: ' ' },
 			])
 			.run();
-		picker = null;
+	}
+	/** D-V4-31: undo trashes the new page and drops the link node this run inserted */
+	function dropMention(e: Editor, id: string) {
+		const hit: { from: number; to: number }[] = [];
+		e.state.doc.descendants((n, pos) => {
+			if (n.type.name === 'pageLink' && n.attrs.pageId === id) hit.push({ from: pos, to: pos + n.nodeSize });
+		});
+		if (hit[0]) e.chain().focus().deleteRange(hit[0]).run();
+	}
+	/** the create row: a child of the page being edited (D-V4-31) */
+	async function createMention(e: Editor, range: { from: number; to: number }, title: string) {
+		if (mentionBusy || page.access !== 'owner') return;
+		mentionBusy = true;
+		try {
+			const r = await post<{ page: PageDTO }>('/api/pages', {
+				parentId: page.id,
+				title: title.slice(0, 300),
+			});
+			if (editor === e) insertMention(e, range, r.page); // still on this page
+			showToast(`Created "${r.page.title || 'Untitled'}"`, {
+				undo: async () => {
+					try {
+						await del(`/api/pages/${r.page.id}`);
+					} catch (err) {
+						showError(err);
+					}
+					if (editor === e) dropMention(e, r.page.id); // a no-op once this page is gone
+					await invalidateAll().catch(() => {});
+				},
+			});
+			await invalidateAll().catch(() => {}); // the sidebar shows the new child
+		} catch (err) {
+			showError(err); // the "[[text" stays, ready to retry
+		} finally {
+			mentionBusy = false;
+		}
+	}
+	async function mentionItems(q: string): Promise<MentionItem[]> {
+		const t = q.trim();
+		if (!navigator.onLine) return (mentionLast = []); // the menu shows one line; nothing is sent
+		type Row = { id: string; title: string; icon: string | null; parent?: string | null; archived?: boolean };
+		try {
+			const rows: Row[] = t
+				? (
+						await get<{ hits: { id: string; title: string; icon: string | null; archived: number }[] }>(
+							`/api/pages/find?q=${encodeURIComponent(t)}`,
+						)
+					).hits
+						.filter((h) => h.id !== page.id)
+						.map((h) => ({ id: h.id, title: h.title, icon: h.icon, archived: !!h.archived }))
+				: (
+						await get<{ pages: { id: string; title: string; icon: string | null; parent: string | null }[] }>(
+							'/api/pages/recent?n=10',
+						)
+					).pages;
+			const items: MentionItem[] = rows.map((h) => ({ ...h, run: (e, r) => insertMention(e, r, h) }));
+			if (t && page.access === 'owner') {
+				const title = t.slice(0, 300);
+				items.push({ title, create: true, run: (e, r) => void createMention(e, r, title) });
+			}
+			return (mentionLast = items);
+		} catch (e) {
+			showError(e);
+			return mentionLast; // rows stay as they were: no inline alert, no Retry here
+		}
 	}
 
 	// ---------- uploads ----------
@@ -207,6 +265,7 @@
 				TableOfContents,
 				BlockKeys,
 				Slash.configure({ items }),
+				PageMention.configure({ items: mentionItems }),
 			],
 			content: (page.doc.content.length ? page.doc : { type: 'doc', content: [{ type: 'paragraph' }] }) as Content,
 			editable: page.access !== 'view',
@@ -414,36 +473,6 @@
 		onclose={() => (colourMenu = false)}
 	/>
 {/if}
-{#if picker}
-	<div class="scrim" role="presentation" onclick={() => (picker = null)}></div>
-	<div
-		use:backCloses={() => (picker = null)}
-		use:modal={() => (picker = null)}
-		class="picker card"
-		role="dialog"
-		aria-modal="true"
-		aria-label="Link to page"
-	>
-		<!-- svelte-ignore a11y_autofocus -->
-		<input
-			placeholder="Search your pages"
-			aria-label="Search your pages"
-			autofocus
-			bind:value={picker.q}
-			oninput={() => picker && findPages(picker.q)}
-			onkeydown={(e) => {
-				if (e.key === 'Escape') picker = null;
-				if (e.key === 'Enter' && picker?.hits[0]) insertLink(picker.hits[0]);
-			}}
-		/>
-		{#each picker.hits as h (h.id)}
-			<button type="button" onclick={() => insertLink(h)}
-				>{h.title || 'Untitled'}{#if h.archived}
-					<span class="hint">archived</span>{/if}</button
-			>
-		{:else}<span class="hint">No pages match.</span>{/each}
-	</div>
-{/if}
 
 <style>
 	.tools {
@@ -514,11 +543,6 @@
 		}
 		.doc {
 			padding-bottom: 64px; /* last line clears the docked toolbar */
-		}
-		/* div.picker beats the base 36 / 32 px rules further down (#223) */
-		div.picker input,
-		div.picker button {
-			min-height: 48px;
 		}
 		/* 22 px box, 48 dp to tap */
 		.doc :global(ul[data-type='taskList'] li > label) {
@@ -833,50 +857,5 @@
 		padding: 8px 12px;
 		border-radius: 8px;
 		overflow-x: auto;
-	}
-	.scrim {
-		position: fixed;
-		inset: 0;
-		z-index: 90;
-		background: rgb(0 0 0 / 0.2);
-	}
-	.picker {
-		position: fixed;
-		top: 20vh;
-		left: 50%;
-		translate: -50% 0;
-		z-index: 91;
-		width: min(420px, 92vw);
-		/* vh shrinks with the on-screen keyboard: the rows scroll instead of hiding below it (#282) */
-		max-height: calc(100vh - 20vh - 8px);
-		overflow-y: auto;
-		padding: 12px;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-	.picker input {
-		min-height: 36px;
-		padding: 0 10px;
-		font: inherit;
-		border-radius: 8px;
-		border: 1.5px solid var(--border);
-		background: var(--card);
-		color: var(--ink);
-	}
-	.picker button {
-		text-align: left;
-		min-height: 32px;
-		padding: 0 8px;
-		background: none;
-		border: 0;
-		border-radius: 6px;
-		color: var(--ink);
-		font: inherit;
-		cursor: pointer;
-	}
-	.picker button:hover {
-		background: var(--pill);
-		color: var(--pill-ink);
 	}
 </style>

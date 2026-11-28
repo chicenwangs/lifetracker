@@ -168,8 +168,8 @@ export interface PageDTO extends PageNode {
 	/** Tiptap JSON doc assembled from the page's blocks */
 	doc: { type: 'doc'; content: unknown[] };
 	crumbs: { id: string; title: string }[];
-	/** internal link targets in this page -> current title, or null = unavailable (gone / not mine) */
-	links: Record<string, { title: string; archived: boolean } | null>;
+	/** internal link targets in this page -> current title + icon, or null = unavailable (gone / not mine) */
+	links: Record<string, { title: string; icon: string | null; archived: boolean } | null>;
 	pinned: boolean;
 	/** what the viewer may do: their own page, or a share (D-01: explicit only) */
 	access: 'owner' | 'edit' | 'view';
