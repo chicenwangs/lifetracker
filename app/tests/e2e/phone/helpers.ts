@@ -1,12 +1,31 @@
 // Phone e2e helpers (Mobile overhaul #106). Real touch events via CDP, Chromium only.
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Cookie, type Locator, type Page } from '@playwright/test';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import allow from './targets48-allowlist.json' with { type: 'json' };
 
 export const PW = 'good pass phrase';
+/** One login per run: the suite would otherwise pay the form POST + argon2 verify for every test (600+ in the
+ *  phone project, CI's job has a 20-minute cap). A cookie from an earlier run is stale (fresh temp DB, a
+ *  sign-out, a password reset), so the app lands on /setup or /login and the form flow rewrites the file. */
+const SESSION = resolve('test-results/phone-session.json');
+
+async function reuseSession(page: Page): Promise<boolean> {
+	try {
+		const { cookies } = JSON.parse(readFileSync(SESSION, 'utf8')) as { cookies: Cookie[] };
+		await page.context().addCookies(cookies);
+		return true;
+	} catch {
+		return false; // no file yet, or unreadable: log in below
+	}
+}
 
 /** Fresh DB -> /setup as jeremy; already set up -> /login. Skips the desktop tour. */
 export async function signIn(page: Page) {
+	let cached = await reuseSession(page);
 	await page.goto('/');
+	const form = () => /\/(setup|login)$/.test(new URL(page.url()).pathname);
+	if (cached && form()) cached = false; // stale cookie: fall back to the form once
 	let fresh = false;
 	if (page.url().endsWith('/setup')) {
 		await page.fill('#tk', 'e2e-setup-token-long-enough');
@@ -20,6 +39,10 @@ export async function signIn(page: Page) {
 		await page.click('button[type=submit]');
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
+	if (!cached) {
+		mkdirSync(dirname(SESSION), { recursive: true });
+		await page.context().storageState({ path: SESSION });
+	}
 	// The tour only exists for a freshly set-up account; a logged-in user never sees it, so do not
 	// spend a 1 s wait on every phone test (500+ of them). A fresh setup still waits for hydration.
 	const skip = page.getByRole('button', { name: 'Skip tour' });
