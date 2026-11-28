@@ -39,7 +39,8 @@ export default defineConfig({
 		},
 	],
 	webServer: {
-		command: 'npm run build && node build',
+		// E2E_PREBUILT=1: a caller (tests/e2e/run-phone.mjs) built once and runs several projects in parallel
+		command: process.env.E2E_PREBUILT === '1' ? 'node build' : 'npm run build && node build',
 		port: PORT,
 		reuseExistingServer: false,
 		timeout: 180_000,

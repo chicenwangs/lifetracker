@@ -21,7 +21,7 @@
 		"reset-password": "node scripts/reset-password.mjs",
 		"test:unit": "vitest run",
 		"test:e2e": "playwright test --project=desktop",
-		"test:e2e:phone": "playwright test --project=phone --project=phone-landscape"
+		"test:e2e:phone": "node tests/e2e/run-phone.mjs"
 	},
 	"dependencies": {
 		"@date-fns/tz": "^1.5.0",
