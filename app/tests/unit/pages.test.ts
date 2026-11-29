@@ -65,6 +65,15 @@ describe('Pages', () => {
 		expect(pages.get(me, src.id).links[target.id]).toEqual({ title: 'Gym log', icon: null, archived: false });
 	});
 
+	it('C5 saving the source again keeps its backlink: the projection is rebuilt with the new block ids', () => {
+		const target = page('Link target');
+		const src = page('Link source');
+		pages.update(me, src.id, { doc: doc(link(target.id)) });
+		expect(pages.backlinks(me, target.id).map((r) => r.id)).toEqual([src.id]);
+		pages.update(me, src.id, { doc: doc(p('rewritten'), link(target.id)) });
+		expect(pages.backlinks(me, target.id).map((r) => r.id)).toEqual([src.id]);
+	});
+
 	it('doc round-trips; unknown nodes, unsafe links, images without alt are refused', () => {
 		const a = page('A');
 		const d = doc(

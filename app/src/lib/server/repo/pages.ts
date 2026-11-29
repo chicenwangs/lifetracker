@@ -9,7 +9,7 @@ import * as fts from '../search';
 import * as attachments from '../attachments';
 import { accessOf, level } from './shares';
 import { nowUtcIso } from '$lib/time';
-import type { PageDTO, PageNode } from '$lib/types';
+import type { PageDTO, PageNode, BacklinkDTO } from '$lib/types';
 
 export const MAX_PINS = 3;
 export const TRASH_DAYS = 30; // D-18
@@ -428,6 +428,54 @@ export function findByTitle(ownerId: string, q: string, limit = 10) {
 	return db()
 		.prepare(`SELECT id, title, icon, archived_at IS NOT NULL AS archived FROM pages WHERE owner_id = ? AND deleted_at IS NULL AND title LIKE ? ESCAPE '\\' ORDER BY archived_at IS NOT NULL, last_opened_at DESC LIMIT ?`)
 		.all(ownerId, like, limit) as { id: string; title: string; icon: string | null; archived: number }[]; // prettier-ignore
+}
+
+/** plain text of a linking block for the panel (card 20, D-V4-32): a link to this page stands for its title so
+ * the client can bold it; every other link stays empty, so no other page's title ever leaks. */
+function snippetOf(n: unknown, targetId: string, targetTitle: string): string {
+	if (!n || typeof n !== 'object') return '';
+	const node = n as {
+		type?: string;
+		text?: string;
+		attrs?: { pageId?: string; alt?: string };
+		content?: unknown[];
+	};
+	const text =
+		node.type === 'pageLink'
+			? node.attrs?.pageId === targetId
+				? targetTitle
+				: ''
+			: (node.text ?? node.attrs?.alt ?? '');
+	return [text, ...(node.content ?? []).map((c) => snippetOf(c, targetId, targetTitle))]
+		.filter(Boolean)
+		.join(' ');
+}
+
+/** "Linked from (n)" (FEATURES PG-BACKLINKS, DESIGN §2.5, card 20, D-V4-32): one row per source page,
+ * newest link first, the first linking block of that save as the snippet. A source the viewer cannot open
+ * is dropped completely (no title, icon, snippet or count), so a share never reveals a private page. */
+export function backlinks(ownerId: string, id: string, viewer = ownerId): BacklinkDTO[] {
+	const target = own(ownerId, id);
+	const rows = db()
+		.prepare(`SELECT l.source_page_id AS id, p.title, p.icon, p.archived_at, b.content_json FROM page_links l JOIN pages p ON p.id = l.source_page_id LEFT JOIN page_blocks b ON b.id = l.source_block_id WHERE l.target_page_id = ? AND p.owner_id = ? AND p.deleted_at IS NULL ORDER BY l.created_at DESC, b.position ASC`)
+		.all(id, ownerId) as { id: string; title: string; icon: string | null; archived_at: string | null; content_json: string | null }[]; // prettier-ignore
+	const out: BacklinkDTO[] = [];
+	const seen = new Set<string>();
+	for (const r of rows) {
+		if (seen.has(r.id)) continue;
+		if (!level('page', viewer, r.id)) continue;
+		seen.add(r.id);
+		out.push({
+			id: r.id,
+			title: r.title,
+			icon: r.icon,
+			archived: !!r.archived_at,
+			snippet: r.content_json
+				? snippetOf(JSON.parse(r.content_json), id, target.title).replace(/\s+/g, ' ').trim()
+				: '',
+		});
+	}
+	return out;
 }
 
 // ---------- pins (FEATURES §2, D-20: title = page title) ----------
