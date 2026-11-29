@@ -2,7 +2,7 @@
      Read-only: dragging a node only moves it on screen. Sigma is built only once its container has a size, so a
      hidden list view or a dialog that is still laying out never logs "Container has no width". -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import type GraphT from 'graphology';
 	import type SigmaT from 'sigma';
 	import type { GraphDTO } from '$lib/types';
@@ -163,13 +163,19 @@
 		worker.postMessage({ xy, edges, steps: data.nodes.length > 2000 ? 150 : 300 }, [xy.buffer, edges.buffer]);
 	}
 
+	function teardown() {
+		worker?.terminate();
+		worker = null;
+		sigma?.kill();
+		sigma = null;
+		graph = null;
+	}
+	function start() {
+		if (!el || dead || el.clientWidth === 0 || el.clientHeight === 0) return;
+		if (sigma) return void sigma.resize(); // hidden (list view) then shown again
+		void init(el);
+	}
 	onMount(() => {
-		const start = () => {
-			if (!el || dead || el.clientWidth === 0 || el.clientHeight === 0) return;
-			if (sigma)
-				void sigma.resize(); // hidden (list view) then shown again
-			else void init(el);
-		};
 		const ro = new ResizeObserver(start);
 		if (el) {
 			ro.observe(el);
@@ -178,12 +184,22 @@
 		return () => {
 			dead = true;
 			ro.disconnect();
-			worker?.terminate();
-			worker = null;
-			sigma?.kill();
-			sigma = null;
-			graph = null;
+			teardown();
 		};
+	});
+	// a new node or edge set must be drawn: one graphology build per set (card 21 review). The full graph's data
+	// never changes; the local dialog also remounts on a depth change.
+	const shape = $derived(
+		`${data.nodes.map((n) => `${n.id}:${n.title}:${n.icon ?? ''}:${n.archived ? 1 : 0}:${n.kind}`).join('|')}#${data.edges.map((e) => `${e.source}>${e.target}>${e.relation}`).join('|')}`,
+	);
+	$effect(() => {
+		void shape;
+		untrack(() => {
+			if (!sigma) return;
+			teardown();
+			if (current && !data.nodes.some((n) => n.id === current)) current = null;
+			start();
+		});
 	});
 
 	/** arrows walk to the linked page in that direction (keyboard path, ADR-007); Enter opens it */

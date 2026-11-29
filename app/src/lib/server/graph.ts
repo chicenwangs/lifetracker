@@ -97,6 +97,16 @@ export function graph(ownerId: string, around?: { id: string; depth: 1 | 2 }): G
 			const theirs = db.prepare(`SELECT content_json AS json FROM page_blocks WHERE page_id = ?`).all(centre) as { json: string }[]; // prettier-ignore
 			for (const b of theirs) for (const t of linkIds(b.json)) if (ids.has(t)) add(centre, t);
 		}
+		// parent edges were drawn before a capped-out centre joined `ids`: add every one that now has both ends,
+		// so a capped centre still shows its parent and its children (C4 holds at the cap)
+		for (const n of rows)
+			if (n.parentId && ids.has(n.parentId)) {
+				const k = `parent|${n.parentId}|${n.id}`;
+				if (!seen.has(k)) {
+					seen.add(k);
+					edges.push({ source: n.parentId, target: n.id, relation: 'parent' });
+				}
+			}
 		// a hop follows both kinds of edge, in either direction (the full graph's "Around a page" reads them the same)
 		const adj = new Map<string, string[]>();
 		const push = (a: string, b: string) => {
@@ -120,7 +130,9 @@ export function graph(ownerId: string, around?: { id: string; depth: 1 | 2 }): G
 					order.push(next);
 				}
 		}
-		if (order.length > MAX_NODES) truncated = true;
+		// the local set is cut only by its own size: reaching the cap means "there may be more", the same rule the
+		// workspace graph uses. A cut workspace alone never flags this view (card 21 review).
+		truncated = order.length >= MAX_NODES;
 		keep = new Set(order.slice(0, MAX_NODES));
 		const byId = new Map(rows.map((r) => [r.id, r]));
 		return {

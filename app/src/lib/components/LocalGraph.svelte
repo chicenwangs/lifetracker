@@ -156,20 +156,19 @@
 			</div>
 		{/if}
 	</div>
+	{#if mode === 'ready' && g}
+		<!-- the same nodes as text, inside the modal: a WebGL canvas is invisible to a screen reader. Plain text,
+		     no links: a 1 × 1 anchor here would only be a focus trap (the canvas + arrows/Enter are the interactive path) -->
+		<ul class="sr-only lg-nodes" aria-label="Pages around {title || 'Untitled'}">
+			{#each g.nodes as n (n.id)}
+				<li>
+					{n.icon ? `${n.icon} ` : ''}{n.title || 'Untitled'}{#if n.archived}
+						· archived{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
 </div>
-{#if mode === 'ready' && g}
-	<!-- the same nodes as text: screen readers and the e2e suite cannot read a WebGL canvas -->
-	<ul class="sr-only lg-nodes" aria-label="Pages around {title || 'Untitled'}">
-		{#each g.nodes as n (n.id)}
-			<li>
-				<a href="/pages/{n.id}" onclick={() => onclose()}
-					>{n.icon ? `${n.icon} ` : ''}{n.title || 'Untitled'}{#if n.archived}
-						· archived{/if}</a
-				>
-			</li>
-		{/each}
-	</ul>
-{/if}
 
 <style>
 	.scrim {
@@ -278,13 +277,6 @@
 	.empty {
 		margin: 0;
 		font-size: 14px;
-	}
-	/* the text twin of the canvas stays out of layout and out of the phone hit-map (it is 1 × 1, like sr-only) */
-	.lg-nodes a {
-		display: block;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
 	}
 	.fail {
 		display: flex;

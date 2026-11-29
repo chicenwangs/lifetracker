@@ -1,6 +1,7 @@
 // Card 21 (DESIGN §2.10, D-V4-33): the Local graph on a phone — a full-screen sheet with 48 dp controls, Back
 // closes it before the page, no desktop wording, and no sigma "Container has no width" error.
 import { expect, test, type Page } from '@playwright/test';
+import { nodePoints } from '../graph-dots';
 import { expectTargets48, noDesktopHints, signIn } from './helpers';
 
 const stamp = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -51,6 +52,7 @@ test('C2 C10 the sheet is full-screen with 48 dp controls and one tap on a node 
 	await linkPage(page, one, target);
 	await linkPage(page, two, target);
 	await page.goto(`/pages/${target}`);
+	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light')); // dot decoder reads light ink
 	const dlg = await openLocal(page);
 	await expect(dlg).toBeVisible();
 	const box = (await dlg.boundingBox())!;
@@ -60,15 +62,17 @@ test('C2 C10 the sheet is full-screen with 48 dp controls and one tap on a node 
 	expect(Math.round(box.width)).toBe(vp.width);
 	expect(Math.round(box.height)).toBe(vp.height);
 	await expect(dlg.locator('h2')).toHaveText(`Links around Local phone ${tag}`);
-	await expect(page.locator('.lg-nodes a')).toHaveCount(3);
+	await expect(page.locator('.lg-nodes li')).toHaveCount(3);
 	await expect(page.getByRole('button', { name: 'Depth 2' })).toHaveAttribute('aria-pressed', 'true');
 	await page.getByRole('button', { name: 'Depth 1' }).click();
-	await expect(page.locator('.lg-nodes a')).toHaveCount(3); // both are one hop
+	await expect(page.locator('.lg-nodes li')).toHaveCount(3); // both are one hop
 	await expectTargets48(page);
 	await noDesktopHints(page);
-	// tapping a node opens that page and closes the sheet
-	await page.locator(`.lg-nodes a[href="/pages/${one}"]`).dispatchEvent('click');
-	await expect(page).toHaveURL(new RegExp(`/pages/${one}$`));
+	// tapping a drawn neighbour node opens that page and closes the sheet
+	const dots = await nodePoints(page, dlg.locator('.canvas'));
+	expect(dots.length, 'three node dots drawn').toBeGreaterThanOrEqual(3);
+	await page.touchscreen.tap(dots[1]!.x, dots[1]!.y);
+	await expect(page).toHaveURL(new RegExp(`/pages/(${one}|${two})$`));
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 

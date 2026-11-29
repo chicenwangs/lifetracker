@@ -119,7 +119,7 @@ it('C3 without around the workspace graph is unchanged; MAX_NODES cuts the set a
 	expect(titles(all)).toEqual(['A', 'B']);
 	expect(all.truncated).toBe(false);
 	expect(all.edges).toEqual(expect.arrayContaining([{ source: a.id, target: b.id, relation: 'parent' }]));
-	// push the workspace past the cap: the base graph keeps MAX_NODES, so the local one can only be a cut too
+	// push the workspace past the cap: the workspace graph keeps MAX_NODES and flags its own cut …
 	const stmt = handle().sqlite.prepare(
 		`INSERT INTO pages (id, owner_id, title, position, last_opened_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 	);
@@ -130,8 +130,41 @@ it('C3 without around the workspace graph is unchanged; MAX_NODES cuts the set a
 	const capped = graph(me);
 	expect(capped.nodes).toHaveLength(MAX_NODES);
 	expect(capped.truncated).toBe(true);
+	// … but a small local set is never truncated just because the workspace was (card 21 review: the flag follows
+	// the local set — it only fires when that set reaches MAX_NODES, like the workspace graph's own rule)
 	const centre = capped.nodes[0]?.id;
 	expect(centre).toBeDefined();
 	const local = graph(me, { id: centre ?? '', depth: 1 });
-	expect(local.truncated).toBe(true);
+	expect(local.truncated).toBe(false);
+});
+
+it('C4 a centre appended after the workspace cap still draws its parent edges', () => {
+	// the centre is the one page the 5 000-row workspace query drops; its parent and its child are kept
+	const stmt = handle().sqlite.prepare(
+		`INSERT INTO pages (id, owner_id, title, position, last_opened_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	);
+	const recent = '2026-01-02T00:00:00.000Z';
+	const old = '2026-01-01T00:00:00.000Z';
+	handle().sqlite.transaction(() => {
+		stmt.run('pgs_parent', me, 'Cap parent', 0, recent, recent, recent);
+		stmt.run('pgs_child', me, 'Cap child', 1, recent, recent, recent);
+		stmt.run('pgs_centre', me, 'Cap centre', 2, old, recent, recent);
+		for (let i = 0; i < MAX_NODES - 2; i++)
+			stmt.run(`pgs_fill${i}`, me, `Fill ${i}`, i + 3, recent, recent, recent);
+	})();
+	handle().sqlite.prepare(`UPDATE pages SET parent_page_id = ? WHERE id = ?`).run('pgs_parent', 'pgs_centre');
+	handle().sqlite.prepare(`UPDATE pages SET parent_page_id = ? WHERE id = ?`).run('pgs_centre', 'pgs_child');
+	const all = graph(me);
+	expect(all.nodes.map((n) => n.id)).not.toContain('pgs_centre');
+	expect(all.truncated).toBe(true);
+	const g = graph(me, { id: 'pgs_centre', depth: 1 });
+	expect(g.nodes.map((n) => n.id).sort()).toEqual(['pgs_centre', 'pgs_child', 'pgs_parent']);
+	expect(g.edges).toEqual(
+		expect.arrayContaining([
+			{ source: 'pgs_parent', target: 'pgs_centre', relation: 'parent' },
+			{ source: 'pgs_centre', target: 'pgs_child', relation: 'parent' },
+		]),
+	);
+	expect(g.nodes.find((n) => n.id === 'pgs_centre')?.parentId).toBe('pgs_parent');
+	expect(g.truncated).toBe(false);
 });
