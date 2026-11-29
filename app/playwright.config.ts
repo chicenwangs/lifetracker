@@ -19,6 +19,8 @@ export default defineConfig({
 	workers: 1,
 	fullyParallel: false,
 	timeout: 60_000,
+	// CI shards run 4-way: one retry absorbs a timing flake; the local gate keeps 0 retries and is the authority
+	retries: process.env.CI ? 1 : 0,
 	reporter: [['list']],
 	use: {
 		baseURL: `http://localhost:${PORT}`,

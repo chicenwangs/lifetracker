@@ -480,6 +480,7 @@
 								prop={p}
 								value={rec.row.values[p.id] ?? null}
 								invalid={rec.row.invalid?.includes(p.id)}
+								readonly={pg.access === 'view'}
 								label={p.name}
 								onsave={(v) => setValue(p.id, v)}
 							/>

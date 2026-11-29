@@ -306,7 +306,7 @@
 				TaskItem.configure({ nested: true }),
 				Image.configure({ inline: false }),
 				PageLink.configure({ titles: page.links }),
-				DatabaseBlock,
+				DatabaseBlock.configure({ access: page.access }),
 				Callout,
 				Toggle,
 				TableOfContents,

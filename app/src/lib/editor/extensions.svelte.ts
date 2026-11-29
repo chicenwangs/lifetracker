@@ -55,25 +55,30 @@ export const PageLink = Node.create<{
 	},
 });
 
-/** database block (PG-DB): the doc holds only the id; rows live in their own tables (DESIGN §7) */
-export const DatabaseBlock = Node.create({
+/** database block (PG-DB): the doc holds only the id; rows live in their own tables (DESIGN §7).
+ *  `access` is the page's level (D-V4-35): a database block knows more than "editable" — only the page owner
+ *  may change its schema, properties or views; an edit share may write records; a view share writes nothing. */
+export const DatabaseBlock = Node.create<{ access: 'owner' | 'edit' | 'view' }>({
 	name: 'database',
 	group: 'block',
 	atom: true,
 	selectable: true,
 	draggable: false,
+	addOptions: () => ({ access: 'view' }),
 	addAttributes: () => ({ databaseId: { default: null } }),
 	parseHTML: () => [
 		{ tag: 'div[data-database]', getAttrs: (el) => ({ databaseId: (el as HTMLElement).dataset.database }) },
 	],
 	renderHTML: ({ node }) => ['div', { 'data-database': node.attrs.databaseId }],
 	addNodeView() {
+		const access = this.options.access; // the editor is keyed by page id, so this is the open page's level
 		return ({ node }) => {
 			const dom = document.createElement('div');
 			dom.contentEditable = 'false';
 			const comp = mount(DatabaseView, {
 				target: dom,
-				props: { databaseId: node.attrs.databaseId as string },
+				// D-V4-35: the page's access, so a shared page hides the controls its routes refuse
+				props: { databaseId: node.attrs.databaseId as string, access },
 			});
 			// the table is its own world: ProseMirror must not eat its keys, clicks or DOM changes
 			return { dom, stopEvent: () => true, ignoreMutation: () => true, destroy: () => void unmount(comp) };

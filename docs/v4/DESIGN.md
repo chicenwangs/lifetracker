@@ -113,7 +113,7 @@ Template pages: header shows a `--ground` pill "Template · edits don't change p
 ### 2.7 Database views (PR 23–25) · boards D-DB1..3 / M-DB1
 - View tabs row (exists, today only "Table"): `Table · Board · Calendar · Gallery · +`. `+` → picker of the 4 types + name field.
 - View settings (⚙ at the right of the tabs): Board → `Group by` (select properties), `Card shows` (2 property pickers). Calendar → `Date property`. Gallery → `Card size S / M / L`, `Card shows`.
-- **Board**: columns 260 px, header = option colour dot + name + count. Last column "No value". Card: title + 2 property chips. `+ New` at the column bottom. Card ⋯ → `Move to ▸ <columns>` · `Open` · `Delete`.
+- **Board**: columns 260 px, header = option colour dot + name + count. Last column "No value". Card: title + 2 property chips. `+ New` at the column bottom. Card ⋯ → `Open` · `Move to ▸ <columns>` · `Delete` (BREAKDOWN PR 23 order).
   - Phone (M-DB1): one column at a time; column chips row on top (`Backlog 4 · Doing 2 · …`), swipe left/right moves between columns (peers). Long press card = pick up; card ⋯ → Move to.
   - No select property → empty state "Board groups cards by a select property." + `Add a select property`.
 - **Calendar**: month grid (MonthCalendar look). Record = chip with title. Click empty day → new record dated that day. Right rail 220 px "No date (n)". Phone: grid with dots, tap day → list under the grid; "No date" as a chip at the bottom.

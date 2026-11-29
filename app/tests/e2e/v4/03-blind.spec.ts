@@ -85,11 +85,11 @@ const addDays = (date: string, n: number) =>
 	new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** the app's prettyDate: "Mon 30 Nov 2026" */
+/** the app's prettyDate: "Mon 30 Nov 2026" — the day is not zero-padded ("Tue 1 Dec 2026") */
 function pretty(date: string) {
 	const t = new Date(`${date}T00:00:00Z`);
 	const wd = t.getUTCDay() === 0 ? 7 : t.getUTCDay();
-	return `${WD[wd - 1]} ${String(t.getUTCDate()).padStart(2, '0')} ${MONTHS[t.getUTCMonth()]} ${t.getUTCFullYear()}`; // prettier-ignore
+	return `${WD[wd - 1]} ${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]} ${t.getUTCFullYear()}`;
 }
 const LIST5 = ['Today', 'Tomorrow', 'Next weekday', '+1 week', 'Pick date…'];
 

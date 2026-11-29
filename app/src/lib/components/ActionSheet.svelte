@@ -8,7 +8,7 @@
 		onclose,
 	}: {
 		title: string;
-		actions: { label: string; danger?: boolean; run: () => unknown }[];
+		actions: { label: string; danger?: boolean; disabled?: boolean; run: () => unknown }[];
 		onclose: () => void;
 	} = $props();
 </script>
@@ -20,6 +20,7 @@
 			class="act"
 			class:danger={a.danger}
 			type="button"
+			disabled={a.disabled}
 			onclick={() => {
 				onclose();
 				void a.run();
@@ -49,5 +50,9 @@
 	}
 	.danger {
 		color: var(--danger);
+	}
+	.act:disabled {
+		opacity: 0.5;
+		cursor: default;
 	}
 </style>

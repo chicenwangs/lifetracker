@@ -97,17 +97,21 @@ test('C1 one transition per burst · C2 no unrelated row changes · C3 one reque
 	const row = page.getByRole('group', { name: target, exact: true });
 	const otherRow = page.getByRole('group', { name: other, exact: true });
 	const sq = row.locator('button.sq');
+	await expect(sq).toHaveCount(1); // a row transition can render two squares for a frame: settle before reading
 	await expect(sq).toHaveAttribute('aria-label', /Not started/);
+	await expect(otherRow.locator('button.sq')).toHaveCount(1);
 	await expect(otherRow.locator('button.sq')).toHaveAttribute('aria-label', /Not started/);
 	const req = watch();
 	try {
 		await burst(sq);
+		await expect(sq).toHaveCount(1); // after the burst: the refreshed row settles to one square
 		// C1: one step only (todo -> doing), never done
 		await expect.poll(() => itemStatus(id)).toBe('doing');
 		await page.waitForTimeout(400); // a late refresh must not advance it again
 		expect(await itemStatus(id)).toBe('doing');
 		// C2: the neighbour is untouched by API and by UI, and no toast names it
 		expect(await itemStatus(otherId)).toBe('todo');
+		await expect(otherRow.locator('button.sq')).toHaveCount(1);
 		await expect(otherRow.locator('button.sq')).toHaveAttribute('aria-label', /Not started/);
 		await expect(otherRow.locator('button.sq')).not.toBeFocused();
 		const toast = page.locator('.toast');
@@ -127,6 +131,7 @@ test('C4 shield, then release: a tap at ~200 ms is absorbed, the square advances
 	await page.goto(`/today?d=${DAY_RELEASE}`);
 	const row = page.getByRole('group', { name: title, exact: true });
 	const sq = row.locator('button.sq');
+	await expect(sq).toHaveCount(1); // settle the row transition before reading its square
 	await expect(sq).toHaveAttribute('aria-label', /Not started/);
 	const at = await centreOf(sq);
 	const req = watch();
@@ -145,9 +150,11 @@ test('C4 shield, then release: a tap at ~200 ms is absorbed, the square advances
 			] as const),
 		).toBe(true);
 		await page.waitForTimeout(300); // well past the window: the shield released by itself
+		await expect(sq).toHaveCount(1); // the refreshed row settles to one square before the next tap
 		await tap(await centreOf(sq)); // doing -> done
 		await expect.poll(() => itemStatus(id)).toBe('done');
 		expect(req.cycles).toHaveLength(2);
+		await expect(sq).toHaveCount(1);
 		await expect(sq).toHaveAttribute('aria-label', /Completed/);
 	} finally {
 		req.off();
@@ -159,6 +166,7 @@ test('C5 Undo after the shield restores the target; reachable; no Ctrl+Z wording
 	const id = await make(title, '09:00', DAY_UNDO);
 	await page.goto(`/today?d=${DAY_UNDO}`);
 	const sq = page.getByRole('group', { name: title, exact: true }).locator('button.sq');
+	await expect(sq).toHaveCount(1); // settle before the tap: a transition can show two squares for a frame
 	await tap(await centreOf(sq));
 	const toast = page.locator('.toast');
 	await expect(toast).toContainText(`Started: "${title}"`);
@@ -168,6 +176,7 @@ test('C5 Undo after the shield restores the target; reachable; no Ctrl+Z wording
 	await expectTappable(undo); // the Undo toast is exempt and stays reachable
 	await undo.tap();
 	await expect.poll(() => itemStatus(id)).toBe('todo');
+	await expect(sq).toHaveCount(1);
 	await expect(sq).toHaveAttribute('aria-label', /Not started/);
 	await noDesktopHints(page);
 });
@@ -178,6 +187,7 @@ test('C6 phone path: 48 dp square, the row ⋯ path and Back unchanged, no deskt
 	await page.goto(`/today?d=${DAY_PATH}`);
 	const row = page.getByRole('group', { name: title, exact: true });
 	const sq = row.locator('button.sq');
+	await expect(sq).toHaveCount(1); // settle before reading the 48 dp area
 	await expect(sq).toHaveAttribute('aria-label', /Not started/);
 	await expectTargets48(page); // StatusSquare's coarse ::after stays 48x48
 	const at = await centreOf(sq);
@@ -222,12 +232,15 @@ test('C7 states: a failed cycle shows the error toast and leaves every row at it
 		}),
 	);
 	try {
+		await expect(row.locator('button.sq')).toHaveCount(1); // settle before the tap, not mid-transition
 		await tap(await centreOf(row.locator('button.sq')));
 		await expect(page.locator('.toast[role="alert"]')).toContainText('Could not tick');
 		// the optimistic over[id] was cleared: the square is back to the server value
+		await expect(row.locator('button.sq')).toHaveCount(1);
 		await expect(row.locator('button.sq')).toHaveAttribute('aria-label', /Not started/);
 		expect(await itemStatus(id)).toBe('todo');
 		expect(await itemStatus(otherId)).toBe('todo');
+		await expect(otherRow.locator('button.sq')).toHaveCount(1);
 		await expect(otherRow.locator('button.sq')).toHaveAttribute('aria-label', /Not started/);
 	} finally {
 		await page.unroute(fail);
@@ -239,6 +252,7 @@ test('C8 other callers: a Home tick still commits once', async () => {
 	const id = await make(title, '10:00', DAY_HOME);
 	await page.goto(`/?desktop&m=${DAY_HOME.slice(0, 7)}&d=${DAY_HOME}`);
 	const sq = page.locator('.lt-chip', { hasText: title }).locator('.lt-sq');
+	await expect(sq).toHaveCount(1); // the Home chip settles to one square before its label is read
 	await expect(sq).toHaveAttribute('aria-label', /Not started/);
 	await sq.evaluate((n) => n.scrollIntoView({ block: 'center' })); // landscape: the cell may be below the fold
 	const req = watch();
@@ -364,7 +378,9 @@ test('C9 sharing: a partner row has no square or ⋯ before and after a shielded
 		const before = await status();
 		const req = watch();
 		try {
-			await burst(page.getByRole('group', { name: mine, exact: true }).locator('button.sq'));
+			const mineRow = page.getByRole('group', { name: mine, exact: true });
+			await expect(mineRow.locator('button.sq')).toHaveCount(1); // settle before the coordinate burst
+			await burst(mineRow.locator('button.sq'));
 			await expect.poll(() => itemStatus(mineId)).toBe('doing');
 			expect(req.cycles).toEqual([`/api/items/${mineId}/cycle`]); // never theirs
 		} finally {
@@ -401,6 +417,7 @@ test('C10 desktop: a click still cycles once and the toast Undo works, no new co
 		);
 		await d.goto(`/today?d=${DAY_DESKTOP}`);
 		const sq = d.getByRole('group', { name: title, exact: true }).locator('button.sq');
+		await expect(sq).toHaveCount(1); // settle the desktop row's transition before reading its square
 		await expect(sq).toHaveAttribute('aria-label', /Not started/);
 		const cycles: string[] = [];
 		const on = (r: Request) => {
@@ -410,6 +427,7 @@ test('C10 desktop: a click still cycles once and the toast Undo works, no new co
 		d.on('request', on);
 		try {
 			await sq.click();
+			await expect(sq).toHaveCount(1);
 			await expect(sq).toHaveAttribute('aria-label', /In progress/);
 			expect(cycles).toEqual([`/api/items/${id}/cycle`]);
 			const toast = d.locator('.toast');
@@ -424,6 +442,7 @@ test('C10 desktop: a click still cycles once and the toast Undo works, no new co
 					),
 				)
 				.toBe('todo');
+			await expect(sq).toHaveCount(1);
 			await expect(sq).toHaveAttribute('aria-label', /Not started/);
 			await expect(d.locator('body')).not.toContainText(/shield/i); // no new copy for desktop
 		} finally {

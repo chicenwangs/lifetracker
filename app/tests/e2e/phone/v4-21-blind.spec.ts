@@ -162,9 +162,19 @@ function nodeDots(png: Buffer, palette: [number, number, number][]): { x: number
 	}
 	return comps.sort((a, b) => b.area - a.area).map((c) => ({ x: c.x, y: c.y }));
 }
-/** node positions in page pixels: the screenshot of the canvas is decoded and matched back */
-async function nodePoints(palette: [number, number, number][]) {
+/** node positions in page pixels: screenshot -> decoded dots, polled until the graph has drawn them */
+async function nodePoints(palette: [number, number, number][], min = 3) {
 	const b = await canvasBox();
+	// under parallel CI shards a single read can land before sigma has painted: wait (bounded) for the count
+	await expect
+		.poll(
+			async () => {
+				const shot = await page.screenshot({ clip: b, scale: 'css' });
+				return nodeDots(shot, palette).length;
+			},
+			{ timeout: 10_000, message: `expected at least ${min} canvas dots` },
+		)
+		.toBeGreaterThanOrEqual(min);
 	await page.waitForTimeout(2000); // the layout worker stops after ~1.5 s; positions settle
 	const shot = await page.screenshot({ clip: b, scale: 'css' });
 	return nodeDots(shot, palette).map((d) => ({ x: b.x + d.x, y: b.y + d.y }));
@@ -188,8 +198,14 @@ async function openLocalGraph() {
 	await sheet.getByRole('menuitem', { name: 'Local graph' }).tap();
 	await expect(localDialog()).toBeVisible();
 }
-/** an evening Auto run starts dark: the canvas dot filter reads the light tokens, so pin light */
-const pinLight = () => page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+/** an evening Auto run starts dark: the canvas dot filter reads the light tokens, so set the account pref,
+ *  reload, and only then read colours (a bare DOM pin can race the theme hydration) */
+async function pinLight() {
+	const r = await api('PATCH', '/api/me/prefs', { themeMode: 'light' });
+	expect(r.status, JSON.stringify(r.json)).toBe(200);
+	await page.reload();
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+}
 test.beforeAll(async ({ browser }, info) => {
 	project = info.project.name;
 	const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = info.project.use;
