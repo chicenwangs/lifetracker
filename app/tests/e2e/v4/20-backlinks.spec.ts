@@ -105,7 +105,7 @@ test('C2 C3 the panel follows the last block under a --rule line, open at 1-5 ro
 	const target = await mkPage(page, `Backlinks target ${tag}`);
 	const icon = await mkPage(page, `Backlinks icon ${tag}`, null, '📚');
 	const plain = await mkPage(page, `Backlinks plain ${tag}`);
-	await linkPage(page, icon, target, `see Backlinks target ${tag} for details`);
+	await linkPage(page, icon, target, 'next:');
 	await linkPage(page, plain, target, 'a plain mention');
 	await page.goto(`/pages/${target}`);
 	const panel = page.locator('.backl');
@@ -134,8 +134,8 @@ test('C2 C3 the panel follows the last block under a --rule line, open at 1-5 ro
 	await expect(iconRow.locator('b')).toHaveText(`Backlinks icon ${tag}`);
 	expect(await iconRow.locator('b').evaluate((n) => getComputedStyle(n).fontWeight)).toBe('700');
 	const iconLi = panel.locator('li').filter({ has: page.locator(`a[href="/pages/${icon}"]`) });
-	await expect(iconLi.locator('.bl-s')).toHaveText(`see Backlinks target ${tag} for details`);
-	// D-V4-32: the server sends plain text, the client bolds the target title inside the snippet
+	await expect(iconLi.locator('.bl-s')).toHaveText(`next: Backlinks target ${tag}`);
+	// D-V4-32 / SHOULD 1: the link to this page stands for its title in the plain text, bolded in the client
 	await expect(iconLi.locator('.bl-s b')).toHaveText(`Backlinks target ${tag}`);
 	// a source with no icon shows the title with no glyph
 	const plainRow = panel.locator(`a[href="/pages/${plain}"]`);
@@ -174,11 +174,16 @@ test('C4 an archived source is greyed, marked "· archived" and still opens', as
 	await linkPage(page, src, target, 'old note');
 	expect((await api(page, 'POST', `/api/pages/${src}/archive`)).s).toBe(200);
 	await page.goto(`/pages/${target}`);
+	// MUST 1: the row's own class, not the page's `.arch` banner (strict `.arch` stays 0 here)
+	await expect(page.locator('.arch')).toHaveCount(0);
 	const link = page.locator(`.backl a[href="/pages/${src}"]`);
 	await expect(link).toContainText('· archived');
 	expect(await link.evaluate((n) => getComputedStyle(n.closest('li')!).opacity)).toBe('0.55');
 	await link.click();
 	await expect(page).toHaveURL(new RegExp(`/pages/${src}$`));
+	// the opened archived page has exactly one `.arch` banner, so a strict locator is unambiguous
+	await expect(page.locator('.arch')).toHaveCount(1);
+	await expect(page.locator('.backl li.bl-archived')).toHaveCount(0);
 });
 
 test('C5 a re-saved source keeps its row and a trashed source drops it', async ({ page }) => {
@@ -189,7 +194,7 @@ test('C5 a re-saved source keeps its row and a trashed source drops it', async (
 	await linkPage(page, src, target, 'after a second save');
 	await page.goto(`/pages/${target}`);
 	await expect(page.locator('.backl li')).toHaveCount(1);
-	await expect(page.locator('.backl .bl-s')).toHaveText('after a second save');
+	await expect(page.locator('.backl .bl-s')).toHaveText(`after a second save Backlinks keep target ${tag}`);
 	expect((await api(page, 'DELETE', `/api/pages/${src}`)).s).toBe(200);
 	await page.reload();
 	await expect(page.locator('.backl')).toHaveCount(0);

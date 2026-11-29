@@ -2,7 +2,7 @@
 <script lang="ts">
 	import { backCloses } from '$lib/client/layers';
 	import { goto } from '$app/navigation';
-	import { invalidateAll } from '$lib/client/refresh';
+	import { invalidateAll, refreshing } from '$lib/client/refresh';
 	import { del, get, patch, post, apiFetch } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { undoLast } from '$lib/client/undo.svelte';
@@ -70,15 +70,19 @@
 		titleChain = titleChain.then(saveTitle);
 		return titleChain;
 	}
+	/** card 20 (SHOULD 2): one route refresh at a time; a save landing during a running load rides it */
+	const refresh = () => (refreshing() ? Promise.resolve() : invalidateAll().catch(() => {}));
 	async function saveTitle(): Promise<boolean> {
 		try {
 			// one writer at a time: the revision must line up. A failed flush (e.g. a 409) must not
 			// bump the revision, or the stale editor would overwrite the other writer's text.
+			const flushing = editor?.dirty() === true;
 			if ((await editor?.flush()) === false) return false;
 			const r = await patch<{ page: PageDTO }>(`/api/pages/${pg.id}`, { title });
 			editor?.setRevision(r.page.revision);
 			saveState = 'saved';
-			await invalidateAll();
+			// the flush already refreshed through onsaved; a title-only save is what still needs its own load
+			if (!flushing) await refresh();
 			return true;
 		} catch (e) {
 			saveState = 'failed';
@@ -433,7 +437,7 @@
 				bind:this={editor}
 				page={pg}
 				onstate={(s) => (saveState = s)}
-				onsaved={() => void invalidateAll().catch(() => {})}
+				onsaved={() => void refresh()}
 			/>
 		{/key}
 		{#if backlinks.length}
@@ -448,7 +452,7 @@
 				{#if blOpen}
 					<ul>
 						{#each backlinks as b (b.id)}
-							<li class:arch={b.archived}>
+							<li class:bl-archived={b.archived}>
 								<a class="bl-a" href="/pages/{b.id}">
 									{#if b.icon}<span class="bl-ic" aria-hidden="true">{b.icon}</span>{/if}
 									<b>{b.title || 'Untitled'}</b>{#if b.archived}<span class="bl-arch"> · archived</span>{/if}
@@ -770,18 +774,30 @@
 		min-height: 28px;
 		font-size: 13px;
 	}
-	.backl li.arch {
+	.backl li.bl-archived {
 		opacity: 0.55;
 	}
 	.bl-a {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		flex: none;
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: 100%;
 		min-height: 24px;
 		color: var(--ink);
 		text-decoration: none;
 		white-space: nowrap;
+	}
+	/* a 300-character title clips inside the row instead of widening the page (phone too) */
+	.bl-a b {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.bl-a .bl-ic {
+		flex: none;
 	}
 	.bl-a:hover b {
 		text-decoration: underline;
@@ -811,6 +827,7 @@
 			font-size: 14px;
 		}
 		.bl-a {
+			min-width: 48px;
 			min-height: 48px;
 		}
 		.bl-s {

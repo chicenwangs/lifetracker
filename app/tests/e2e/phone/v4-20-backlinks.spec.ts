@@ -1,12 +1,14 @@
 // Card 20 C8 (DESIGN §2.5, §0 lines 11/15, board M-P1): the inline "Linked from (n)" panel on phone —
 // 48 dp rows and chevron, one-line snippet with an ellipsis, no sheet and no history entry, Back still leaves
-// the page, no desktop hints.
+// the page, no desktop hints. A 300-character source title must clip inside its row, never widen the page.
 import { expect, test, type Page } from '@playwright/test';
 import { expectTargets48, noDesktopHints, signIn } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 let page: Page;
 let target = '';
+let longId = '';
+let longTitle = '';
 
 const stamp = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 async function mkPage(title: string): Promise<string> {
@@ -46,6 +48,8 @@ async function linkPage(from: string, to: string, text: string) {
 	);
 	expect(status).toBe(200);
 }
+const rowOf = (id: string) =>
+	page.locator('.backl li').filter({ has: page.locator(`a[href="/pages/${id}"]`) });
 
 test.beforeAll(async ({ browser }, info) => {
 	const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = info.project.use;
@@ -60,6 +64,10 @@ test.beforeAll(async ({ browser }, info) => {
 	for (let i = 1; i <= 4; i++) {
 		await linkPage(await mkPage(`Backlinks phone source ${i} ${name} ${stamp()}`), target, `${long}${i}`);
 	}
+	// MUST 2: a 300-character source title stays inside its row
+	longTitle = `Backlinks phone long title ${name} ${'lorem ipsum dolor sit amet '.repeat(12)}`.slice(0, 300);
+	longId = await mkPage(longTitle);
+	await linkPage(longId, target, 'long title source ');
 });
 
 test.afterAll(() => page.context().close());
@@ -69,14 +77,14 @@ test('C2 C8 phone: rows and the chevron are 48 dp, the panel is inline with a on
 	await page.goto(`/pages/${target}`);
 	const panel = page.locator('.backl');
 	await expect(panel).toBeVisible();
-	const head = panel.getByRole('button', { name: 'Linked from (4)' });
+	const head = panel.getByRole('button', { name: 'Linked from (5)' });
 	await expect(head).toHaveAttribute('aria-expanded', 'true');
 	const hb = (await head.boundingBox())!;
 	expect(Math.round(hb.height)).toBeGreaterThanOrEqual(48);
 	expect(Math.round(hb.width)).toBeGreaterThanOrEqual(48);
 	const rows = panel.locator('li');
-	await expect(rows).toHaveCount(4);
-	for (let i = 0; i < 4; i++) {
+	await expect(rows).toHaveCount(5);
+	for (let i = 0; i < 5; i++) {
 		const li = (await rows.nth(i).boundingBox())!;
 		expect(Math.round(li.height), `row ${i}`).toBeGreaterThanOrEqual(48);
 		const a = (await rows.nth(i).locator('a').boundingBox())!;
@@ -89,6 +97,15 @@ test('C2 C8 phone: rows and the chevron are 48 dp, the panel is inline with a on
 		return { ellipsis: s.textOverflow, nowrap: s.whiteSpace, over: n.scrollWidth > n.clientWidth };
 	});
 	expect(css).toEqual({ ellipsis: 'ellipsis', nowrap: 'nowrap', over: true });
+	// MUST 2: the 300-character title clips; the page never scrolls sideways
+	const longLink = rowOf(longId).locator('a.bl-a');
+	await expect(longLink.locator('b')).toHaveText(longTitle);
+	const clip = await longLink.locator('b').evaluate((n) => ({
+		ellipsis: getComputedStyle(n).textOverflow,
+		over: n.scrollWidth > n.clientWidth,
+	}));
+	expect(clip).toEqual({ ellipsis: 'ellipsis', over: true });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 	await expectTargets48(page);
 	await noDesktopHints(page);
 	// inline: no sheet, and the first Back leaves the page (no layer, no history entry)
@@ -97,19 +114,24 @@ test('C2 C8 phone: rows and the chevron are 48 dp, the panel is inline with a on
 	await expect.poll(() => new URL(page.url()).pathname).toBe('/pages');
 });
 
-test('C2 phone: more than five links start closed and the header opens them again', async () => {
-	// three more sources: 7 rows, so the panel starts closed
-	for (let i = 5; i <= 7; i++) {
+test('C2 phone: more than five links start closed; the header opens them; a 1-character title is still 48 dp wide', async () => {
+	const oneChar = await mkPage('Q');
+	await linkPage(oneChar, target, 'q ');
+	for (let i = 5; i <= 6; i++) {
 		await linkPage(await mkPage(`Backlinks phone source ${i} ${stamp()}`), target, `mention ${i}`);
 	}
 	await page.goto(`/pages/${target}`);
 	const panel = page.locator('.backl');
-	const head = panel.getByRole('button', { name: 'Linked from (7)' });
+	const head = panel.getByRole('button', { name: 'Linked from (8)' });
 	await expect(head).toHaveAttribute('aria-expanded', 'false');
 	await expect(panel.locator('li')).toHaveCount(0);
 	await head.click();
 	await expect(head).toHaveAttribute('aria-expanded', 'true');
-	await expect(panel.locator('li')).toHaveCount(7);
+	await expect(panel.locator('li')).toHaveCount(8);
+	// SHOULD 3: a 1-character title still gives a 48x48 target
+	const box = (await rowOf(oneChar).locator('a.bl-a').boundingBox())!;
+	expect(Math.round(box.width)).toBeGreaterThanOrEqual(48);
+	expect(Math.round(box.height)).toBeGreaterThanOrEqual(48);
 	await head.click();
 	await expect(panel.locator('li')).toHaveCount(0);
 });

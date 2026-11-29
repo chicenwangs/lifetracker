@@ -254,9 +254,7 @@ test('C2 desktop: Linked from (n) with a chevron after the last block under a --
 // ---- C3 ----------------------------------------------------------------------------------------------------
 test('C3 desktop: row = icon + bold title link + one-line snippet with ellipsis; no icon no glyph; plain text with the target title bolded', async () => {
 	const target = await makePage(PREFIX + 'C3 target named Alpha');
-	const withIcon = await makePage(PREFIX + 'C3 icon source', [
-		linked(`See ${PREFIX}C3 target named Alpha in the notes `, target.id),
-	]);
+	const withIcon = await makePage(PREFIX + 'C3 icon source', [linked('See ', target.id)]);
 	expect((await api(page, 'PATCH', `/api/pages/${withIcon.id}`, { icon: BOOKS })).status).toBe(200);
 	const noIcon = await makePage(PREFIX + 'C3 no icon source', [linked(`${LONG} `, target.id)]);
 	expect(noIcon.title).toBe(PREFIX + 'C3 no icon source');
@@ -276,9 +274,9 @@ test('C3 desktop: row = icon + bold title link + one-line snippet with ellipsis;
 		.locator('b')
 		.evaluate((n) => Number.parseInt(getComputedStyle(n).fontWeight, 10));
 	expect(heavy).toBeGreaterThanOrEqual(600);
-	// the snippet is the block's plain text, with the target title appearing in this text bolded
+	// the snippet is the block's plain text, with this link standing for the target title (bolded)
 	const snippet = iconRow.locator('.bl-s');
-	await expect(snippet).toHaveText(`See ${PREFIX}C3 target named Alpha in the notes`);
+	await expect(snippet).toHaveText(`See ${PREFIX}C3 target named Alpha`);
 	await expect(snippet.locator('b')).toHaveText(PREFIX + 'C3 target named Alpha');
 	const snipBold = await snippet
 		.locator('b')
@@ -329,7 +327,9 @@ test('C4 desktop: an archived source is greyed, its title ends with · archived,
 	await expect(toggle()).toContainText('Linked from (2)'); // archived does not hide the row
 	const archRow = rowFor(PREFIX + 'C4 archived source');
 	await expect(archRow).toBeVisible();
-	await expect(archRow).toHaveClass(/arch/);
+	// the row's own class, never the page's `.arch` banner class (a strict `.arch` must stay unique)
+	await expect(archRow).toHaveClass(/bl-archived/);
+	await expect(page.locator('.arch')).toHaveCount(0);
 	await expect(archRow.locator('.bl-arch')).toHaveText(' · archived');
 	// the title is followed by the marker (the gap may collapse in the rendered text)
 	expect(await archRow.locator('a.bl-a').innerText()).toMatch(

@@ -34,16 +34,45 @@ describe('C1-C5 backlinks (card 20)', () => {
 		const target = page('Chapter 2 plan');
 		const src = page('FYP');
 		pages.update(me, src.id, { icon: '📚' });
-		linkFrom(src.id, target.id, 'next: Chapter 2 plan then methods');
+		pages.update(me, src.id, {
+			doc: doc({
+				type: 'paragraph',
+				content: [
+					{ type: 'text', text: 'next:' },
+					{ type: 'pageLink', attrs: { pageId: target.id } },
+				],
+			}),
+		});
+		// SHOULD 1: this page's link stands for its title, so the client can bold it in the snippet
 		expect(pages.backlinks(me, target.id)).toEqual([
 			{
 				id: src.id,
 				title: 'FYP',
 				icon: '📚',
 				archived: false,
-				snippet: 'next: Chapter 2 plan then methods',
+				snippet: 'next: Chapter 2 plan',
 			},
 		]);
+	});
+
+	it('C3 a link to another page adds no text: the snippet never carries another page title', () => {
+		const target = page('Chapter 2 plan');
+		const elsewhere = page('Secret plan');
+		const src = page('FYP');
+		pages.update(me, src.id, {
+			doc: doc({
+				type: 'paragraph',
+				content: [
+					{ type: 'text', text: 'compare' },
+					{ type: 'pageLink', attrs: { pageId: target.id } },
+					{ type: 'text', text: 'with' },
+					{ type: 'pageLink', attrs: { pageId: elsewhere.id } },
+				],
+			}),
+		});
+		const snippet = pages.backlinks(me, target.id)[0]?.snippet;
+		expect(snippet).toBe('compare Chapter 2 plan with');
+		expect(snippet).not.toContain('Secret plan');
 	});
 
 	it('C1 a viewer who cannot open the source gets no row at all (no title, icon, snippet or count)', () => {
@@ -70,7 +99,7 @@ describe('C1-C5 backlinks (card 20)', () => {
 		const src = page('Source');
 		linkFrom(src.id, target.id, 'first');
 		linkFrom(src.id, target.id, 'after a second save');
-		expect(pages.backlinks(me, target.id).map((r) => r.snippet)).toEqual(['after a second save']);
+		expect(pages.backlinks(me, target.id).map((r) => r.snippet)).toEqual(['after a second save Target']);
 		pages.trash(me, src.id);
 		expect(pages.backlinks(me, target.id)).toEqual([]);
 	});
@@ -93,6 +122,6 @@ describe('C1-C5 backlinks (card 20)', () => {
 			.run('2026-11-21T10:00:00.000Z', b.id);
 		const rows = pages.backlinks(me, target.id);
 		expect(rows.map((r) => r.id)).toEqual([b.id, a.id]);
-		expect(rows[1]?.snippet).toBe('first mention'); // two links in one save = one row, first block wins
+		expect(rows[1]?.snippet).toBe('first mention Target'); // two links in one save = one row, first block wins
 	});
 });

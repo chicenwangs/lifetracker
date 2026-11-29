@@ -120,14 +120,15 @@ describe('C3 the snippet is the linking block plain text', () => {
 
 		const rows = pages.backlinks(owner, target.id);
 		expect(rows).toHaveLength(1);
-		expect(rows[0]!.snippet).toBe('See in the notes');
+		// card 20 review (SHOULD 1): the target's own link stands for its title, so the client bolds it
+		expect(rows[0]!.snippet).toBe('See C3 target in the notes');
 		expect(rows[0]!.snippet).not.toContain('pageLink');
 		expect(rows[0]!.snippet).not.toContain(target.id);
 		expect(rows[0]!.snippet).not.toContain('{');
 
 		// block text that names the target stays there: the client bolds it in the row (e2e)
 		save(owner, source.id, linkPara('Read C3 target today', target.id));
-		expect(pages.backlinks(owner, target.id)[0]!.snippet).toBe('Read C3 target today');
+		expect(pages.backlinks(owner, target.id)[0]!.snippet).toBe('Read C3 target today C3 target');
 	});
 });
 
@@ -146,7 +147,7 @@ describe('C4 an archived source is flagged, never hidden', () => {
 			title: 'C4 archived source',
 			icon: null,
 			archived: true,
-			snippet: 'archive me',
+			snippet: 'archive me C4 target',
 		});
 		// an icon set on the source still comes through
 		pages.update(owner, source.id, { icon: '\u{1F4DA}' });
@@ -181,7 +182,7 @@ describe('C5 trash drops the row; a source saved again keeps exactly one row', (
 		save(owner, live.id, linkPara('second save ', target.id));
 		const rows = pages.backlinks(owner, target.id);
 		expect(rows).toHaveLength(1);
-		expect(rows[0]).toMatchObject({ id: live.id, snippet: 'second save' });
+		expect(rows[0]).toMatchObject({ id: live.id, snippet: 'second save C5 target' });
 		expect(count('page_links', 'WHERE source_page_id = ?', live.id)).toBe(1);
 		const blocksAfter = sql<{ id: string }>('SELECT id FROM page_blocks WHERE page_id = ?', live.id).map(
 			(b) => b.id,
@@ -217,7 +218,10 @@ describe('C6 view access is enough; a private source of the partner never appear
 		shares.put('page', other, shared.id, { username: 'vee', permission: 'view' });
 		const rows = pages.backlinks(other, target.id, viewer);
 		expect(rows.map((r) => r.id)).toEqual([shared.id]);
-		expect(rows[0]).toMatchObject({ title: 'C6 partner shared title', snippet: 'shared words' });
+		expect(rows[0]).toMatchObject({
+			title: 'C6 partner shared title',
+			snippet: 'shared words C6 partner target',
+		});
 		expect(JSON.stringify(rows)).not.toContain('C6 partner private title');
 		expect(JSON.stringify(rows)).not.toContain('secret words');
 

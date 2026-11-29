@@ -430,11 +430,32 @@ export function findByTitle(ownerId: string, q: string, limit = 10) {
 		.all(ownerId, like, limit) as { id: string; title: string; icon: string | null; archived: number }[]; // prettier-ignore
 }
 
+/** plain text of a linking block for the panel (card 20, D-V4-32): a link to this page stands for its title so
+ * the client can bold it; every other link stays empty, so no other page's title ever leaks. */
+function snippetOf(n: unknown, targetId: string, targetTitle: string): string {
+	if (!n || typeof n !== 'object') return '';
+	const node = n as {
+		type?: string;
+		text?: string;
+		attrs?: { pageId?: string; alt?: string };
+		content?: unknown[];
+	};
+	const text =
+		node.type === 'pageLink'
+			? node.attrs?.pageId === targetId
+				? targetTitle
+				: ''
+			: (node.text ?? node.attrs?.alt ?? '');
+	return [text, ...(node.content ?? []).map((c) => snippetOf(c, targetId, targetTitle))]
+		.filter(Boolean)
+		.join(' ');
+}
+
 /** "Linked from (n)" (FEATURES PG-BACKLINKS, DESIGN §2.5, card 20, D-V4-32): one row per source page,
  * newest link first, the first linking block of that save as the snippet. A source the viewer cannot open
  * is dropped completely (no title, icon, snippet or count), so a share never reveals a private page. */
 export function backlinks(ownerId: string, id: string, viewer = ownerId): BacklinkDTO[] {
-	own(ownerId, id);
+	const target = own(ownerId, id);
 	const rows = db()
 		.prepare(`SELECT l.source_page_id AS id, p.title, p.icon, p.archived_at, b.content_json FROM page_links l JOIN pages p ON p.id = l.source_page_id LEFT JOIN page_blocks b ON b.id = l.source_block_id WHERE l.target_page_id = ? AND p.owner_id = ? AND p.deleted_at IS NULL ORDER BY l.created_at DESC, b.position ASC`)
 		.all(id, ownerId) as { id: string; title: string; icon: string | null; archived_at: string | null; content_json: string | null }[]; // prettier-ignore
@@ -449,7 +470,9 @@ export function backlinks(ownerId: string, id: string, viewer = ownerId): Backli
 			title: r.title,
 			icon: r.icon,
 			archived: !!r.archived_at,
-			snippet: r.content_json ? fts.textOf(JSON.parse(r.content_json)).replace(/\s+/g, ' ').trim() : '',
+			snippet: r.content_json
+				? snippetOf(JSON.parse(r.content_json), id, target.title).replace(/\s+/g, ' ').trim()
+				: '',
 		});
 	}
 	return out;
