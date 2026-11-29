@@ -35,6 +35,12 @@
 	let didDrag = false;
 	// read before children mount: an autofocus input inside would otherwise be taken as the opener
 	const opener = typeof document === 'undefined' ? null : document.activeElement;
+	// a scale intro also scales the sheet's 48 dp targets while it runs (card 22 CI: a 38 px row). On a
+	// short landscape screen the sheet is already 92 dvh, so use the rise (translate only) there and keep
+	// every box at its full size; portrait keeps the grow-from-the-+ container transform (#93).
+	const shortLandscape =
+		typeof window !== 'undefined' && matchMedia('(pointer: coarse) and (max-height: 500px)').matches;
+	const growIn = $derived(intro === 'grow' && !shortLandscape);
 
 	// desktop peek grows from the click point; the phone sheet rises from the bottom (CSS)
 	function grow(node: HTMLElement, { duration = 220 }: { duration?: number } = {}) {
@@ -112,7 +118,7 @@
 	<div
 		class="panel"
 		class:full={height === 'full'}
-		class:grow={intro === 'grow'}
+		class:grow={growIn}
 		class:dragging
 		role="dialog"
 		aria-modal="true"
@@ -122,8 +128,8 @@
 		bind:this={panel}
 		use:layer={onclose}
 		style:transform={dragY ? `translateY(${dragY}px)` : ''}
-		in:grow={intro === 'grow' ? { duration: 220 } : { duration: 0 }}
-		out:grow={intro === 'grow' ? { duration: 150 } : { duration: 0 }}
+		in:grow={growIn ? { duration: 220 } : { duration: 0 }}
+		out:grow={growIn ? { duration: 150 } : { duration: 0 }}
 	>
 		<div class="head">
 			<button

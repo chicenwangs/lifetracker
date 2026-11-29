@@ -232,6 +232,15 @@
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
+		/* the shared sheet's body is the scroll container: never squeeze the 48 dp rows into it
+		   on a short landscape screen (card 22 CI: a 38 px Page-tab row) */
+		flex: 0 0 auto;
+	}
+	.tabs,
+	.pagelist,
+	.put {
+		flex: 0 0 auto;
+		min-width: 0;
 	}
 	.tabs {
 		display: flex;
@@ -277,6 +286,7 @@
 		gap: 6px;
 	}
 	.pagelist .btn {
+		flex: 0 0 auto;
 		min-height: 48px;
 		justify-content: flex-start;
 		overflow: hidden;
@@ -290,6 +300,7 @@
 		font-size: 14px;
 	}
 	.put select {
+		flex: 0 0 auto;
 		min-height: 48px;
 		padding: 0 10px;
 		border: 1.5px solid var(--input);

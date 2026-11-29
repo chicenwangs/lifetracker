@@ -87,20 +87,29 @@ test('C10 Back closes the page actions sheet before the page', async () => {
 test('C10 the Add sheet Page tab lists Blank page and my templates, 48 dp; Put under places the copy', async () => {
 	const parentTitle = `Phone tpl parent ${stamp()}`;
 	const parent = await mkPage(page, parentTitle);
+	const secondTitle = `Phone tpl second ${stamp()}`;
+	const second = await mkPage(page, secondTitle);
+	expect((await api(page, 'POST', `/api/pages/${second}/template`, { on: true })).s).toBe(200);
 	await page.goto('/today');
 	await plus(page).click();
 	const add = page.getByRole('dialog', { name: 'Add' });
 	await expect(add).toBeVisible();
-	await add.getByRole('tab', { name: 'Page' }).click();
+	// landscape: switch the tab without waiting for the intro to settle. A scaled (grow) intro would
+	// report the rows at ~38 px here — CI caught exactly that, so the short screen must rise instead.
+	if ((page.viewportSize()?.height ?? 0) <= 500)
+		await add.getByRole('tab', { name: 'Page' }).dispatchEvent('click');
+	else await add.getByRole('tab', { name: 'Page' }).click();
 	const blank = add.getByRole('button', { name: 'Blank page' });
-	await expect(blank).toBeVisible();
 	const tpl = add.getByRole('button', { name: tplTitle });
+	const tpl2 = add.getByRole('button', { name: secondTitle });
+	await expect(blank).toBeVisible();
 	await expect(tpl).toBeVisible();
-	for (const row of [blank, tpl]) {
+	await expect(tpl2).toBeVisible();
+	// every row (Blank + 2 templates) and the Put under select keep 48 dp, in landscape too
+	for (const row of [blank, tpl, tpl2]) {
 		const b = (await row.boundingBox())!;
 		expect(Math.round(b.height)).toBeGreaterThanOrEqual(48);
 	}
-	// card 22 review: the Page tab gets the same Put under chooser as desktop, at 48 dp
 	const put = add.getByLabel('Put under');
 	await expect(put).toBeVisible();
 	expect(Math.round((await put.boundingBox())!.height)).toBeGreaterThanOrEqual(48);
