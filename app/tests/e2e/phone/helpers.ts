@@ -127,6 +127,16 @@ export async function expectTappable(el: Locator) {
  * wrapping <label>, or an absolutely placed ::before / ::after hit-slop (visual can stay smaller). Inline links in
  * running text are exempt (WCAG 2.5.8). Allowlist (targets48-allowlist.json) = known gaps by label. */
 export async function expectTargets48(page: Page) {
+	// measure the settled UI, not an intro frame: a sheet growing from the + is scaled 0.6 -> 1, so its
+	// 48 dp rows briefly measure ~30-38 px. Bounded: an endless animation must not block the sweep.
+	await page.evaluate(() =>
+		Promise.race([
+			Promise.all(
+				document.documentElement.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})),
+			),
+			new Promise((r) => setTimeout(r, 700)),
+		]),
+	);
 	const small = await page.evaluate(() => {
 		const sel = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=tab], [role=checkbox], [role=switch], [role=menuitem], [role=option], [tabindex]:not([tabindex="-1"])'; // prettier-ignore
 		const hit = (el: Element) => {
