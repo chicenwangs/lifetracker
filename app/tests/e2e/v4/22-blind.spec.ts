@@ -578,6 +578,12 @@ test('C7 desktop: the copy is not a template and sits in the tree; a second copy
 	const shares = (await api(page, 'GET', `/api/shares/page/${tpl.id}`)).json as { shares: unknown[] };
 	expect(shares.shares).toHaveLength(1);
 
+	// the source template still shows its pill after two copies; a copy's own page never does
+	await page.goto(`/pages/${tpl.id}`);
+	await expect(page.getByText(PILL, { exact: true })).toBeVisible();
+	await page.goto(`/pages/${one.id}`);
+	await expect(page.getByText(PILL, { exact: true })).toHaveCount(0);
+
 	// independent: trashing one copy keeps the other
 	expect((await api(page, 'DELETE', `/api/pages/${one.id}`)).status).toBe(200);
 	expect((await api(page, 'GET', `/api/pages/${one.id}`)).status).toBe(404);
@@ -678,6 +684,8 @@ test('C9 desktop: the flag toast Undo sets the flag back; Created from template 
 	);
 	await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
 	expect((await deleted).status()).toBe(200);
+	// the copy's own route is left first (the page is in Trash now): no 404 under the toast
+	await expect(page).toHaveURL(/\/pages$/);
 	expect(journalCount()).toBe(before);
 	expect((await api(page, 'GET', `/api/pages/${copy.id}`)).status).toBe(404);
 	await page.goto('/pages/trash');
@@ -736,20 +744,24 @@ test('C11 desktop: a running flip disables its row (double tap = one change), a 
 	await expect(page.getByText(PILL, { exact: true })).toHaveCount(0);
 	await expect(treeLink(PREFIX + 'C11 states')).toBeVisible();
 
-	// offline: the usual toast, nothing queued. SvelteKit falls back to a full document reload when
-	// invalidateAll fails offline; a 204 keeps the current document so the toast the app shows stays put.
-	const hold = (r: Route) => (r.request().isNavigationRequest() ? r.fulfill({ status: 204 }) : r.continue());
-	await page.route('**/*', hold);
+	// offline: the real path — the toast stays, the flag does not change and nothing is journaled
+	const journal = journalCount();
+	const urlBefore = page.url();
 	await page.context().setOffline(true);
 	try {
 		await (await openMenu()).getByRole('menuitem', { name: 'Make template' }).click();
 		const alert = page.locator('.toast.error');
 		await expect(alert).toBeVisible();
 		await expect(alert).toContainText("You're offline. Not saved.");
+		// the toast survives the moment after: a failed refresh must not reload the document under it
+		await page.waitForTimeout(700);
+		await expect(alert).toBeVisible();
+		await expect(page).toHaveURL(urlBefore);
+		await expect(page.getByText(PILL, { exact: true })).toHaveCount(0);
 	} finally {
 		await page.context().setOffline(false);
-		await page.unroute('**/*', hold);
 	}
+	expect(journalCount()).toBe(journal); // no journal row for a write that never happened
 	await page.reload();
 	expect((await getPage(p.id)).isTemplate).toBe(false);
 
