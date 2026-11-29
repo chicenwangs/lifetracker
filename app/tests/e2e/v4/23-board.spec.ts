@@ -1,13 +1,9 @@
 ﻿// Card 23 (D-V4-35, DESIGN §2.7, §3, boards D-DB1 / D-DB4): database board view on desktop — the + view picker
 // (Table · Board only), ⚙ view settings (Group by + Card shows saved in config_json), columns in option order +
 // a last "No value", card chips, ⋯ Open / Move to ▸ / Delete, + New, drag and ⋯ both moving with an undo, the
-// view's filter deciding the cards, the 500-row ask with "Showing N of M", and the empty, error and read-only
-// states in both themes.
+// view's filter deciding the cards, the 500-row ask with "Showing N of M", and the empty, error, read-only and
+// edit-share states in both themes.
 import { expect, test, type Browser, type Page } from '@playwright/test';
-
-// the offline service worker answers /api/ GETs itself, so page.route never sees them (the two state tests
-// intercept the database GET); blocking it in this file only keeps the app's own requests visible
-test.use({ serviceWorkers: 'block' });
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
@@ -59,7 +55,15 @@ const PRIOS = [
 	{ id: 'p1', label: 'Low', color: 'none' },
 ];
 
-type Fixture = { dbId: string; pageId: string; title: string; status: string; prio: string; note: string };
+type Fixture = {
+	dbId: string;
+	pageId: string;
+	title: string;
+	titleId: string;
+	status: string;
+	prio: string;
+	note: string;
+};
 
 async function addProp(
 	page: Page,
@@ -102,7 +106,7 @@ async function mkDb(
 			...(p ? { [prio]: p } : {}),
 			...(n ? { [note]: n } : {}),
 		});
-	return { dbId, pageId, title, status, prio, note };
+	return { dbId, pageId, title, titleId, status, prio, note };
 }
 /** a board view through the API (tests that do not exercise the picker itself) */
 async function mkBoard(page: Page, f: Fixture, config: Record<string, unknown> = {}) {
@@ -255,6 +259,23 @@ test('C4 a card = title + the two chips; ⋯ = Open · Move to ▸ · Delete; Op
 	await expect(page.getByLabel('Page title')).toHaveValue('Ship it');
 });
 
+test('C4 the whole card body opens the record; a chip is a label, not a link', async ({ page }) => {
+	const f = await mkDb(page, [['Body click', 'o0', 'p0', 'chip']]);
+	await mkBoard(page, f, { groupBy: f.status, cardProps: [f.prio, f.note] });
+	await page.goto(`/pages/${f.pageId}`);
+	await tab(page, 'Board').click();
+	const card = cards(page, 'Backlog').first();
+	// the card's own padding, outside the title button: D-V4-35 "clicking the card body opens the record page"
+	await card.click({ position: { x: 3, y: 3 } });
+	await expect(page).toHaveURL(new RegExp(`/pages/(?!${f.pageId}$)pg_`));
+	await expect(page.getByLabel('Page title')).toHaveValue('Body click');
+	// a chip stays a label: no navigation
+	await page.goto(`/pages/${f.pageId}`);
+	await tab(page, 'Board').click();
+	await cards(page, 'Backlog').first().locator('.chip').first().click();
+	await expect(page).toHaveURL(new RegExp(`/pages/${f.pageId}$`));
+});
+
 test('C4 Delete keeps the table confirm and Trash behaviour', async ({ page }) => {
 	const f = await mkDb(page, [['Doomed', 'o1', 'p1', '']]);
 	await mkBoard(page, f, { groupBy: f.status, cardProps: [f.prio] });
@@ -364,6 +385,56 @@ test('C8 Undo puts the old value back and restores the counts; + New Undo remove
 	expect(rows.database.rows[0]?.values[f.status]).toBe('o0');
 });
 
+test('C8 Undo still restores a move after the board reloaded in between', async ({ page }) => {
+	const f = await mkDb(page, [['Reloaded', 'o0', 'p0', '']]);
+	await mkBoard(page, f, { groupBy: f.status, cardProps: [f.prio] });
+	await page.goto(`/pages/${f.pageId}`);
+	await tab(page, 'Board').click();
+	await cards(page, 'Backlog').first().getByRole('button', { name: 'Card actions for Reloaded' }).click();
+	await page.getByRole('menuitem', { name: 'Move to ▸' }).click();
+	await page.getByRole('menuitem', { name: 'Move to Done' }).click();
+	await expect(cards(page, 'Done')).toHaveCount(1);
+	// any reload (a tab switch re-reads the database) replaces the row objects the toast closed over
+	await tab(page, 'Table').click();
+	await tab(page, 'Board').click();
+	await expect(cards(page, 'Done')).toHaveCount(1);
+	await toast(page, 'Moved to Done').getByRole('button', { name: 'Undo' }).click();
+	await expect(cards(page, 'Backlog')).toHaveCount(1);
+	await expect(cards(page, 'Done')).toHaveCount(0);
+	await expect(count(page, 'Backlog')).toHaveText('1');
+	const rows = (await api(page, 'GET', `/api/databases/${f.dbId}?limit=500`)).j as {
+		database: { rows: { values: Record<string, unknown> }[] };
+	};
+	expect(rows.database.rows[0]?.values[f.status]).toBe('o0');
+});
+
+test('C8 undoing a move whose stored option is stale does not 400; it clears the value', async ({ page }) => {
+	const f = await mkDb(page, [['Stale', 'o0', 'p0', '']]);
+	await mkBoard(page, f, { groupBy: f.status, cardProps: [f.prio] });
+	// drop the option the record still stores: D-19 flags the value and the card joins "No value"
+	const cut = await api(page, 'PATCH', `/api/database-properties/${f.status}`, {
+		config: { options: [OPTIONS[1], OPTIONS[2]] },
+		confirm: true,
+	});
+	expect(cut.s, JSON.stringify(cut.j)).toBe(200);
+	await page.goto(`/pages/${f.pageId}`);
+	await tab(page, 'Board').click();
+	await expect(cards(page, 'No value')).toHaveCount(1);
+	await cards(page, 'No value').first().getByRole('button', { name: 'Card actions for Stale' }).click();
+	await page.getByRole('menuitem', { name: 'Move to ▸' }).click();
+	await page.getByRole('menuitem', { name: 'Move to Done' }).click();
+	await expect(cards(page, 'Done')).toHaveCount(1);
+	// the old value is no longer an option: Undo writes null instead of the dead id
+	await toast(page, 'Moved to Done').getByRole('button', { name: 'Undo' }).click();
+	await expect(cards(page, 'No value')).toHaveCount(1);
+	await expect(cards(page, 'Done')).toHaveCount(0);
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	const rows = (await api(page, 'GET', `/api/databases/${f.dbId}?limit=500`)).j as {
+		database: { rows: { values: Record<string, unknown> }[] };
+	};
+	expect(rows.database.rows[0]?.values[f.status]).toBeUndefined();
+});
+
 test('C9 the view filter decides which cards exist and every count equals its visible cards', async ({
 	page,
 }) => {
@@ -387,33 +458,101 @@ test('C9 the view filter decides which cards exist and every count equals its vi
 	expect(await page.locator('.ch .n').allInnerTexts()).toEqual(['1', '1', '0', '0']);
 });
 
-test('C10 the board asks for the 500-row cap and says Showing N of M when the view has more', async ({
+test('C9 a card moved out of the view filter leaves the board and the counts stay honest', async ({
 	page,
 }) => {
 	const f = await mkDb(page, [
-		['One', 'o0', 'p0', ''],
-		['Two', 'o1', 'p0', ''],
-		['Three', null, 'p0', ''],
+		['Stays', 'o0', 'p0', ''],
+		['Leaves', 'o0', 'p0', ''],
 	]);
 	await mkBoard(page, f, { groupBy: f.status, cardProps: [f.prio] });
-	let saw500 = false;
-	await page.route(
-		(url) => url.pathname === `/api/databases/${f.dbId}`,
-		async (route) => {
-			const res = await route.fetch();
-			const body = (await res.json()) as { database?: { total: number } };
-			if (body.database && new URL(route.request().url()).searchParams.get('limit') === '500') {
-				saw500 = true;
-				body.database.total += 100; // a view larger than the window, without making 100 records
-			}
-			await route.fulfill({ response: res, json: body });
-		},
-	);
 	await page.goto(`/pages/${f.pageId}`);
 	await tab(page, 'Board').click();
-	await expect(col(page, 'Backlog')).toBeVisible();
-	expect(saw500).toBe(true);
-	await expect(page.getByText('Showing 3 of 103')).toBeVisible();
+	await page.getByRole('button', { name: '+ Filter' }).click();
+	await page.getByLabel('Filter column').selectOption(f.status);
+	await page.getByLabel('Filter value').selectOption('o0');
+	await page.getByRole('button', { name: 'Add filter' }).click();
+	await expect(cards(page, 'Backlog')).toHaveCount(2);
+	await cards(page, 'Backlog')
+		.filter({ hasText: 'Leaves' })
+		.getByRole('button', { name: 'Card actions for Leaves' })
+		.click();
+	await page.getByRole('menuitem', { name: 'Move to ▸' }).click();
+	await page.getByRole('menuitem', { name: 'Move to Done' }).click();
+	await expect(toast(page, 'Moved to Done')).toBeVisible();
+	// the write re-reads the filtered view: the moved card no longer matches, so it gets no card anywhere
+	await expect(cards(page, 'Backlog')).toHaveCount(1);
+	await expect(cards(page, 'Done')).toHaveCount(0);
+	await expect(cards(page, 'No value')).toHaveCount(0);
+	await expect(count(page, 'Backlog')).toHaveText('1');
+	await expect(count(page, 'Done')).toHaveText('0');
+	const rows = (await api(page, 'GET', `/api/databases/${f.dbId}?limit=500`)).j as {
+		database: { rows: { values: Record<string, unknown> }[] };
+	};
+	expect(rows.database.rows.find((r) => r.values[f.status] === 'o2')).toBeTruthy();
+});
+
+// the offline service worker answers /api/ GETs itself, so page.route never sees them; only the two
+// route-mocked state tests block it, every other test runs the shipped service worker
+test.describe('route-mocked states', () => {
+	test.use({ serviceWorkers: 'block' });
+
+	test('C10 the board asks for the 500-row cap and says Showing N of M when the view has more', async ({
+		page,
+	}) => {
+		const f = await mkDb(page, [
+			['One', 'o0', 'p0', ''],
+			['Two', 'o1', 'p0', ''],
+			['Three', null, 'p0', ''],
+		]);
+		await mkBoard(page, f, { groupBy: f.status, cardProps: [f.prio] });
+		let saw500 = false;
+		await page.route(
+			(url) => url.pathname === `/api/databases/${f.dbId}`,
+			async (route) => {
+				const res = await route.fetch();
+				const body = (await res.json()) as { database?: { total: number } };
+				if (body.database && new URL(route.request().url()).searchParams.get('limit') === '500') {
+					saw500 = true;
+					body.database.total += 100; // a view larger than the window, without making 100 records
+				}
+				await route.fulfill({ response: res, json: body });
+			},
+		);
+		await page.goto(`/pages/${f.pageId}`);
+		await tab(page, 'Board').click();
+		await expect(col(page, 'Backlog')).toBeVisible();
+		expect(saw500).toBe(true);
+		await expect(page.getByText('Showing 3 of 103')).toBeVisible();
+	});
+
+	test('C12 a missing database says it is unavailable; another failure shows the error toast', async ({
+		page,
+	}) => {
+		const f = await mkDb(page, [['Gone', 'o0', 'p0', '']]);
+		await mkBoard(page, f, { groupBy: f.status });
+		const dbPath = (url: URL) => url.pathname === `/api/databases/${f.dbId}`;
+		const notFound = (route: import('@playwright/test').Route) =>
+			route.fulfill({
+				status: 404,
+				contentType: 'application/json',
+				body: '{"error":{"code":"not_found","message":"Not found"}}',
+			});
+		await page.route(dbPath, notFound);
+		await page.goto(`/pages/${f.pageId}`);
+		await expect(page.getByText('This database is unavailable.')).toBeVisible();
+		await page.unroute(dbPath, notFound);
+		const broken = (route: import('@playwright/test').Route) =>
+			route.fulfill({
+				status: 500,
+				contentType: 'application/json',
+				body: '{"error":{"code":"boom","message":"Disk full"}}',
+			});
+		await page.route(dbPath, broken);
+		await page.reload();
+		await expect(page.getByRole('alert')).toContainText('Disk full');
+		await page.unroute(dbPath, broken);
+	});
 });
 
 test('C12 no select property: the copy and Add a select property, which opens the + Property flow', async ({
@@ -422,7 +561,7 @@ test('C12 no select property: the copy and Add a select property, which opens th
 	const title = `Board ${stamp()}`;
 	const r = await api(page, 'POST', '/api/databases', { title });
 	const { id: dbId, pageId } = (r.j as { database: { id: string; pageId: string } }).database;
-	await mkBoard(page, { dbId, pageId, title, status: '', prio: '', note: '' });
+	await mkBoard(page, { dbId, pageId, title, titleId: '', status: '', prio: '', note: '' });
 	await page.goto(`/pages/${pageId}`);
 	await tab(page, 'Board').click();
 	await expect(page.getByText('Board groups cards by a select property.')).toBeVisible();
@@ -438,34 +577,6 @@ test('C12 no select property: the copy and Add a select property, which opens th
 	await expect(count(page, 'No value')).toHaveText('0');
 });
 
-test('C12 a missing database says it is unavailable; another failure shows the error toast', async ({
-	page,
-}) => {
-	const f = await mkDb(page, [['Gone', 'o0', 'p0', '']]);
-	await mkBoard(page, f, { groupBy: f.status });
-	const dbPath = (url: URL) => url.pathname === `/api/databases/${f.dbId}`;
-	const notFound = (route: import('@playwright/test').Route) =>
-		route.fulfill({
-			status: 404,
-			contentType: 'application/json',
-			body: '{"error":{"code":"not_found","message":"Not found"}}',
-		});
-	await page.route(dbPath, notFound);
-	await page.goto(`/pages/${f.pageId}`);
-	await expect(page.getByText('This database is unavailable.')).toBeVisible();
-	await page.unroute(dbPath, notFound);
-	const broken = (route: import('@playwright/test').Route) =>
-		route.fulfill({
-			status: 500,
-			contentType: 'application/json',
-			body: '{"error":{"code":"boom","message":"Disk full"}}',
-		});
-	await page.route(dbPath, broken);
-	await page.reload();
-	await expect(page.getByRole('alert')).toContainText('Disk full');
-	await page.unroute(dbPath, broken);
-});
-
 test('C12 offline disables + New, the drag and Move to; the helper says You are offline', async ({
 	page,
 }) => {
@@ -474,6 +585,8 @@ test('C12 offline disables + New, the drag and Move to; the helper says You are 
 	await page.goto(`/pages/${f.pageId}`);
 	await tab(page, 'Board').click();
 	await expect(cards(page, 'Backlog')).toHaveCount(1);
+	// the real service worker is in charge here (this file only blocks it for the route-mocked states)
+	await page.waitForFunction(() => !!navigator.serviceWorker.controller);
 	await page.context().setOffline(true);
 	await expect(page.getByText("You're offline")).toBeVisible();
 	await expect(col(page, 'Backlog').getByRole('button', { name: '+ New' })).toBeDisabled();
@@ -511,7 +624,7 @@ async function partner(browser: Browser, admin: Page) {
 	return { ctx, p: p2, username };
 }
 
-test('C12 a view-only share hides + New, drag, Move to and Delete; the view settings are read-only', async ({
+test('C12 a view-only share has no database write control: text title, no view/toolbar buttons, read-only cells and open card', async ({
 	page,
 	browser,
 }) => {
@@ -529,7 +642,30 @@ test('C12 a view-only share hides + New, drag, Move to and Delete; the view sett
 		).toBe(200);
 		await them.p.goto(`/pages/${f.pageId}`);
 		await them.p.getByText('Shared with you').waitFor();
-		await them.p.getByRole('tab', { name: 'Board' }).click();
+		const db = them.p.locator('section.dbv').first();
+		await expect(db).toBeVisible();
+		// the database title is text, not an input
+		await expect(db.getByLabel('Database name')).toHaveCount(0);
+		await expect(db.locator('p.dbtitle')).toHaveText(f.title);
+		// no view or schema control
+		for (const name of ['New view', 'Rename view', 'Delete view']) {
+			await expect(db.getByRole('button', { name })).toHaveCount(0);
+		}
+		for (const name of ['+ Filter', '+ Sort', '+ Property', 'Columns', 'New record']) {
+			await expect(db.getByRole('button', { name, exact: true })).toHaveCount(0);
+		}
+		// the table: no cell editors, no row delete, no extra rows
+		await db.getByRole('tab', { name: /Table/ }).click();
+		await expect(db.locator('table')).toBeVisible();
+		await expect(db.getByLabel('Name of Shared card')).toHaveCount(0);
+		await expect(db.getByLabel('Status of Shared card')).toHaveCount(0);
+		await expect(db.getByRole('button', { name: 'Column Name' })).toHaveCount(0);
+		await expect(db.getByRole('button', { name: 'Add property' })).toHaveCount(0);
+		await expect(db.getByRole('button', { name: 'Delete Shared card' })).toHaveCount(0);
+		await expect(db.getByRole('button', { name: 'Open Shared card as page' })).toBeVisible();
+		await expect(db.getByText('+ New record')).toHaveCount(0);
+		// the board: no + New, no drag, only Open in ⋯; the settings stay visible but read-only
+		await db.getByRole('tab', { name: /Board/ }).click();
 		await expect(them.p.locator('.col article.card')).toHaveCount(1);
 		await expect(them.p.getByRole('button', { name: '+ New' })).toHaveCount(0);
 		await expect(them.p.locator('.col article.card')).toHaveAttribute('draggable', 'false');
@@ -538,12 +674,76 @@ test('C12 a view-only share hides + New, drag, Move to and Delete; the view sett
 			.first()
 			.getByRole('button', { name: 'Card actions for Shared card' })
 			.click();
-		await expect(them.p.getByRole('menuitem', { name: 'Open' })).toBeVisible();
-		await expect(them.p.getByRole('menuitem', { name: 'Delete' })).toHaveCount(0);
-		await expect(them.p.getByRole('menuitem', { name: 'Move to ▸' })).toHaveCount(0);
-		await them.p.getByRole('button', { name: 'View settings' }).click();
+		const vm = them.p.getByRole('menu', { name: 'Card Shared card' });
+		expect(await vm.getByRole('menuitem').allInnerTexts()).toEqual(['Open']);
+		await them.p.keyboard.press('Escape');
+		await db.getByRole('button', { name: 'View settings' }).click();
 		await expect(them.p.getByLabel('Group by')).toBeDisabled();
 		await expect(them.p.getByLabel('Card shows 1')).toBeDisabled();
+		await expect(them.p.getByLabel('Card shows 2')).toBeDisabled();
+		// a record page the share opens holds the same read-only values
+		await them.p.getByRole('button', { name: 'Open Shared card' }).click();
+		await expect(them.p).toHaveURL(/\/pages\/pg_/);
+		await expect(them.p.getByRole('combobox', { name: 'Status' })).toHaveCount(0);
+		await expect(them.p.getByRole('combobox', { name: 'Priority' })).toHaveCount(0);
+		await expect(them.p.getByRole('textbox', { name: 'Note' })).toHaveCount(0);
+	} finally {
+		await them.ctx.close();
+	}
+});
+
+test('C12 an edit share writes records but not the view or the schema', async ({ page, browser }) => {
+	const f = await mkDb(page, [['Edit me', 'o0', 'p0', '']]);
+	await mkBoard(page, f, { groupBy: f.status, cardProps: [f.prio] });
+	const them = await partner(browser, page);
+	try {
+		expect(
+			(
+				await api(page, 'POST', `/api/shares/page/${f.pageId}`, {
+					username: them.username,
+					permission: 'edit',
+				})
+			).s,
+		).toBe(200);
+		await them.p.goto(`/pages/${f.pageId}`);
+		await them.p.getByText('you can edit').waitFor();
+		const db = them.p.locator('section.dbv').first();
+		await expect(db).toBeVisible();
+		// view/schema writes are owner-only, so their controls are gone
+		await expect(db.getByLabel('Database name')).toHaveCount(0);
+		for (const name of ['New view', 'Rename view', 'Delete view', 'View settings']) {
+			await expect(db.getByRole('button', { name })).toHaveCount(0);
+		}
+		for (const name of ['+ Filter', '+ Sort', '+ Property', 'Columns']) {
+			await expect(db.getByRole('button', { name, exact: true })).toHaveCount(0);
+		}
+		// records are writable: a cell edits and saves
+		await db.getByRole('tab', { name: /Table/ }).click();
+		await expect(db.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
+		await expect(db.getByRole('button', { name: 'Delete Edit me' })).toBeVisible();
+		const cell = db.getByLabel('Name of Edit me');
+		await cell.fill('Edited by share');
+		await cell.press('Enter');
+		await expect
+			.poll(async () => {
+				const r = (await api(them.p, 'GET', `/api/databases/${f.dbId}?limit=500`)).j as {
+					database: { rows: { values: Record<string, unknown> }[] };
+				};
+				return r.database.rows.map((row) => row.values[f.titleId]);
+			})
+			.toEqual(['Edited by share']);
+		// the board writes too: + New exists and ⋯ Move to ▸ moves the card
+		await db.getByRole('tab', { name: /Board/ }).click();
+		await expect(them.p.getByRole('button', { name: '+ New' }).first()).toBeVisible();
+		await them.p
+			.locator('.col[data-column="Backlog"] article.card')
+			.getByRole('button', { name: 'Card actions for Edited by share' })
+			.click();
+		const menu = them.p.getByRole('menu', { name: 'Card Edited by share' });
+		await menu.getByRole('menuitem', { name: 'Move to ▸' }).click();
+		await menu.getByRole('menuitem', { name: 'Move to Done' }).click();
+		await expect(them.p.getByRole('status').filter({ hasText: 'Moved to Done' }).first()).toBeVisible();
+		await expect(them.p.locator('.col[data-column="Done"] article.card')).toHaveCount(1);
 	} finally {
 		await them.ctx.close();
 	}

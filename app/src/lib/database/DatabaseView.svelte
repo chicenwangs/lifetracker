@@ -12,7 +12,11 @@
 	import BoardView from './BoardView.svelte';
 	import DbCell from './DbCell.svelte';
 
-	let { databaseId, canWrite = true }: { databaseId: string; canWrite?: boolean } = $props();
+	let { databaseId, access = 'view' }: { databaseId: string; access?: 'owner' | 'edit' | 'view' } = $props();
+	// D-V4-35: only the page owner may change the schema or a view (those routes are owner-scoped); an edit
+	// share may write records; a view share writes nothing.
+	const owner = $derived(access === 'owner');
+	const writable = $derived(access !== 'view');
 	const TYPE_LABEL: Record<PropType, string> = { title: 'Aa Title', text: '¶ Text', number: '# Number', date: '▦ Date', checkbox: '☑ Checkbox', select: '◉ Select', multi_select: '◎ Multi-select', url: '↗ URL' }; // prettier-ignore
 	const COLORS = ['work', 'hobby', 'exam', 'event', 'dating', 'none'];
 	const VIEW_ICON: Record<string, string> = {
@@ -36,6 +40,8 @@
 	let ns = $state<{ prop: string; dir: 'asc' | 'desc' }>({ prop: '', dir: 'asc' });
 	let np = $state('');
 	let nv = $state<{ type: 'table' | 'board'; name: string }>({ type: 'table', name: '' });
+	// a view config save is one whole config: two picks fired at once would race and drop the first
+	let saving = $state(false);
 
 	const view = $derived(d?.views.find((v) => v.id === d?.viewId));
 	const cfg = $derived<ViewConfig>(view?.config ?? {});
@@ -104,7 +110,14 @@
 		}
 		await load();
 	}
-	const saveView = (c: ViewConfig) => run(() => patch(`/api/database-views/${d?.viewId}`, { config: c }));
+	const saveView = async (c: ViewConfig) => {
+		saving = true;
+		try {
+			await run(() => patch(`/api/database-views/${d?.viewId}`, { config: c }));
+		} finally {
+			saving = false;
+		}
+	};
 
 	// ---------- views ----------
 	function addView() {
@@ -257,17 +270,21 @@
 	<p class="hint dbv">Loading database…</p>
 {:else}
 	<section class="dbv" aria-label="Database {d.title || 'Untitled'}" data-db={d.id}>
-		<input
-			class="dbtitle"
-			aria-label="Database name"
-			placeholder="Untitled database"
-			maxlength="300"
-			value={d.title}
-			onchange={(e) => {
-				const t = e.currentTarget.value;
-				void run(() => patch(`/api/databases/${databaseId}`, { title: t }));
-			}}
-		/>
+		{#if owner}
+			<input
+				class="dbtitle"
+				aria-label="Database name"
+				placeholder="Untitled database"
+				maxlength="300"
+				value={d.title}
+				onchange={(e) => {
+					const t = e.currentTarget.value;
+					void run(() => patch(`/api/databases/${databaseId}`, { title: t }));
+				}}
+			/>
+		{:else}
+			<p class="dbtitle">{d.title || 'Untitled database'}</p>
+		{/if}
 		<div class="tabs">
 			<div class="tl" role="tablist" aria-label="Views">
 				{#each d.views as v (v.id)}
@@ -282,15 +299,17 @@
 					>
 				{/each}
 			</div>
-			<button
-				type="button"
-				class="soft"
-				aria-label="New view"
-				aria-expanded={panel === 'view'}
-				onclick={addView}>+</button
-			>
+			{#if owner}
+				<button
+					type="button"
+					class="soft"
+					aria-label="New view"
+					aria-expanded={panel === 'view'}
+					onclick={addView}>+</button
+				>
+			{/if}
 			<span class="grow"></span>
-			{#if view?.type === 'board'}
+			{#if view?.type === 'board' && access !== 'edit'}
 				<button
 					type="button"
 					class="soft"
@@ -299,56 +318,72 @@
 					onclick={() => toggle('settings')}>⚙</button
 				>
 			{/if}
-			<button type="button" class="soft" onclick={renameView}>Rename view</button>
-			{#if d.views.length > 1}
-				<button type="button" class="soft" onclick={deleteView}>Delete view</button>
+			{#if owner}
+				<button type="button" class="soft" onclick={renameView}>Rename view</button>
+				{#if d.views.length > 1}
+					<button type="button" class="soft" onclick={deleteView}>Delete view</button>
+				{/if}
 			{/if}
 		</div>
 
 		<div class="bar">
 			{#each cfg.filters ?? [] as f, i (i)}
-				<button
-					type="button"
-					class="pill on"
-					aria-label="Remove filter: {filterText(f)}"
-					onclick={() => saveView({ ...cfg, filters: (cfg.filters ?? []).filter((_, j) => j !== i) })}
-					>{filterText(f)} ✕</button
-				>
+				{#if owner}
+					<button
+						type="button"
+						class="pill on"
+						aria-label="Remove filter: {filterText(f)}"
+						onclick={() => saveView({ ...cfg, filters: (cfg.filters ?? []).filter((_, j) => j !== i) })}
+						>{filterText(f)} ✕</button
+					>
+				{:else}
+					<span class="pill on">{filterText(f)}</span>
+				{/if}
 			{/each}
 			{#if cfg.sort && prop(cfg.sort.prop)}
-				<button
-					type="button"
-					class="pill on"
-					aria-label="Remove sort: {prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'}"
-					onclick={() => saveView({ ...cfg, sort: null })}
-					>{prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'} ✕</button
+				{#if owner}
+					<button
+						type="button"
+						class="pill on"
+						aria-label="Remove sort: {prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'}"
+						onclick={() => saveView({ ...cfg, sort: null })}
+						>{prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'} ✕</button
+					>
+				{:else}
+					<span class="pill on">{prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'}</span>
+				{/if}
+			{/if}
+			{#if owner}
+				{#if (cfg.filters ?? []).length > 1}
+					<button type="button" class="pill" onclick={() => saveView({ ...cfg, filters: [] })}
+						>Clear all</button
+					>
+					<button
+						type="button"
+						class="pill"
+						title="How filters combine"
+						onclick={() => saveView({ ...cfg, conj: cfg.conj === 'or' ? 'and' : 'or' })}
+						>Match {cfg.conj === 'or' ? 'any' : 'all'}</button
+					>
+				{/if}
+				<button type="button" class="pill" aria-expanded={panel === 'filter'} onclick={() => toggle('filter')}
+					>+ Filter</button
+				>
+				<button type="button" class="pill" aria-expanded={panel === 'sort'} onclick={() => toggle('sort')}
+					>+ Sort</button
+				>
+				<button type="button" class="pill" aria-expanded={panel === 'add'} onclick={() => toggle('add')}
+					>+ Property</button
+				>
+				<span class="grow"></span>
+				<button type="button" class="btn sm" aria-expanded={panel === 'cols'} onclick={() => toggle('cols')}
+					>Columns</button
 				>
 			{/if}
-			{#if (cfg.filters ?? []).length > 1}
-				<button type="button" class="pill" onclick={() => saveView({ ...cfg, filters: [] })}>Clear all</button
-				>
-				<button
-					type="button"
-					class="pill"
-					title="How filters combine"
-					onclick={() => saveView({ ...cfg, conj: cfg.conj === 'or' ? 'and' : 'or' })}
-					>Match {cfg.conj === 'or' ? 'any' : 'all'}</button
-				>
-			{/if}
-			<button type="button" class="pill" aria-expanded={panel === 'filter'} onclick={() => toggle('filter')}
-				>+ Filter</button
-			>
-			<button type="button" class="pill" aria-expanded={panel === 'sort'} onclick={() => toggle('sort')}
-				>+ Sort</button
-			>
-			<button type="button" class="pill" aria-expanded={panel === 'add'} onclick={() => toggle('add')}
-				>+ Property</button
-			>
 			<span class="grow"></span>
-			<button type="button" class="btn sm" aria-expanded={panel === 'cols'} onclick={() => toggle('cols')}
-				>Columns</button
-			>
-			<button type="button" class="btn sm primary" onclick={addRecord}>New record</button>
+			{#if writable}
+				<button type="button" class="btn sm primary" onclick={addRecord}>New record</button>
+			{/if}
 		</div>
 
 		{#if panel === 'filter'}
@@ -488,7 +523,7 @@
 					>Group by
 					<select
 						aria-label="Group by"
-						disabled={!canWrite}
+						disabled={!owner || saving}
 						value={bset.groupBy}
 						onchange={(e) => saveView({ ...cfg, groupBy: e.currentTarget.value })}
 					>
@@ -499,7 +534,7 @@
 					>Card shows
 					<select
 						aria-label="Card shows 1"
-						disabled={!canWrite}
+						disabled={!owner || saving}
 						value={bset.cardProps[0] ?? ''}
 						onchange={(e) => setCard(0, e.currentTarget.value)}
 					>
@@ -507,7 +542,7 @@
 					</select>
 					<select
 						aria-label="Card shows 2"
-						disabled={!canWrite}
+						disabled={!owner || saving}
 						value={bset.cardProps[1] ?? ''}
 						onchange={(e) => setCard(1, e.currentTarget.value)}
 					>
@@ -524,14 +559,16 @@
 					db={d}
 					groupBy={bset.groupBy}
 					cardProps={bset.cardProps}
-					{canWrite}
+					canWrite={writable}
+					filtered={(cfg.filters ?? []).length > 0 || !!cfg.sort}
+					onreload={load}
 					onopen={openRecord}
 					ondelete={deleteRecord}
 				/>
 			{:else}
 				<div class="noboard">
 					<p>Board groups cards by a select property.</p>
-					{#if canWrite}
+					{#if owner}
 						<button type="button" class="btn sm" onclick={() => toggle('add')}>Add a select property</button>
 					{/if}
 				</div>
@@ -546,14 +583,18 @@
 						<tr>
 							{#each cols as p (p.id)}
 								<th>
-									<button
-										type="button"
-										class="th"
-										aria-expanded={openProp === p.id}
-										aria-label="Column {p.name}"
-										data-ico={TYPE_LABEL[p.type].split(' ')[0]}
-										onclick={() => (openProp = openProp === p.id ? null : p.id)}>{p.name}</button
-									>
+									{#if owner}
+										<button
+											type="button"
+											class="th"
+											aria-expanded={openProp === p.id}
+											aria-label="Column {p.name}"
+											data-ico={TYPE_LABEL[p.type].split(' ')[0]}
+											onclick={() => (openProp = openProp === p.id ? null : p.id)}>{p.name}</button
+										>
+									{:else}
+										<span class="th" data-ico={TYPE_LABEL[p.type].split(' ')[0]}>{p.name}</span>
+									{/if}
 									{#if openProp === p.id}
 										<div class="pmenu" role="group" aria-label="{p.name} column settings">
 											<label
@@ -610,15 +651,17 @@
 									{/if}
 								</th>
 							{/each}
-							<th class="act"
-								><button
-									type="button"
-									class="th"
-									aria-label="Add property"
-									aria-expanded={panel === 'add'}
-									onclick={() => toggle('add')}>+</button
-								></th
-							>
+							<th class="act">
+								{#if owner}
+									<button
+										type="button"
+										class="th"
+										aria-label="Add property"
+										aria-expanded={panel === 'add'}
+										onclick={() => toggle('add')}>+</button
+									>
+								{/if}
+							</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -631,6 +674,7 @@
 											value={r.values[p.id] ?? null}
 											invalid={r.invalid?.includes(p.id)}
 											label="{p.name} of {title(r)}"
+											readonly={!writable}
 											onsave={(v) => setValue(r, p, v)}
 										/>
 									</td>
@@ -642,20 +686,24 @@
 										aria-label="Open {title(r)} as page"
 										onclick={() => openRecord(r)}>Open</button
 									>
-									<button
-										type="button"
-										class="mini"
-										aria-label="Delete {title(r)}"
-										onclick={() => deleteRecord(r)}>✕</button
-									>
+									{#if writable}
+										<button
+											type="button"
+											class="mini"
+											aria-label="Delete {title(r)}"
+											onclick={() => deleteRecord(r)}>✕</button
+										>
+									{/if}
 								</td>
 							</tr>
 						{/each}
-						<tr class="new"
-							><td colspan={cols.length + 1}
-								><button type="button" class="soft" onclick={addRecord}>+ New record</button></td
-							></tr
-						>
+						{#if writable}
+							<tr class="new"
+								><td colspan={cols.length + 1}
+									><button type="button" class="soft" onclick={addRecord}>+ New record</button></td
+								></tr
+							>
+						{/if}
 					</tbody>
 				</table>
 			</div>
@@ -684,6 +732,9 @@
 		border: 0;
 		width: 100%;
 		min-height: 28px;
+	}
+	p.dbtitle {
+		margin: 0;
 	}
 	.tabs,
 	.bar,
@@ -849,6 +900,9 @@
 		min-height: 28px;
 		min-width: 24px;
 		cursor: pointer;
+	}
+	span.th {
+		cursor: default;
 	}
 	.act {
 		min-width: 0;

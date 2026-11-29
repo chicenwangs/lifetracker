@@ -17,6 +17,8 @@
 		groupBy,
 		cardProps,
 		canWrite,
+		filtered,
+		onreload,
 		onopen,
 		ondelete,
 	}: {
@@ -24,6 +26,10 @@
 		groupBy: string;
 		cardProps: string[];
 		canWrite: boolean;
+		/** the view has a filter or a sort: a write can change the set, so re-read it after one */
+		filtered: boolean;
+		/** the parent's load(): re-reads the database through the view (and its 500-row window) */
+		onreload: () => Promise<unknown>;
 		onopen: (r: DbRow) => void;
 		ondelete: (r: DbRow) => void;
 	} = $props();
@@ -78,22 +84,29 @@
 		}
 	}
 	async function move(r: DbRow, value: string | null) {
-		const before = (r.values[groupBy] as string | undefined) ?? null;
+		const raw = (r.values[groupBy] as string | undefined) ?? null;
+		// the undo writes back only a value the property still accepts (a stale option id is flagged by D-19
+		// and PATCH would refuse it): unknown -> null, the "No value" column
+		const before = raw && groupProp?.config.options?.some((o) => o.id === raw) ? raw : null;
 		menu = null;
 		moveOpen = false;
 		sheet = null;
 		picked = null;
-		if (before === value) return;
+		if (raw === value) return;
 		const to =
 			value === null
 				? 'No value'
 				: (groupProp?.config.options?.find((o) => o.id === value)?.label ?? 'No value');
-		if (await write(r, value))
+		if (await write(r, value)) {
 			showToast(`Moved to ${to}`, {
 				undo: async () => {
-					await write(r, before);
+					// the toast can outlive a reload: write the row the board holds now, then re-read
+					const row = db.rows.find((x) => x.id === r.id) ?? r;
+					if (await write(row, before)) await onreload();
 				},
 			});
+			if (filtered) await onreload();
+		}
 	}
 	async function add(col: BoardColumn<DbRow>) {
 		if (adding) return;
@@ -102,19 +115,22 @@
 			const out = await post<{ row: DbRow }>(`/api/databases/${db.id}/records`, {
 				values: col.option ? { [groupBy]: col.option.id } : {},
 			});
-			db.rows.push(out.row);
-			db.total++;
+			// a concurrent load may already hold it: never push the same key twice
+			if (!db.rows.some((x) => x.id === out.row.id)) {
+				db.rows.push(out.row);
+				db.total++;
+			}
 			showToast('New record', {
 				undo: async () => {
 					try {
 						await del(`/api/database-records/${out.row.id}`);
-						db.rows = db.rows.filter((x) => x.id !== out.row.id);
-						db.total--;
+						await onreload();
 					} catch (e) {
 						showError(e);
 					}
 				},
 			});
+			if (filtered) await onreload();
 		} catch (e) {
 			showError(e);
 		} finally {
@@ -133,6 +149,10 @@
 	};
 	function cardDown(e: PointerEvent, r: DbRow) {
 		if (e.pointerType === 'mouse') return;
+		const el = e.target as Element;
+		// controls inside the card never start a pick-up: ⋯ opens its own sheet and the menu rows are buttons.
+		// The title stays the card's large press surface (the phone C11 long press lands on it).
+		if (el.closest('button:not(.ct), a, .cmenu')) return;
 		x0 = e.clientX;
 		y0 = e.clientY;
 		swallow = false;
@@ -189,6 +209,8 @@
 		if (r) void move(r, columns[i]?.option?.id ?? null);
 	}
 	function openMenu(r: DbRow) {
+		// opening the card menu always drops a pick-up (a hold on ⋯ must never leave one behind)
+		picked = null;
 		moveOpen = false;
 		if (isPhone()) {
 			menu = null;
@@ -260,6 +282,7 @@
 					<span class="n">{c.rows.length}</span>
 				</div>
 				{#each c.rows as r (r.id)}
+					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 					<article
 						class="card"
 						class:mine={picked?.id === r.id}
@@ -272,6 +295,12 @@
 						onpointerdown={(e) => cardDown(e, r)}
 						onpointerup={cardUp}
 						onpointercancel={cardCancel}
+						onclick={(e) => {
+							// the whole card body opens the record: chips are labels, ⋯ and its menu are controls
+							const el = e.target as Element;
+							if (el.closest('button, a, .chips, .cmenu')) return;
+							open(r);
+						}}
 					>
 						<button type="button" class="ct" aria-label="Open {title(r)}" onclick={() => open(r)}
 							>{title(r)}</button

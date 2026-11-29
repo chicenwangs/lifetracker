@@ -257,10 +257,14 @@ describe('C3 columns: one per option in option order, then a last No value, with
 		const d = boardDefaults(props, {});
 		expect(d.groupBy).toBe(status.id);
 		expect(d.cardProps).toEqual([notes.id, status.id]);
-		// a stored config that names real properties wins
+		// a stored config that names real properties wins; a one-slot config stays one (second slot "None")
 		expect(boardDefaults(props, { groupBy: status.id, cardProps: [status.id] })).toEqual({
 			groupBy: status.id,
-			cardProps: [status.id, notes.id],
+			cardProps: [status.id],
+		});
+		expect(boardDefaults(props, { groupBy: status.id, cardProps: [notes.id, status.id] })).toEqual({
+			groupBy: status.id,
+			cardProps: [notes.id, status.id],
 		});
 	});
 });

@@ -8,12 +8,15 @@
 		prop,
 		value,
 		invalid = false,
+		readonly = false,
 		label,
 		onsave,
 	}: {
 		prop: DbProp;
 		value: unknown;
 		invalid?: boolean;
+		/** a view-only share: show the value, change nothing (D-V4-35) */
+		readonly?: boolean;
 		label: string;
 		/** resolves with an error message, or null when saved */
 		onsave: (v: unknown) => Promise<string | null>;
@@ -37,7 +40,20 @@
 </script>
 
 <div class="cell" class:bad={!!err || invalid}>
-	{#if prop.type === 'checkbox'}
+	{#if readonly}
+		{#if prop.type === 'select'}
+			{@const o = opts.find((x) => x.id === value)}
+			<span class="chip" style={chip(o?.color ?? 'none')}>{o?.label ?? '—'}</span>
+		{:else if prop.type === 'multi_select'}
+			{#each opts.filter((o) => picked.includes(o.id)) as o (o.id)}<span class="chip" style={chip(o.color)}
+					>{o.label}</span
+				>{:else}<span class="hint">—</span>{/each}
+		{:else}
+			<span class="ro"
+				>{asText(prop.type, value, prop.config) || (prop.type === 'title' ? 'Untitled' : '—')}</span
+			>
+		{/if}
+	{:else if prop.type === 'checkbox'}
 		<input
 			type="checkbox"
 			aria-label={label}

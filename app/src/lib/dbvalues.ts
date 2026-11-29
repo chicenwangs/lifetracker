@@ -115,7 +115,8 @@ export function groupRows<T extends { values: Record<string, unknown> }>(
 	return [...cols, none];
 }
 
-/** board settings when the view config has none: first select property, first two non-title properties */
+/** board settings when the view config has none: first select property, first two non-title properties.
+ *  A config that carries `cardProps` is kept as written (one pick = the second slot set to "None"; never pad it). */
 export function boardDefaults<P extends { id: string; type: PropType }>(
 	props: P[],
 	cfg: ViewConfig,
@@ -125,8 +126,9 @@ export function boardDefaults<P extends { id: string; type: PropType }>(
 		props.find((p) => p.type === 'select')?.id ??
 		'';
 	const kept = (cfg.cardProps ?? []).filter((id) => props.some((p) => p.id === id && p.type !== 'title'));
-	const rest = props.filter((p) => p.type !== 'title' && !kept.includes(p.id)).map((p) => p.id);
-	return { groupBy, cardProps: [...new Set(kept), ...rest].slice(0, 2) };
+	if (cfg.cardProps) return { groupBy, cardProps: [...new Set(kept)] };
+	const rest = props.filter((p) => p.type !== 'title').map((p) => p.id);
+	return { groupBy, cardProps: rest.slice(0, 2) };
 }
 
 const empty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);

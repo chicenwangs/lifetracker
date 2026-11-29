@@ -65,14 +65,16 @@ describe('card 23 · board view', () => {
 			{ id: 'x', type: 'text' as const },
 		];
 		expect(boardDefaults(props, {})).toEqual({ groupBy: 's1', cardProps: ['n', 's1'] });
+		// a config with cardProps is kept as written: one pick = the second slot set to "None"
 		expect(boardDefaults(props, { groupBy: 's2', cardProps: ['x'] })).toEqual({
 			groupBy: 's2',
-			cardProps: ['x', 'n'],
+			cardProps: ['x'],
 		});
+		expect(boardDefaults(props, { cardProps: [] })).toEqual({ groupBy: 's1', cardProps: [] });
 		// a stale group (not a select) falls back to the first select; unknown card props are dropped
 		expect(boardDefaults(props, { groupBy: 'x', cardProps: ['z', 'n'] })).toEqual({
 			groupBy: 's1',
-			cardProps: ['n', 's1'],
+			cardProps: ['n'],
 		});
 		expect(boardDefaults([{ id: 't', type: 'title' as const }], {})).toEqual({
 			groupBy: '',

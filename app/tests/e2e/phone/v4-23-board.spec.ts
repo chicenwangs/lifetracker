@@ -1,8 +1,8 @@
 // Card 23 (D-V4-35, DESIGN §2.7, §0, board M-DB1): the board on the phone — one column at a time with a chips
 // row, swipe between columns (peers, not the tabs), long press picks a card up and a column chip drops it,
 // card ⋯ opens the shared sheet with Move to, every chip/card/⋯ is 48 dp, no desktop hints, Back closes the sheet.
-import { expect, test, type Page } from '@playwright/test';
-import { expectTargets48, longPress, noDesktopHints, signIn, swipe } from './helpers';
+import { expect, test, type BrowserContextOptions, type Page } from '@playwright/test';
+import { HINTS, expectTargets48, longPress, noDesktopHints, setHints, signIn, swipe } from './helpers';
 
 const stamp = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 const api = (page: Page, m: string, p: string, b?: unknown) =>
@@ -29,6 +29,7 @@ const toast = (page: Page, text: string | RegExp) =>
 
 test.describe.configure({ mode: 'serial' });
 let page: Page;
+let device: BrowserContextOptions;
 let dbId = '';
 let pageId = '';
 let status = '';
@@ -48,6 +49,7 @@ async function openBoard() {
 
 test.beforeAll(async ({ browser }, info) => {
 	const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = info.project.use;
+	device = { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor };
 	page = await (
 		await browser.newContext({ viewport, isMobile, hasTouch, userAgent, deviceScaleFactor })
 	).newPage();
@@ -153,6 +155,24 @@ test('C11 card ⋯ is a 48 dp sheet with Open · Move to <column> · Delete; Bac
 	await expect(chips(page).getByRole('tab', { name: 'Done 0' })).toBeVisible();
 });
 
+test('C11 holding ⋯ never leaves a card picked up; a column tap moves nothing', async () => {
+	await openBoard();
+	const before = await chips(page).getByRole('tab').allInnerTexts();
+	const more = page
+		.locator('.col.on article.card')
+		.first()
+		.getByRole('button', { name: /^Card actions for / });
+	await longPress(page, more);
+	const sheet = page.getByRole('dialog', { name: /^Actions for / });
+	await expect(sheet).toBeVisible();
+	await expect(page.getByText('Moving')).toHaveCount(0);
+	await page.goBack();
+	await expect(sheet).toHaveCount(0);
+	// if the hold had picked the card up, this tap would move it to Done
+	await chips(page).getByRole('tab', { name: /^Done/ }).click();
+	expect(await chips(page).getByRole('tab').allInnerTexts()).toEqual(before);
+});
+
 test('C11 chips, cards and ⋯ are at least 48 dp and no desktop hint is shown or read out', async () => {
 	await openBoard();
 	await expectTargets48(page);
@@ -162,4 +182,89 @@ test('C11 chips, cards and ⋯ are at least 48 dp and no desktop hint is shown o
 	await expect(page.getByRole('group', { name: 'View settings' })).toBeVisible();
 	await expectTargets48(page);
 	await noDesktopHints(page);
+});
+
+test('C12 phone: a view-only share has no database write controls and its card sheet only opens', async ({
+	browser,
+}) => {
+	// a second account, view share (invite only: the open route is capped per IP)
+	await page.goto('/settings/users');
+	await page.locator('input[name="open"][value="0"]').check();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('Saved.')).toBeVisible();
+	await page.getByRole('button', { name: 'Make invite code' }).click();
+	const codeEl = page.locator('[role="status"] code').first();
+	await expect(codeEl).toBeVisible();
+	const code = (await codeEl.innerText()).trim();
+	const username = `phb23${stamp()}`;
+	const ctx = await browser.newContext({ ...device, baseURL: test.info().project.use.baseURL });
+	const them = await ctx.newPage();
+	try {
+		await them.goto('/signup');
+		await them.fill('#code', code);
+		await them.fill('#nu', username);
+		await them.fill('#dn', 'Phone board partner');
+		await them.fill('#np', 'board partner phrase');
+		await them.fill('#cp', 'board partner phrase');
+		await them.getByRole('button', { name: 'Create account' }).click();
+		await them.waitForURL((u) => u.pathname === '/');
+		const skip = them.getByRole('button', { name: 'Skip tour' });
+		await skip.waitFor({ state: 'visible', timeout: 2000 }).catch(() => {});
+		if (await skip.isVisible().catch(() => false)) await skip.click();
+		await setHints(them, HINTS);
+		// a board owned by jeremy, shared with them read-only
+		const made = await api(page, 'POST', '/api/databases', { title: `Phone shared ${stamp()}` });
+		const { id: sdb, pageId: sp } = (made.j as { database: { id: string; pageId: string } }).database;
+		const g = await api(page, 'GET', `/api/databases/${sdb}`);
+		const titleId = (g.j as { database: { props: { id: string }[] } }).database.props[0]?.id as string;
+		const st = await api(page, 'POST', `/api/databases/${sdb}/properties`, {
+			name: 'Status',
+			type: 'select',
+			config: { options: OPTIONS },
+		});
+		const stId = (st.j as { prop: { id: string } }).prop.id;
+		await api(page, 'POST', `/api/databases/${sdb}/records`, {
+			values: { [titleId]: 'Phone shared card', [stId]: 'o0' },
+		});
+		const v = await api(page, 'POST', `/api/databases/${sdb}/views`, {
+			name: 'Board',
+			type: 'board',
+		});
+		const viewId = (v.j as { view: { id: string } }).view.id;
+		expect((await api(page, 'PATCH', `/api/database-views/${viewId}`, { config: { groupBy: stId } })).s).toBe(
+			200,
+		);
+		expect((await api(page, 'POST', `/api/shares/page/${sp}`, { username, permission: 'view' })).s).toBe(200);
+		await them.goto(`/pages/${sp}`);
+		const db = them.locator('section.dbv').first();
+		await expect(db).toBeVisible();
+		// no title edit, no view buttons, no record writes
+		await expect(db.getByLabel('Database name')).toHaveCount(0);
+		for (const name of ['New view', 'Rename view', 'Delete view', 'New record']) {
+			await expect(db.getByRole('button', { name, exact: true })).toHaveCount(0);
+		}
+		await db.getByRole('tab', { name: /Board/ }).click();
+		await expect(them.locator('.board')).toBeVisible();
+		await expect(them.getByRole('button', { name: '+ New' })).toHaveCount(0);
+		// the card sheet only offers Open; Back closes it before the page
+		await them
+			.locator('.board article.card')
+			.first()
+			.getByRole('button', { name: 'Card actions for Phone shared card' })
+			.click();
+		const sheet = them.getByRole('dialog', { name: /^Actions for / });
+		await expect(sheet).toBeVisible();
+		expect(await sheet.locator('button.act').allInnerTexts()).toEqual(['Open']);
+		await expectTargets48(them);
+		await noDesktopHints(them);
+		await them.goBack();
+		await expect(sheet).toHaveCount(0);
+		expect(new URL(them.url()).pathname).toBe(`/pages/${sp}`);
+		// the settings stay visible, read-only
+		await db.getByRole('button', { name: 'View settings' }).click();
+		await expect(them.getByLabel('Group by')).toBeDisabled();
+		await expect(them.getByLabel('Card shows 1')).toBeDisabled();
+	} finally {
+		await ctx.close();
+	}
 });
