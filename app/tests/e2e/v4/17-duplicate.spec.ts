@@ -117,13 +117,18 @@ test('C7 Duplicate sits in the second menu group after Move to…; the toast say
 	// the original stays open
 	await expect(page).toHaveURL(new RegExp(`/pages/${id}$`));
 	await expect(page.getByLabel('Page title')).toHaveValue(title);
-	// the sidebar tree shows the copy immediately below the source, before the next page
-	const links = (await treeLinks(page).allInnerTexts()).map((t) => t.trim());
-	// the source and the copy carry the 📄 icon, so their link text starts with it
-	const at = links.findIndex((t) => t === `📄 ${title}`);
-	expect(at).toBeGreaterThanOrEqual(0);
-	expect(links[at + 1]).toBe(`📄 Copy of ${title}`);
-	expect(links[at + 2]).toBe(nextTitle);
+	// the sidebar tree shows the copy immediately below the source, before the next page. The sidebar refresh
+	// after Duplicate is async, so poll the order instead of reading the tree once (CI shard load, issue #515 class)
+	await expect
+		.poll(
+			async () => {
+				const links = (await treeLinks(page).allInnerTexts()).map((t) => t.trim());
+				const at = links.findIndex((t) => t === `📄 ${title}`);
+				return at >= 0 && links[at + 1] === `📄 Copy of ${title}` && links[at + 2] === nextTitle;
+			},
+			{ timeout: 10_000 },
+		)
+		.toBe(true);
 	// open the copy: same icon, same text
 	await treeLinks(page)
 		.filter({ hasText: `Copy of ${title}` })

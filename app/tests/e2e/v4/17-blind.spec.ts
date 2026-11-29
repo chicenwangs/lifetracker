@@ -176,12 +176,19 @@ test('C7 desktop: Duplicate is in the group after Move to…, shows "Duplicated 
 	expect(fresh[0]!.title).toBe('Copy of ' + PREFIX + 'C7 source');
 	made.add(fresh[0]!.id);
 
-	const titles = await page
-		.locator('nav[aria-label="Pages"] ul[aria-label="Page tree"] > li > .row > a > .t')
-		.allInnerTexts();
-	const at = titles.indexOf(PREFIX + 'C7 source');
-	expect(at, titles.join(' | ')).toBeGreaterThanOrEqual(0);
-	expect(titles[at + 1]).toBe('Copy of ' + PREFIX + 'C7 source');
+	// the sidebar order read is one-shot below the API poll above: the DOM refresh is async too, so poll it
+	await expect
+		.poll(
+			async () => {
+				const titles = await page
+					.locator('nav[aria-label="Pages"] ul[aria-label="Page tree"] > li > .row > a > .t')
+					.allInnerTexts();
+				const at = titles.indexOf(PREFIX + 'C7 source');
+				return at >= 0 && titles[at + 1] === 'Copy of ' + PREFIX + 'C7 source';
+			},
+			{ timeout: 10_000 },
+		)
+		.toBe(true);
 
 	// the original stays open
 	await expect(page).toHaveURL(new RegExp(`/pages/${src.id}$`));
