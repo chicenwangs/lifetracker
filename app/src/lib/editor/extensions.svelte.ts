@@ -68,12 +68,13 @@ export const DatabaseBlock = Node.create({
 	],
 	renderHTML: ({ node }) => ['div', { 'data-database': node.attrs.databaseId }],
 	addNodeView() {
-		return ({ node }) => {
+		return ({ node, editor }) => {
 			const dom = document.createElement('div');
 			dom.contentEditable = 'false';
 			const comp = mount(DatabaseView, {
 				target: dom,
-				props: { databaseId: node.attrs.databaseId as string },
+				// D-V4-35: a view-only share gets no write controls inside the block either
+				props: { databaseId: node.attrs.databaseId as string, canWrite: editor.isEditable },
 			});
 			// the table is its own world: ProseMirror must not eat its keys, clicks or DOM changes
 			return { dom, stopEvent: () => true, ignoreMutation: () => true, destroy: () => void unmount(comp) };

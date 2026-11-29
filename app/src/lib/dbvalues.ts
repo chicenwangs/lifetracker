@@ -83,6 +83,50 @@ export interface ViewConfig {
 	conj?: 'and' | 'or';
 	hidden?: string[];
 	order?: string[];
+	/** board (card 23): the select property the columns come from, and up to two properties shown as chips */
+	groupBy?: string;
+	cardProps?: string[];
+	/** calendar (card 24) and gallery (card 25) settings; stored now so the client can write them */
+	dateProp?: string;
+	cardSize?: 's' | 'm' | 'l';
+}
+
+export interface BoardColumn<T> {
+	/** null = the last "No value" column */
+	option: SelectOption | null;
+	rows: T[];
+}
+
+/** board columns: one per option in the property's order, then a last "No value" (a stale id groups there too) */
+export function groupRows<T extends { values: Record<string, unknown> }>(
+	rows: T[],
+	propId: string,
+	options: SelectOption[],
+): BoardColumn<T>[] {
+	const cols: BoardColumn<T>[] = options.map((option) => ({ option, rows: [] }));
+	const byId = new Map(options.map((o, i) => [o.id, cols[i] as BoardColumn<T>]));
+	const none: BoardColumn<T> = { option: null, rows: [] };
+	for (const r of rows) {
+		const id = r.values[propId];
+		const col = typeof id === 'string' ? byId.get(id) : undefined;
+		if (col) col.rows.push(r);
+		else none.rows.push(r);
+	}
+	return [...cols, none];
+}
+
+/** board settings when the view config has none: first select property, first two non-title properties */
+export function boardDefaults<P extends { id: string; type: PropType }>(
+	props: P[],
+	cfg: ViewConfig,
+): { groupBy: string; cardProps: string[] } {
+	const groupBy =
+		props.find((p) => p.id === cfg.groupBy && p.type === 'select')?.id ??
+		props.find((p) => p.type === 'select')?.id ??
+		'';
+	const kept = (cfg.cardProps ?? []).filter((id) => props.some((p) => p.id === id && p.type !== 'title'));
+	const rest = props.filter((p) => p.type !== 'title' && !kept.includes(p.id)).map((p) => p.id);
+	return { groupBy, cardProps: [...new Set(kept), ...rest].slice(0, 2) };
 }
 
 const empty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);

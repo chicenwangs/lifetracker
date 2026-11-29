@@ -1,26 +1,41 @@
-<!-- Database block (FEATURES PG-DB / PG-RECORDS, wireframes Database + MDb): view tabs, filter + sort pills,
-     Columns (hide / reorder), table with in-place cells, column menu, new record. Phone (≤700 px) = cards.
-     Every action is a button or field: no drag anywhere. -->
+<!-- Database block (FEATURES PG-DB / PG-RECORDS / PG-VIEWS, wireframes Database + MDb / M-DB1): view tabs (each view's
+     type decides the layout — Table or Board), filter + sort pills, Columns, the table with in-place cells or the
+     board (BoardView.svelte), column menu, new record. Phone (≤700 px) = cards, or one board column at a time.
+     Every action has a button or field: a board card also drags on desktop. -->
 <script lang="ts">
 	import { askConfirm, askText } from '$lib/client/dialog.svelte';
 	import { goto } from '$app/navigation';
 	import { del, get, patch, post, ApiError } from '$lib/client/api';
 	import { showError } from '$lib/client/toast.svelte';
-	import { asText, NO_VALUE_OPS, OP_LABEL, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
+	import { asText, boardDefaults, NO_VALUE_OPS, OP_LABEL, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
 	import type { DatabaseDTO, DbProp, DbRow } from '$lib/types';
+	import BoardView from './BoardView.svelte';
 	import DbCell from './DbCell.svelte';
 
-	let { databaseId }: { databaseId: string } = $props();
+	let { databaseId, canWrite = true }: { databaseId: string; canWrite?: boolean } = $props();
 	const TYPE_LABEL: Record<PropType, string> = { title: 'Aa Title', text: '¶ Text', number: '# Number', date: '▦ Date', checkbox: '☑ Checkbox', select: '◉ Select', multi_select: '◎ Multi-select', url: '↗ URL' }; // prettier-ignore
 	const COLORS = ['work', 'hobby', 'exam', 'event', 'dating', 'none'];
+	const VIEW_ICON: Record<string, string> = {
+		table: '▤',
+		board: '▦',
+		calendar: '▦',
+		gallery: '▧',
+		list: '☰',
+	};
+	// D-V4-35: the picker offers Table and Board now; cards 24/25 add calendar and gallery
+	const NEW_VIEW_TYPES = [
+		{ type: 'table' as const, label: 'Table' },
+		{ type: 'board' as const, label: 'Board' },
+	];
 
 	let d = $state<DatabaseDTO | null>(null);
 	let gone = $state(false);
-	let panel = $state<'filter' | 'sort' | 'cols' | 'add' | null>(null);
+	let panel = $state<'filter' | 'sort' | 'cols' | 'add' | 'view' | 'settings' | null>(null);
 	let openProp = $state<string | null>(null);
 	let nf = $state<{ prop: string; op: string; value: string }>({ prop: '', op: '', value: '' });
 	let ns = $state<{ prop: string; dir: 'asc' | 'desc' }>({ prop: '', dir: 'asc' });
 	let np = $state('');
+	let nv = $state<{ type: 'table' | 'board'; name: string }>({ type: 'table', name: '' });
 
 	const view = $derived(d?.views.find((v) => v.id === d?.viewId));
 	const cfg = $derived<ViewConfig>(view?.config ?? {});
@@ -34,11 +49,21 @@
 	const prop = (id: string) => d?.props.find((p) => p.id === id);
 	const titleProp = $derived(d?.props.find((p) => p.type === 'title'));
 	const title = (r: DbRow) => (titleProp && (r.values[titleProp.id] as string)) || 'Untitled';
+	// board (card 23): config wins when it names real properties, else first select + first two non-title
+	const bset = $derived(d ? boardDefaults(d.props, cfg) : { groupBy: '', cardProps: [] as string[] });
+	const selectProps = $derived(d?.props.filter((p) => p.type === 'select') ?? []);
+	const showProps = $derived(d?.props.filter((p) => p.type !== 'title') ?? []);
 
 	async function load(viewId: string | undefined = d?.viewId) {
 		try {
 			const q = viewId ? `&view=${viewId}` : '';
-			d = (await get<{ database: DatabaseDTO }>(`/api/databases/${databaseId}?limit=100${q}`)).database;
+			// C10: a board asks for the 500-row cap (the table keeps 100 + Load more)
+			const want = viewId && d?.views.find((v) => v.id === viewId)?.type === 'board' ? 500 : 100;
+			d = (await get<{ database: DatabaseDTO }>(`/api/databases/${databaseId}?limit=${want}${q}`)).database;
+			// a default view that is a board (its Table view was deleted): one more ask, once
+			const first = d.views.find((v) => v.id === d?.viewId);
+			if (want < 500 && first?.type === 'board' && d.rows.length < d.total)
+				d = (await get<{ database: DatabaseDTO }>(`/api/databases/${databaseId}?limit=500${q}`)).database;
 		} catch (e) {
 			if (e instanceof ApiError && e.status === 404) gone = true;
 			else showError(e);
@@ -82,13 +107,27 @@
 	const saveView = (c: ViewConfig) => run(() => patch(`/api/database-views/${d?.viewId}`, { config: c }));
 
 	// ---------- views ----------
-	async function addView() {
-		const name = await askText('Name the view', { ok: 'Add' });
-		if (!name) return;
-		void run(async () => {
-			const r = await post<{ view: { id: string } }>(`/api/databases/${databaseId}/views`, { name });
+	function addView() {
+		nv = { type: 'table', name: '' };
+		panel = panel === 'view' ? null : 'view';
+	}
+	async function createView() {
+		const name = nv.name.trim() || NEW_VIEW_TYPES.find((t) => t.type === nv.type)?.label || 'Table';
+		panel = null;
+		await run(async () => {
+			const r = await post<{ view: { id: string } }>(`/api/databases/${databaseId}/views`, {
+				name,
+				type: nv.type,
+			});
 			await load(r.view.id);
 		}, false);
+	}
+	function setCard(i: number, v: string) {
+		const next = [...bset.cardProps];
+		const j = next.indexOf(v); // picking the other slot's property swaps the two
+		if (j >= 0 && j !== i) next[j] = next[i] ?? '';
+		next[i] = v;
+		void saveView({ ...cfg, cardProps: [...new Set(next.filter(Boolean))].slice(0, 2) });
 	}
 	async function renameView() {
 		const name = await askText('Rename the view', { value: view?.name, ok: 'Rename' });
@@ -232,13 +271,34 @@
 		<div class="tabs">
 			<div class="tl" role="tablist" aria-label="Views">
 				{#each d.views as v (v.id)}
-					<button type="button" role="tab" aria-selected={v.id === d.viewId} onclick={() => load(v.id)}
-						>▤ {v.name}</button
+					<button
+						type="button"
+						role="tab"
+						aria-selected={v.id === d.viewId}
+						onclick={() => {
+							panel = null;
+							void load(v.id);
+						}}>{VIEW_ICON[v.type] ?? '▤'} {v.name}</button
 					>
 				{/each}
 			</div>
-			<button type="button" class="soft" onclick={addView}>+ View</button>
+			<button
+				type="button"
+				class="soft"
+				aria-label="New view"
+				aria-expanded={panel === 'view'}
+				onclick={addView}>+</button
+			>
 			<span class="grow"></span>
+			{#if view?.type === 'board'}
+				<button
+					type="button"
+					class="soft"
+					aria-label="View settings"
+					aria-expanded={panel === 'settings'}
+					onclick={() => toggle('settings')}>⚙</button
+				>
+			{/if}
 			<button type="button" class="soft" onclick={renameView}>Rename view</button>
 			{#if d.views.length > 1}
 				<button type="button" class="soft" onclick={deleteView}>Delete view</button>
@@ -397,130 +457,215 @@
 					{/each}
 				</div>
 			</div>
+		{:else if panel === 'view'}
+			<form
+				class="panel col"
+				role="group"
+				aria-label="New view"
+				onsubmit={(e) => {
+					e.preventDefault();
+					void createView();
+				}}
+			>
+				<div class="types">
+					{#each NEW_VIEW_TYPES as t (t.type)}
+						<button type="button" aria-pressed={nv.type === t.type} onclick={() => (nv.type = t.type)}
+							>{t.label}</button
+						>
+					{/each}
+				</div>
+				<input
+					aria-label="View name"
+					placeholder={nv.type === 'board' ? 'Board' : 'Table'}
+					maxlength="60"
+					bind:value={nv.name}
+				/>
+				<button class="btn sm primary" type="submit">Add view</button>
+			</form>
+		{:else if panel === 'settings'}
+			<div class="panel col vset" role="group" aria-label="View settings">
+				<label
+					>Group by
+					<select
+						aria-label="Group by"
+						disabled={!canWrite}
+						value={bset.groupBy}
+						onchange={(e) => saveView({ ...cfg, groupBy: e.currentTarget.value })}
+					>
+						{#each selectProps as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+					</select>
+				</label>
+				<label
+					>Card shows
+					<select
+						aria-label="Card shows 1"
+						disabled={!canWrite}
+						value={bset.cardProps[0] ?? ''}
+						onchange={(e) => setCard(0, e.currentTarget.value)}
+					>
+						{#each showProps as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+					</select>
+					<select
+						aria-label="Card shows 2"
+						disabled={!canWrite}
+						value={bset.cardProps[1] ?? ''}
+						onchange={(e) => setCard(1, e.currentTarget.value)}
+					>
+						<option value="">None</option>
+						{#each showProps as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+					</select>
+				</label>
+			</div>
 		{/if}
 
-		<div class="scroll">
-			<table>
-				<thead>
-					<tr>
-						{#each cols as p (p.id)}
-							<th>
-								<button
-									type="button"
-									class="th"
-									aria-expanded={openProp === p.id}
-									aria-label="Column {p.name}"
-									data-ico={TYPE_LABEL[p.type].split(' ')[0]}
-									onclick={() => (openProp = openProp === p.id ? null : p.id)}>{p.name}</button
-								>
-								{#if openProp === p.id}
-									<div class="pmenu" role="group" aria-label="{p.name} column settings">
-										<label
-											>Name
-											<input
-												value={p.name}
-												maxlength="100"
-												onchange={(e) => renameProp(p, e.currentTarget.value)}
-											/></label
-										>
-										{#if p.type !== 'title'}
-											<label
-												>Type
-												<select value={p.type} onchange={(e) => retype(p, e.currentTarget.value as PropType)}>
-													{#each PROP_TYPES.filter((t) => t !== 'title') as t (t)}
-														<option value={t}>{TYPE_LABEL[t]}</option>
-													{/each}
-												</select></label
-											>
-										{/if}
-										{#if p.type === 'select' || p.type === 'multi_select'}
-											<label
-												>Options (comma between)
-												<input
-													value={(p.config.options ?? []).map((o) => o.label).join(', ')}
-													placeholder="Light, Moderate, Heavy"
-													onchange={(e) => setOptions(p, e.currentTarget.value)}
-												/></label
-											>
-										{/if}
-										<div class="colrow">
-											<button type="button" class="btn sm" onclick={() => shift(p.id, -1)}>← Move</button>
-											<button type="button" class="btn sm" onclick={() => shift(p.id, 1)}>Move →</button>
-										</div>
-										{#if p.type !== 'title'}
-											<div class="colrow">
-												<button
-													type="button"
-													class="btn sm"
-													onclick={() => {
-														openProp = null;
-														toggleHidden(p.id);
-													}}>Hide</button
-												>
-												<button type="button" class="btn sm danger" onclick={() => deleteProp(p)}
-													>Delete…</button
-												>
-											</div>
-										{/if}
-									</div>
-								{/if}
-							</th>
-						{/each}
-						<th class="act"
-							><button
-								type="button"
-								class="th"
-								aria-label="Add property"
-								aria-expanded={panel === 'add'}
-								onclick={() => toggle('add')}>+</button
-							></th
-						>
-					</tr>
-				</thead>
-				<tbody>
-					{#each d.rows as r (r.id)}
+		{#if view?.type === 'board'}
+			{#if bset.groupBy}
+				<BoardView
+					db={d}
+					groupBy={bset.groupBy}
+					cardProps={bset.cardProps}
+					{canWrite}
+					onopen={openRecord}
+					ondelete={deleteRecord}
+				/>
+			{:else}
+				<div class="noboard">
+					<p>Board groups cards by a select property.</p>
+					{#if canWrite}
+						<button type="button" class="btn sm" onclick={() => toggle('add')}>Add a select property</button>
+					{/if}
+				</div>
+			{/if}
+			{#if d.rows.length < d.total}
+				<p class="hint">Showing {d.rows.length} of {d.total}</p>
+			{/if}
+		{:else}
+			<div class="scroll">
+				<table>
+					<thead>
 						<tr>
 							{#each cols as p (p.id)}
-								<td data-label={p.name} class:ttl={p.type === 'title'}>
-									<DbCell
-										prop={p}
-										value={r.values[p.id] ?? null}
-										invalid={r.invalid?.includes(p.id)}
-										label="{p.name} of {title(r)}"
-										onsave={(v) => setValue(r, p, v)}
-									/>
-								</td>
+								<th>
+									<button
+										type="button"
+										class="th"
+										aria-expanded={openProp === p.id}
+										aria-label="Column {p.name}"
+										data-ico={TYPE_LABEL[p.type].split(' ')[0]}
+										onclick={() => (openProp = openProp === p.id ? null : p.id)}>{p.name}</button
+									>
+									{#if openProp === p.id}
+										<div class="pmenu" role="group" aria-label="{p.name} column settings">
+											<label
+												>Name
+												<input
+													value={p.name}
+													maxlength="100"
+													onchange={(e) => renameProp(p, e.currentTarget.value)}
+												/></label
+											>
+											{#if p.type !== 'title'}
+												<label
+													>Type
+													<select
+														value={p.type}
+														onchange={(e) => retype(p, e.currentTarget.value as PropType)}
+													>
+														{#each PROP_TYPES.filter((t) => t !== 'title') as t (t)}
+															<option value={t}>{TYPE_LABEL[t]}</option>
+														{/each}
+													</select></label
+												>
+											{/if}
+											{#if p.type === 'select' || p.type === 'multi_select'}
+												<label
+													>Options (comma between)
+													<input
+														value={(p.config.options ?? []).map((o) => o.label).join(', ')}
+														placeholder="Light, Moderate, Heavy"
+														onchange={(e) => setOptions(p, e.currentTarget.value)}
+													/></label
+												>
+											{/if}
+											<div class="colrow">
+												<button type="button" class="btn sm" onclick={() => shift(p.id, -1)}>← Move</button>
+												<button type="button" class="btn sm" onclick={() => shift(p.id, 1)}>Move →</button>
+											</div>
+											{#if p.type !== 'title'}
+												<div class="colrow">
+													<button
+														type="button"
+														class="btn sm"
+														onclick={() => {
+															openProp = null;
+															toggleHidden(p.id);
+														}}>Hide</button
+													>
+													<button type="button" class="btn sm danger" onclick={() => deleteProp(p)}
+														>Delete…</button
+													>
+												</div>
+											{/if}
+										</div>
+									{/if}
+								</th>
 							{/each}
-							<td class="act">
-								<button
+							<th class="act"
+								><button
 									type="button"
-									class="mini"
-									aria-label="Open {title(r)} as page"
-									onclick={() => openRecord(r)}>Open</button
-								>
-								<button
-									type="button"
-									class="mini"
-									aria-label="Delete {title(r)}"
-									onclick={() => deleteRecord(r)}>✕</button
-								>
-							</td>
+									class="th"
+									aria-label="Add property"
+									aria-expanded={panel === 'add'}
+									onclick={() => toggle('add')}>+</button
+								></th
+							>
 						</tr>
-					{/each}
-					<tr class="new"
-						><td colspan={cols.length + 1}
-							><button type="button" class="soft" onclick={addRecord}>+ New record</button></td
-						></tr
-					>
-				</tbody>
-			</table>
-		</div>
-		<div class="hint foot">
-			{d.total} record{d.total === 1 ? '' : 's'}{(cfg.filters ?? []).length ? ' · filtered' : ''}
-			{#if d.rows.length < d.total}
-				· showing {d.rows.length} <button type="button" class="soft" onclick={more}>Load more</button>
-			{/if}
-		</div>
+					</thead>
+					<tbody>
+						{#each d.rows as r (r.id)}
+							<tr>
+								{#each cols as p (p.id)}
+									<td data-label={p.name} class:ttl={p.type === 'title'}>
+										<DbCell
+											prop={p}
+											value={r.values[p.id] ?? null}
+											invalid={r.invalid?.includes(p.id)}
+											label="{p.name} of {title(r)}"
+											onsave={(v) => setValue(r, p, v)}
+										/>
+									</td>
+								{/each}
+								<td class="act">
+									<button
+										type="button"
+										class="mini"
+										aria-label="Open {title(r)} as page"
+										onclick={() => openRecord(r)}>Open</button
+									>
+									<button
+										type="button"
+										class="mini"
+										aria-label="Delete {title(r)}"
+										onclick={() => deleteRecord(r)}>✕</button
+									>
+								</td>
+							</tr>
+						{/each}
+						<tr class="new"
+							><td colspan={cols.length + 1}
+								><button type="button" class="soft" onclick={addRecord}>+ New record</button></td
+							></tr
+						>
+					</tbody>
+				</table>
+			</div>
+			<div class="hint foot">
+				{d.total} record{d.total === 1 ? '' : 's'}{(cfg.filters ?? []).length ? ' · filtered' : ''}
+				{#if d.rows.length < d.total}
+					· showing {d.rows.length} <button type="button" class="soft" onclick={more}>Load more</button>
+				{/if}
+			</div>
+		{/if}
 	</section>
 {/if}
 
@@ -739,6 +884,32 @@
 	.foot {
 		margin-top: 6px;
 	}
+	.noboard {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 10px;
+		padding: 24px;
+		border: 1.5px dashed var(--rule);
+		border-radius: 10px;
+		color: var(--muted);
+	}
+	.noboard p {
+		margin: 0;
+	}
+	.vset label {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		font-size: 12px;
+		color: var(--muted);
+	}
+	.types button[aria-pressed='true'] {
+		border-color: var(--ink);
+		background: var(--pill);
+		color: var(--pill-ink);
+		font-weight: 600;
+	}
 	/* phone: 48 dp hit areas (#285) */
 	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
 		.dbtitle,
@@ -756,7 +927,8 @@
 			min-height: 48px;
 		}
 		.mini,
-		.th {
+		.th,
+		.soft {
 			min-width: 48px;
 		}
 	}
