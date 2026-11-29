@@ -486,7 +486,18 @@ test('C7 desktop: Enter on the summary toggles instead of splitting; the chevron
 	// Enter opens it and the summary line stays one line (two paragraphs in the toggle, not three)
 	await summary.click();
 	await expect(editor()).toBeFocused(); // keys land on the body until PM has the caret
-	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('End');
+	// the caret must stay in the summary paragraph: ArrowRight at the end of the text walked it into
+	// the body, and Enter then split the body instead of toggling the summary
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const s = document.querySelector('.tog-c > p');
+				const a = getSelection()?.anchorNode;
+				return !!s && !!a && s.contains(a);
+			}),
+		)
+		.toBe(true);
 	await page.keyboard.press('Enter');
 	await expect(tog).toHaveAttribute('data-open', 'true');
 	await expect(tog.locator('.tog-c > p')).toHaveCount(2);
@@ -497,7 +508,16 @@ test('C7 desktop: Enter on the summary toggles instead of splitting; the chevron
 	// Enter again closes it, still without splitting
 	await summary.click();
 	await expect(editor()).toBeFocused();
-	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('End');
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const s = document.querySelector('.tog-c > p');
+				const a = getSelection()?.anchorNode;
+				return !!s && !!a && s.contains(a);
+			}),
+		)
+		.toBe(true);
 	await page.keyboard.press('Enter');
 	await expect(tog).toHaveAttribute('data-open', 'false');
 	await expect(tog.locator('.tog-c > p')).toHaveCount(2);
