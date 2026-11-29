@@ -2,16 +2,18 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { invalidateAll } from '$lib/client/refresh';
-	import { ApiError, post } from '$lib/client/api';
+	import { ApiError, get, post } from '$lib/client/api';
 	import { enqueue, enqueueAction, isOffline } from '$lib/client/offline';
 	import { calendarChanged } from '$lib/client/bus.svelte';
 	import { qaPrefs } from '$lib/client/itemtypes.svelte';
 	import { addSheet, closeAdd } from '$lib/client/mobile.svelte';
 	import { buzz } from '$lib/client/haptics';
 	import { showError, showToast } from '$lib/client/toast.svelte';
+	import { createFromTemplate, createPage } from '$lib/client/newPage';
 	import { raiseShield } from '$lib/client/tapShield';
 	import { parseQuickAdd } from '$lib/quickadd';
 	import { nowLocalMinutes, todayLocal } from '$lib/time';
+	import type { PageNode } from '$lib/types';
 	import BottomSheet from './BottomSheet.svelte';
 	import CommandInput from './CommandInput.svelte';
 	import QASlots from './QASlots.svelte';
@@ -24,15 +26,47 @@
 		...qaPrefs(page.data.user),
 	});
 	const parsed = $derived(parseQuickAdd(addSheet.text, ctx));
+	const templates = $derived(
+		(page.data as { templates?: { id: string; title: string; icon: string | null }[] }).templates ?? [],
+	);
 	let busy = $state(false);
 	let problem = $state('');
 	let note = $state('');
+	// card 22 review: the Page tab places the copy with the same Put under chooser as desktop (default root)
+	let treePages = $state<PageNode[]>([]);
+	let treeLoaded = $state(false);
+	let picked = $state('');
 
 	const close = () => {
 		raiseShield(); // #378: a rapid tap after Save would otherwise reach the row under the sheet
 		closeAdd();
 		problem = '';
+		picked = '';
 	};
+	async function loadPages() {
+		if (treeLoaded) return;
+		treeLoaded = true;
+		try {
+			treePages = (await get<{ tree: PageNode[] }>('/api/pages')).tree;
+		} catch (e) {
+			treeLoaded = false; // the next visit retries
+			showError(e);
+		}
+	}
+	$effect(() => {
+		if (addSheet.open && addSheet.tab === 'page') void loadPages();
+	});
+	const flatPages = $derived.by(() => {
+		const out: { n: PageNode; d: number }[] = [];
+		const walk = (parent: string | null, d: number) => {
+			for (const n of treePages.filter((x) => x.parentId === parent)) {
+				out.push({ n, d });
+				walk(n.id, d + 1);
+			}
+		};
+		walk(null, 0);
+		return out;
+	});
 	async function plan() {
 		if (busy) return;
 		if (!parsed.ok) return void (problem = (parsed.problems[0] ?? '').replace(/`/g, ''));
@@ -98,6 +132,16 @@
 			busy = false;
 		}
 	}
+	// card 22 (D-V4-34): the Add sheet's Page tab — Blank page, then my templates under the chosen Put under
+	async function blankPage() {
+		close();
+		await createPage(null);
+	}
+	async function fromTemplate(id: string) {
+		const parent = picked || null;
+		close();
+		await createFromTemplate(id, parent);
+	}
 </script>
 
 {#if addSheet.open}
@@ -121,6 +165,12 @@
 					aria-selected={addSheet.tab === 'note'}
 					onclick={() => (addSheet.tab = 'note')}>Quick note</button
 				>
+				<button
+					type="button"
+					role="tab"
+					aria-selected={addSheet.tab === 'page'}
+					onclick={() => (addSheet.tab = 'page')}>Page</button
+				>
 			</div>
 			{#if addSheet.tab === 'plan'}
 				<CommandInput
@@ -139,6 +189,28 @@
 					<button class="btn primary" type="button" disabled={busy || !addSheet.text.trim()} onclick={plan}
 						>Add</button
 					>
+				</div>
+			{:else if addSheet.tab === 'page'}
+				{#if templates.length}
+					<label class="put">
+						Put under
+						<select bind:value={picked}>
+							<option value="">Top level</option>
+							{#each flatPages as f (f.n.id)}
+								<option value={f.n.id}>{'\u00a0'.repeat(f.d * 2)}{f.n.title || 'Untitled'}</option>
+							{/each}
+						</select>
+					</label>
+				{/if}
+				<div class="pagelist">
+					<button class="btn" type="button" onclick={blankPage}>Blank page</button>
+					{#each templates as t (t.id)}
+						<button class="btn" type="button" onclick={() => fromTemplate(t.id)}
+							>{t.icon ? `${t.icon} ` : ''}{t.title || 'Untitled'}</button
+						>
+					{:else}
+						<p class="hint">No templates yet. Use ⋯ › Make template on any page.</p>
+					{/each}
 				</div>
 			{:else}
 				<!-- svelte-ignore a11y_autofocus -->
@@ -160,6 +232,15 @@
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
+		/* the shared sheet's body is the scroll container: never squeeze the 48 dp rows into it
+		   on a short landscape screen (card 22 CI: a 38 px Page-tab row) */
+		flex: 0 0 auto;
+	}
+	.tabs,
+	.pagelist,
+	.put {
+		flex: 0 0 auto;
+		min-width: 0;
 	}
 	.tabs {
 		display: flex;
@@ -197,6 +278,36 @@
 		bottom: 0;
 		padding: 8px 0;
 		background: var(--card);
+	}
+	/* card 22: Blank + my templates, 48 dp rows */
+	.pagelist {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.pagelist .btn {
+		flex: 0 0 auto;
+		min-height: 48px;
+		justify-content: flex-start;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	/* the same Put under chooser as desktop, at 48 dp */
+	.put {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		font-size: 14px;
+	}
+	.put select {
+		flex: 0 0 auto;
+		min-height: 48px;
+		padding: 0 10px;
+		border: 1.5px solid var(--input);
+		border-radius: 10px;
+		background: var(--field);
+		color: var(--ink);
+		font: inherit;
 	}
 	/* the shared sheet's Close is phone-only; wide screens (landscape until #110) need this one */
 	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {

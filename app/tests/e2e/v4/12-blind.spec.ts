@@ -202,36 +202,42 @@ test('C2 On saves users.digest_time = HH:MM, a later time change saves that HH:M
 	await api('PATCH', '/api/me/prefs', { digestTime: null });
 	await page.goto('/settings/notifications');
 
-	const [onReq] = await Promise.all([
+	const [onReq, onRes] = await Promise.all([
 		page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith('/api/me/prefs')),
+		page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/api/me/prefs')),
 		toggle('On').click(),
 	]);
 	expect(onReq.postDataJSON()).toEqual({ digestTime: '07:30' });
-	expect(digestTimeOf()).toBe('07:30');
+	expect(onRes.status()).toBe(200);
+	await expect.poll(() => digestTimeOf(), { timeout: 5000 }).toBe('07:30');
 	await page.reload();
 	await expect(toggle('On')).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.getByLabel('Daily agenda time')).toHaveValue('07:30');
 
 	// changing the time field saves the new HH:MM
 	const time = page.getByLabel('Daily agenda time');
-	const [timeReq] = await Promise.all([
+	const [timeReq, timeRes] = await Promise.all([
 		page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith('/api/me/prefs')),
+		page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/api/me/prefs')),
 		(async () => {
 			await time.fill('08:15');
 			await time.press('Tab');
 		})(),
 	]);
 	expect(timeReq.postDataJSON()).toEqual({ digestTime: '08:15' });
+	expect(timeRes.status()).toBe(200);
 	await expect(time).toHaveValue('08:15');
-	expect(digestTimeOf()).toBe('08:15');
+	await expect.poll(() => digestTimeOf(), { timeout: 5000 }).toBe('08:15');
 
 	// Off stores NULL
-	const [offReq] = await Promise.all([
+	const [offReq, offRes] = await Promise.all([
 		page.waitForRequest((r) => r.method() === 'PATCH' && r.url().endsWith('/api/me/prefs')),
+		page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith('/api/me/prefs')),
 		toggle('Off').click(),
 	]);
 	expect(offReq.postDataJSON()).toEqual({ digestTime: null });
-	expect(digestTimeOf()).toBeNull();
+	expect(offRes.status()).toBe(200);
+	await expect.poll(() => digestTimeOf(), { timeout: 5000 }).toBeNull();
 
 	// the API validates with the existing strict HH:MM rule and returns digestTime in the user
 	const bad = await api('PATCH', '/api/me/prefs', { digestTime: '7:30' });

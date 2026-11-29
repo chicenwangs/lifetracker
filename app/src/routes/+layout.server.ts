@@ -9,6 +9,8 @@ export const load: LayoutServerLoad = ({ locals, cookies }) => ({
 	user: locals.user,
 	types: locals.user ? itemTypes.list(locals.user.id) : [],
 	pins: locals.user ? pagesRepo.pins(locals.user.id) : [],
+	// card 22: my templates for New page ▾ and the phone Add sheet
+	templates: locals.user ? pagesRepo.listTemplates(locals.user.id) : [],
 	// calendars shared with me (for the Overlap switch)
 	shared: locals.user
 		? grants

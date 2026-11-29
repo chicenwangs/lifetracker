@@ -1,11 +1,12 @@
-// Page ⋯ Duplicate (BREAKDOWN PR 17, DESIGN §2.6, O-3, D-V4-23). One transaction: the new page, its blocks with
-// new ids, page_links rebuilt from the doc, and database blocks copied as schema only (properties + views, no records).
-// No child pages, shares, pins or comments; no journal row - Undo trashes the copy through DELETE /api/pages/:id.
+// Page ⋯ Duplicate (BREAKDOWN PR 17, DESIGN §2.6, O-3, D-V4-23) and New from template (card 22, D-V4-34).
+// One transaction: the new page, its blocks with new ids, page_links rebuilt from the doc, and database blocks
+// copied as schema only (properties + views, no records). No child pages, shares, pins or comments; no journal
+// row - Undo trashes the copy through DELETE /api/pages/:id.
 import { txImmediate } from '../db';
 import * as pages from './pages';
 import * as databases from './databases';
 import * as attachments from '../attachments';
-import { level } from './shares';
+import { level, need } from './shares';
 import { bad, notFound } from '../http';
 import type { PageDTO } from '$lib/types';
 
@@ -52,32 +53,67 @@ function cutTitle(s: string): string {
 }
 
 /**
+ * Copy `sourceId` into the viewer's account: a new page, its blocks, links and database schema.
+ * `below` puts it directly below the source under the source's parent (a page I own); otherwise it
+ * goes under `parentId` (null = my root) at the end.
+ */
+function copyOf(
+	ownerId: string,
+	viewerId: string,
+	sourceId: string,
+	o: {
+		title: (sourceTitle: string) => string;
+		below: boolean;
+		parentId: string | null;
+		templateOnly?: boolean;
+	},
+): PageDTO {
+	return txImmediate(() => {
+		const src = pages.get(ownerId, sourceId, false, viewerId);
+		// hidden in the UI; the API refuses them too (no archived pages, no database records copied as pages)
+		if (src.archived) bad('Restore the page first.', 'archived');
+		if (databases.isRecordPage(sourceId)) bad("A database record's page can't be copied.", 'record_page');
+		if (o.templateOnly && !src.isTemplate) bad("That page isn't a template.", 'not_template');
+		const parentId = o.below ? src.parentId : o.parentId;
+		const doc = structuredClone(src.doc) as unknown as Node & { type: 'doc'; content: unknown[] };
+		const atts = [...new Set(JSON.stringify(doc).match(/att_[0-9a-z]{16}/g) ?? [])];
+		stripImages(doc, attachments.ownedBy(viewerId, atts));
+		const copy = pages.create(viewerId, { parentId, title: cutTitle(o.title(src.title)) });
+		const ids = new Map<string, string>();
+		for (const old of databaseIds(doc)) ids.set(old, databases.copySchema(viewerId, old, copy.id));
+		useDatabases(doc, ids);
+		const page = pages.update(viewerId, copy.id, { icon: src.icon, doc });
+		if (o.below) {
+			// SQL siblings, not tree(): a template is hidden from the tree but still has a position (card 22 review)
+			const sibs = pages.siblingIds(viewerId, parentId).filter((x) => x !== copy.id);
+			const i = sibs.indexOf(sourceId);
+			pages.move(viewerId, copy.id, parentId, i >= 0 ? (sibs[i + 1] ?? null) : null);
+		}
+		return page;
+	});
+}
+
+/**
  * Copy the page `sourceId` into the viewer's own account as "Copy of <title>".
  * Same parent and directly below the source when it is mine; a shared page's copy goes to my root.
  */
 export function duplicate(viewerId: string, sourceId: string): PageDTO {
 	const access = level('page', viewerId, sourceId) ?? notFound();
-	const mine = access.ownerId === viewerId;
-	return txImmediate(() => {
-		const src = pages.get(access.ownerId, sourceId, false, viewerId);
-		// hidden in the UI; the API refuses them too (no archived pages, no database records copied as pages)
-		if (src.archived) bad('Restore the page first.', 'archived');
-		if (databases.isRecordPage(sourceId)) bad("A database record's page can't be copied.", 'record_page');
-		const title = cutTitle(`Copy of ${src.title || 'Untitled'}`);
-		const parentId = mine ? src.parentId : null;
-		const doc = structuredClone(src.doc) as unknown as Node & { type: 'doc'; content: unknown[] };
-		const atts = [...new Set(JSON.stringify(doc).match(/att_[0-9a-z]{16}/g) ?? [])];
-		stripImages(doc, attachments.ownedBy(viewerId, atts));
-		const copy = pages.create(viewerId, { parentId, title });
-		const ids = new Map<string, string>();
-		for (const old of databaseIds(doc)) ids.set(old, databases.copySchema(viewerId, old, copy.id));
-		useDatabases(doc, ids);
-		const page = pages.update(viewerId, copy.id, { icon: src.icon, doc });
-		if (mine) {
-			const sibs = pages.tree(viewerId).filter((n) => n.parentId === parentId && n.id !== copy.id);
-			const i = sibs.findIndex((n) => n.id === sourceId);
-			pages.move(viewerId, copy.id, parentId, i >= 0 ? (sibs[i + 1]?.id ?? null) : null);
-		}
-		return page;
+	return copyOf(access.ownerId, viewerId, sourceId, {
+		title: (t) => `Copy of ${t || 'Untitled'}`,
+		below: access.ownerId === viewerId,
+		parentId: null,
+	});
+}
+
+/** card 22 (D-V4-34, O-3): a page made from one of my templates - `Untitled <template name>`, under the chosen
+ *  parent (null = my root), never a template itself. Same copy as Duplicate: blocks, icon, links, schema only. */
+export function createFromTemplate(viewerId: string, templateId: string, parentId: string | null): PageDTO {
+	const ownerId = need('page', viewerId, templateId, 'owner');
+	return copyOf(ownerId, viewerId, templateId, {
+		title: (t) => `Untitled ${t}`.trim(),
+		below: false,
+		parentId,
+		templateOnly: true,
 	});
 }

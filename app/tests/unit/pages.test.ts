@@ -37,6 +37,19 @@ describe('Pages', () => {
 		expect(pages.recent(me, 1).map((r) => r.title)).toEqual(['B']);
 	});
 
+	it('C2 templates leave the sidebar tree and Recents; their subpages keep the parent', () => {
+		const t = page('Tpl');
+		const kid = page('Kid', t.id);
+		pages.setTemplate(me, t.id, true);
+		pages.get(me, t.id, true);
+		const tree = pages.tree(me);
+		expect(tree.map((n) => n.id)).not.toContain(t.id);
+		expect(tree.find((n) => n.id === kid.id)?.parentId).toBe(t.id);
+		expect(tree.filter((n) => n.parentId === null).map((n) => n.id)).not.toContain(kid.id);
+		expect(pages.recent(me).map((r) => r.id)).not.toContain(t.id);
+		expect(pages.findByTitle(me, 'Tpl').map((r) => r.id)).toContain(t.id);
+	});
+
 	it('PAGE-001/002: create root + child; empty title stays empty (UI shows Untitled)', () => {
 		const a = page('');
 		const b = page('Child', a.id);

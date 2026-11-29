@@ -5,11 +5,15 @@
 	import { page } from '$app/state';
 	import { post } from '$lib/client/api';
 	import { createPage } from '$lib/client/newPage';
+	import NewPageMenu from '$lib/components/NewPageMenu.svelte';
 	import { showError } from '$lib/client/toast.svelte';
 	import type { PageNode } from '$lib/types';
 
 	let { data, children } = $props();
 	const nodes = $derived(data.tree as PageNode[]);
+	const templates = $derived(
+		(page.data as { templates?: { id: string; title: string; icon: string | null }[] }).templates ?? [],
+	);
 	const kids = (id: string | null) => nodes.filter((n) => n.parentId === id);
 	let open = $state<Record<string, boolean>>({});
 	let hidden = $state(false);
@@ -92,9 +96,7 @@
 	{#if !hidden}
 		<nav class="tree card" aria-label="Pages">
 			<div class="head">
-				<button class="btn primary sm grow newpage" type="button" onclick={() => create(null)}
-					>New page</button
-				>
+				<NewPageMenu {templates} pages={nodes} />
 				<button class="mini" type="button" aria-label="New database" title="New database" onclick={createDb}
 					>▤</button
 				>
@@ -194,9 +196,6 @@
 		align-items: center;
 		gap: 6px;
 		margin-bottom: 8px;
-	}
-	.grow {
-		flex: 1;
 	}
 	ul {
 		list-style: none;
@@ -335,10 +334,6 @@
 		display: none;
 	}
 	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
-		/* the bar's + makes the page on phone (#93) */
-		.newpage {
-			display: none;
-		}
 		/* 48 dp rows (#101) */
 		.row a,
 		.foot a {
