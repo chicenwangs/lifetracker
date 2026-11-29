@@ -1,6 +1,6 @@
 // Card 21 (DESIGN §2.10, D-V4-33): the Local graph on a phone — a full-screen sheet with 48 dp controls, Back
 // closes it before the page, no desktop wording, and no sigma "Container has no width" error.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { nodePoints } from '../graph-dots';
 import { expectTargets48, noDesktopHints, signIn } from './helpers';
 
@@ -38,6 +38,27 @@ async function openLocal(page: Page) {
 	return page.getByRole('dialog', { name: /^Links around/ });
 }
 
+/**
+ * A settled canvas read: sigma draws its nodes over a few frames, so one sample after opening the sheet can
+ * catch a single dot on a loaded shard (issue #515, same fix as the desktop 21-local-graph spec). Poll a cheap
+ * read until at least `min` dots decode, then take the full settled sample that the tap uses.
+ */
+async function settledDots(page: Page, canvas: Locator, min: number) {
+	await expect
+		.poll(
+			async () => {
+				try {
+					return (await nodePoints(page, canvas, 750)).length;
+				} catch {
+					return 0; // the sheet re-mounts: no canvas for a frame
+				}
+			},
+			{ timeout: 10_000 },
+		)
+		.toBeGreaterThanOrEqual(min);
+	return nodePoints(page, canvas);
+}
+
 test.beforeEach(async ({ page }) => {
 	await signIn(page);
 });
@@ -52,7 +73,10 @@ test('C2 C10 the sheet is full-screen with 48 dp controls and one tap on a node 
 	await linkPage(page, one, target);
 	await linkPage(page, two, target);
 	await page.goto(`/pages/${target}`);
-	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light')); // dot decoder reads light ink
+	// hydration re-applies the saved theme (Auto is dark after 17:00): wait for it, then pin light for the
+	// dot decoder (light `--ink` only), before the graph builds its colours
+	await page.waitForLoadState('networkidle');
+	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
 	const dlg = await openLocal(page);
 	await expect(dlg).toBeVisible();
 	const box = (await dlg.boundingBox())!;
@@ -68,8 +92,8 @@ test('C2 C10 the sheet is full-screen with 48 dp controls and one tap on a node 
 	await expect(page.locator('.lg-nodes li')).toHaveCount(3); // both are one hop
 	await expectTargets48(page);
 	await noDesktopHints(page);
-	// tapping a drawn neighbour node opens that page and closes the sheet
-	const dots = await nodePoints(page, dlg.locator('.canvas'));
+	// tapping a drawn neighbour node opens that page and closes the sheet (settled: the tap uses the same sample)
+	const dots = await settledDots(page, dlg.locator('.canvas'), 3);
 	expect(dots.length, 'three node dots drawn').toBeGreaterThanOrEqual(3);
 	await page.touchscreen.tap(dots[1]!.x, dots[1]!.y);
 	await expect(page).toHaveURL(new RegExp(`/pages/(${one}|${two})$`));
