@@ -1,7 +1,8 @@
-// Phone e2e in four processes (CI time): the desktop step already built this tree, so `build` is reused
-// unless it is missing or a source file is newer. Each process is one project half (`--shard=i/2` keeps whole
-// files together), on its own port, temp DB and login cache: E2E_PREBUILT=1 makes the config run `node build`
-// only, and E2E_DIR is dropped so every process gets a fresh temp DB.
+// Phone e2e in two processes (CI time): the desktop step already built this tree, so `build` is reused unless it
+// is missing or a source file is newer. The phone and phone-landscape projects run as two Playwright processes
+// on their own ports: E2E_PREBUILT=1 makes the config run `node build` only, and E2E_DIR is dropped so each gets a
+// fresh temp DB. Each project also gets its own cached login (separate DBs: one shared cookie jar would make the
+// other project's cookie invalid and pay a form login per test).
 import { spawn } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,7 +29,7 @@ const newest = (dir) => {
 };
 
 const env = { ...process.env };
-delete env.E2E_DIR; // the config mkdtemps a DB per process: the shards must not share one
+delete env.E2E_DIR; // the config mkdtemps a DB per process: the two runs must not share one
 env.E2E_PREBUILT = '1';
 
 // npm.cmd needs a shell on Windows (Node refuses to spawn .cmd without one)
@@ -52,24 +53,18 @@ if (!built || source > built) {
 }
 
 const cli = join('node_modules', '@playwright', 'test', 'cli.js');
-const procs = [
-	{ name: 'phone-1', project: 'phone', shard: 1, port: '4301' },
-	{ name: 'phone-2', project: 'phone', shard: 2, port: '4311' },
-	{ name: 'landscape-1', project: 'phone-landscape', shard: 1, port: '4321' },
-	{ name: 'landscape-2', project: 'phone-landscape', shard: 2, port: '4331' },
-];
-const codes = await Promise.all(
-	procs.map((p) =>
-		run(
-			process.execPath,
-			[cli, 'test', `--project=${p.project}`, `--shard=${p.shard}/2`, `--output=test-results/run-${p.name}`],
-			{
-				...env,
-				E2E_PORT: p.port,
-				E2E_SESSION: `test-results/${p.name}-session.json`, // separate DBs: one cookie jar would clash
-			},
-		),
-	),
-);
-procs.forEach((p, i) => console.log(`${p.name}: exit ${codes[i]}`));
-process.exitCode = codes.some(Boolean) ? 1 : 0;
+const [phone, landscape] = await Promise.all([
+	run(process.execPath, [cli, 'test', '--project=phone', '--output=test-results/run-phone'], {
+		...env,
+		E2E_PORT: '4301',
+		E2E_SESSION: 'test-results/phone-session-phone.json',
+	}),
+	run(process.execPath, [cli, 'test', '--project=phone-landscape', '--output=test-results/run-landscape'], {
+		...env,
+		E2E_PORT: '4311',
+		E2E_SESSION: 'test-results/phone-session-landscape.json',
+	}),
+]);
+console.log(`phone: exit ${phone}`);
+console.log(`phone-landscape: exit ${landscape}`);
+process.exitCode = phone || landscape ? 1 : 0;
