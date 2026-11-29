@@ -34,10 +34,10 @@ const shard = (filter, port, output) =>
 		E2E_PORT: port,
 	});
 
-// A = flow + cards 01–10 (153 tests), B = cards 11–29 (142 tests). No file is in both, none is left out.
+// A = flow + cards 01–10 (153 tests), B = cards 11–39 (163 tests). No file is in both, none is left out.
 const [a, b] = await Promise.all([
 	shard('flow\\.spec\\.ts|v4/0[1-9]-|v4/10-', '4401', 'test-results/run-shard-a'),
-	shard('v4/(1[1-9]|2[0-9])-', '4411', 'test-results/run-shard-b'),
+	shard('v4/(1[1-9]|2[0-9]|3[0-9])-', '4411', 'test-results/run-shard-b'),
 ]);
 console.log(`shard a: exit ${a}`);
 console.log(`shard b: exit ${b}`);
