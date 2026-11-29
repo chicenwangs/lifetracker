@@ -170,10 +170,12 @@ const styleOf = (locator: Locator) =>
 			paddingTop: s.paddingTop,
 		};
 	});
-/** after hydration (the auto theme is applied on mount and would overwrite an earlier attribute) */
+/** the account's stored theme is what hydration applies: set it, reload, then read tokens/colours */
 async function forceTheme(theme: 'light' | 'dark') {
+	const r = await api(page, 'PATCH', '/api/me/prefs', { themeMode: theme });
+	expect(r.status, JSON.stringify(r.json)).toBe(200);
+	await page.reload();
 	await expect(editor()).toBeVisible();
-	await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
 	await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 }
 
@@ -287,7 +289,7 @@ test('C2 desktop: Grey/Blue/Yellow/Red render the DESIGN light/dark pairs from n
 			i++;
 		}
 	}
-	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+	await forceTheme('light');
 
 	// the token table in docs/THEME.md carries the same pairs
 	const md = repoText('docs/THEME.md').toLowerCase();
@@ -483,6 +485,7 @@ test('C7 desktop: Enter on the summary toggles instead of splitting; the chevron
 
 	// Enter opens it and the summary line stays one line (two paragraphs in the toggle, not three)
 	await summary.click();
+	await expect(editor()).toBeFocused(); // keys land on the body until PM has the caret
 	await page.keyboard.press('ArrowRight');
 	await page.keyboard.press('Enter');
 	await expect(tog).toHaveAttribute('data-open', 'true');
@@ -493,6 +496,7 @@ test('C7 desktop: Enter on the summary toggles instead of splitting; the chevron
 
 	// Enter again closes it, still without splitting
 	await summary.click();
+	await expect(editor()).toBeFocused();
 	await page.keyboard.press('ArrowRight');
 	await page.keyboard.press('Enter');
 	await expect(tog).toHaveAttribute('data-open', 'false');

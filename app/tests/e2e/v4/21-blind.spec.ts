@@ -247,9 +247,17 @@ const tokenRgb = (p: Page, name: string) =>
 		return c;
 	}, name);
 const rgbNum = (c: string) => (c.match(/\d+/g) ?? []).map(Number) as [number, number, number];
-/** an evening Auto run starts dark: pin light, and the dot filter reads the live --ink/--quiet either way */
-const pinLight = (p: Page = page) =>
-	p.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+/** the account's stored theme is what hydration applies: set it before the load, never by DOM first */
+async function setThemePref(p: Page, mode: 'light' | 'dark') {
+	const r = await api(p, 'PATCH', '/api/me/prefs', { themeMode: mode });
+	expect(r.status, JSON.stringify(r.json)).toBe(200);
+}
+/** light for the colour reads: pref -> load -> assert, so a stored dark theme cannot race the pin */
+const pinLight = async (p: Page = page) => {
+	await setThemePref(p, 'light');
+	await p.reload();
+	await expect(p.locator('html')).toHaveAttribute('data-theme', 'light');
+};
 /** node positions in page pixels: the screenshot of the canvas is decoded and matched back */
 async function nodePoints(p: Page = page, palette: [number, number, number][] = []) {
 	const b = await canvasBox(p);
@@ -546,14 +554,16 @@ test('C6 desktop: the dialog colours come from tokens and it renders in both the
 		expect(await css('.seg button[aria-pressed="true"]', 'color')).toBe(await token('--pill-ink'));
 	};
 
+	await setThemePref(page, 'light');
 	await page.goto(`/pages/${centre.id}`);
-	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 	await openLocalGraph();
 	await graphReady();
 	await check();
 	const lightCard = await token('--card');
 	const lightInk = await token('--ink');
 
+	// hydration is done and the stored mode is a fixed light: a DOM flip to dark cannot be overwritten
 	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
 	await page.waitForTimeout(600); // tokens cross-fade (--t) into the dark card
 	await expect(localDialog()).toBeVisible();
@@ -565,6 +575,7 @@ test('C6 desktop: the dialog colours come from tokens and it renders in both the
 	expect(darkInk).not.toBe(lightInk);
 
 	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
 
 // ---- C7 ----------------------------------------------------------------------------------------------------
@@ -743,6 +754,11 @@ test('C11 desktop: opening the dialog, changing depth, panning and tapping a nod
 	await page.mouse.move(cb.x + 90, cb.y + 70, { steps: 6 });
 	await page.mouse.up();
 	await expect(toast()).toHaveCount(0);
+	// reopen: resets the camera (the pan can push the centre dot to an edge where the 1-hop dot is the
+	// biggest visible one) and still proves the tap below journals nothing
+	await closeLocal();
+	await openLocalGraph();
+	await graphReady();
 
 	// tapping this page's node only closes the dialog; nothing was journaled
 	const palette = [rgbNum(await tokenRgb(page, '--ink')), rgbNum(await tokenRgb(page, '--quiet'))];
