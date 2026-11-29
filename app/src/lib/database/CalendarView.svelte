@@ -54,7 +54,8 @@
 	let sel = $state<{ kind: 'day'; day: string } | { kind: 'nodate' } | null>(null);
 	let online = $state(true);
 	let adding = $state(false);
-	let lastCreate = 0;
+	let lastDay: string | null = null;
+	let lastAt = 0;
 
 	const monthKey = $derived(`${year}-${String(month).padStart(2, '0')}`);
 	// the same dbs.get() rows the table shows: the view's filter and sort already ran on the server
@@ -90,9 +91,11 @@
 	/** D-V4-36: the day click creates the record and leaves it as a chip; the toast Undo deletes it (no journal) */
 	async function create(day: string) {
 		if (!canWrite || !online || adding) return;
-		if (Date.now() - lastCreate < 400) return; // a double click is one record
+		// a double click on the same day is one record; a click on another day is a new one
+		if (day === lastDay && Date.now() - lastAt < 400) return;
 		adding = true;
-		lastCreate = Date.now();
+		lastDay = day;
+		lastAt = Date.now();
 		try {
 			const out = await post<{ row: DbRow }>(`/api/databases/${db.id}/records`, {
 				values: { [dateProp]: day },
@@ -146,7 +149,7 @@
 						class:today={day === today}
 						data-day={day}
 					>
-						{#if canWrite}
+						{#if canWrite && day.startsWith(`${monthKey}-`)}
 							<button
 								type="button"
 								class="newday"
@@ -198,6 +201,12 @@
 					{:else}
 						<p class="hint">No records.</p>
 					{/each}
+				{/if}
+				{#if sel.kind === 'day' && canWrite}
+					{@const d = sel.day}
+					<button type="button" class="newrow" disabled={!online} onclick={() => create(d)}
+						>+ New record on {prettyDate(d)}</button
+					>
 				{/if}
 			</section>
 		{/if}
@@ -371,6 +380,13 @@
 		padding: 4px 10px;
 		background: var(--ground);
 		border-radius: 10px;
+		/* up to 500 undated rows: the rail scrolls instead of growing without limit */
+		max-height: 60vh;
+		overflow-y: auto;
+		scrollbar-width: none;
+	}
+	.rail::-webkit-scrollbar {
+		display: none;
 	}
 	.rail h3 {
 		margin: 2px 0 8px;
@@ -459,7 +475,8 @@
 			font-size: 14px;
 			color: var(--ink);
 		}
-		.dayrow {
+		.dayrow,
+		.newrow {
 			display: block;
 			width: 100%;
 			min-height: 48px;
@@ -473,7 +490,8 @@
 			border-radius: 8px;
 			cursor: pointer;
 		}
-		.dayrow:disabled {
+		.dayrow:disabled,
+		.newrow:disabled {
 			cursor: default;
 			opacity: 0.7;
 		}

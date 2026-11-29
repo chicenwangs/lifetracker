@@ -243,13 +243,21 @@ test('C4/C9 an empty-day click creates the record there (not opened); Undo delet
 	await expect(cell(page, day).locator('.chip')).toHaveCount(1);
 	expect(page.url()).toBe(url); // the record is not opened
 	await expect(toast(page, 'Created').getByRole('button', { name: 'Undo' })).toBeVisible();
-	// it stays after a reload
+	// a quick click on another day still creates: the double-click guard is per day
+	const quick = `${ym}-17`;
+	await cell(page, quick)
+		.locator('.newday')
+		.click({ position: { x: 6, y: 6 } });
+	await expect(cell(page, quick).locator('.chip')).toHaveCount(1);
+	// both stay after a reload
 	await page.reload();
 	await tab(page, 'Calendar').click();
 	await expect(page.locator('.cal .grid')).toBeVisible();
 	await expect(cell(page, day).locator('.chip')).toHaveCount(1);
+	await expect(cell(page, quick).locator('.chip')).toHaveCount(1);
 	let all = await rows(page, f.dbId);
 	expect(all.filter((r) => r.values[f.day] === day)).toHaveLength(1);
+	expect(all.filter((r) => r.values[f.day] === quick)).toHaveLength(1);
 	// Undo deletes the created record (click a spot the existing chip does not cover)
 	await cell(page, day)
 		.locator('.newday')
@@ -259,13 +267,28 @@ test('C4/C9 an empty-day click creates the record there (not opened); Undo delet
 	await expect(cell(page, day).locator('.chip')).toHaveCount(1); // the earlier one stays
 	all = await rows(page, f.dbId);
 	expect(all.filter((r) => r.values[f.day] === day)).toHaveLength(1);
-	// a double click is one record (wait out the 400 ms create guard of the previous click first)
+	// a double click is one record (wait out the 400 ms same-day guard of the previous click first)
 	await page.waitForTimeout(450);
 	await cell(page, dbl).dblclick({ position: { x: 6, y: 6 } });
 	await expect(toast(page, 'Created')).toBeVisible();
 	await expect(cell(page, dbl).locator('.chip')).toHaveCount(1);
 	all = await rows(page, f.dbId);
 	expect(all.filter((r) => r.values[f.day] === dbl)).toHaveLength(1);
+});
+
+test('C4 an out-of-month day cannot create a record (no chip could ever show it)', async ({ page }) => {
+	const f = await mkDb(page, []);
+	await mkCalendar(page, f, { dateProp: f.day });
+	await page.goto(`/pages/${f.pageId}`);
+	await tab(page, 'Calendar').click();
+	await expect(page.locator('.cal .grid')).toBeVisible();
+	const out = page.locator('.cal .cell.out').first();
+	await expect(out).toBeVisible();
+	await expect(out.locator('.newday')).toHaveCount(0); // no create overlay on the other month
+	const before = (await rows(page, f.dbId)).length;
+	await out.click();
+	await expect(page.getByRole('status').filter({ hasText: 'Created' })).toHaveCount(0);
+	expect((await rows(page, f.dbId)).length).toBe(before);
 });
 
 test('C5 the 220 px No date rail: count and rows open the record page', async ({ page }) => {
@@ -284,6 +307,34 @@ test('C5 the 220 px No date rail: count and rows open the record page', async ({
 	await rail.locator('.ndrow').click();
 	await expect(page).toHaveURL(/\/pages\/pg_/);
 	await expect(page.getByLabel('Page title')).toHaveValue('No day');
+});
+
+test('C5 the No date rail scrolls instead of growing without limit', async ({ page }) => {
+	const f = await mkDb(page, []);
+	await mkCalendar(page, f, { dateProp: f.day });
+	// 30 undated records: more than the 60 vh rail can show at once
+	await page.evaluate(
+		async ([dbId, titleId]) => {
+			for (let i = 1; i <= 30; i++)
+				await fetch(`/api/databases/${dbId as string}/records`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ values: { [titleId as string]: `Undated ${i}` } }),
+				});
+		},
+		[f.dbId, f.titleId] as const,
+	);
+	await page.goto(`/pages/${f.pageId}`);
+	await tab(page, 'Calendar').click();
+	const rail = page.locator('.cal .rail');
+	await expect(rail.locator('.ndrow')).toHaveCount(30);
+	const box = await rail.evaluate((n) => ({
+		client: n.clientHeight,
+		scroll: n.scrollHeight,
+		overflow: getComputedStyle(n).overflowY,
+	}));
+	expect(box.overflow).toBe('auto');
+	expect(box.scroll).toBeGreaterThan(box.client);
 });
 
 test('C6 another month appears only after a nav and Today brings the current one back', async ({ page }) => {
@@ -398,6 +449,18 @@ test('C11 a retyped date property says it is gone', async ({ page }) => {
 	await expect(
 		page.getByText('The date property is gone. Pick another one in the view settings.'),
 	).toBeVisible();
+	// a filter save in the stale state drops the dead dateProp instead of failing with the calendar message
+	await page.getByRole('button', { name: '+ Filter' }).click();
+	await page.getByLabel('Filter column').selectOption({ label: 'Name' });
+	await page.getByLabel('Filter rule').selectOption('is_empty');
+	await page.getByRole('button', { name: 'Add filter' }).click();
+	await expect(page.getByRole('button', { name: 'Remove filter: Name is empty' })).toBeVisible();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	const saved = (await api(page, 'GET', `/api/databases/${f.dbId}`)).j as {
+		database: { views: { type: string; config: Record<string, unknown> }[] };
+	};
+	const cfg = saved.database.views.find((v) => v.type === 'calendar')?.config;
+	expect(cfg?.dateProp).toBeUndefined();
 });
 
 test('C11 offline disables the day create and shows the helper', async ({ page }) => {

@@ -47,6 +47,13 @@ describe('card 24 · calendar view', () => {
 		expect(() => dbs.patchView(me, v.id, { config: { dateProp: note.id } })).toThrow(/date property/);
 		expect(() => dbs.patchView(me, v.id, { config: { dateProp: 'nope' } })).toThrow(/date property/);
 		expect(dbs.viewConfigSchema.safeParse({ dateProp: day.id }).success).toBe(true);
+		// only the calendar reads dateProp: another view type keeps a stale key harmlessly (filter saves work)
+		const b = dbs.addView(me, id, 'Board', 'board');
+		dbs.patchView(me, b.id, { config: { dateProp: note.id, filters: [] } });
+		expect(dbs.get(me, id, { viewId: b.id }).views.find((x) => x.id === b.id)?.config).toEqual({
+			dateProp: note.id,
+			filters: [],
+		});
 	});
 
 	it('C3/C5 records land on their stored day string; another month is absent; no date is its own bucket', () => {

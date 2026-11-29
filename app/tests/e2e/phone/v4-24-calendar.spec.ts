@@ -88,6 +88,13 @@ test('C10 dots on the day, a day tap lists its records under the grid, the No da
 	const list = page.locator('.cal .daylist');
 	await expect(list).toBeVisible();
 	await expect(list).toContainText('Phone day');
+	// the day list creates a dated record too (48 dp row)
+	const newRow = list.getByRole('button', { name: /^\+ New record on / });
+	await expect(newRow).toBeVisible();
+	await newRow.click();
+	await expect(page.getByRole('status').filter({ hasText: 'Created' })).toBeVisible();
+	await expect(list).toContainText('Untitled');
+	await expect(cell(day).locator('.dot')).toHaveCount(2);
 	// the No date chip at the bottom lists the undated record
 	await expect(page.locator('.cal .nodate')).toHaveText('No date (1)');
 	await page.locator('.cal .nodate').click();

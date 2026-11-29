@@ -123,7 +123,10 @@
 	const saveView = async (c: ViewConfig) => {
 		saving = true;
 		try {
-			await run(() => patch(`/api/database-views/${d?.viewId}`, { config: c }));
+			const clean: ViewConfig = { ...c };
+			// a dead dateProp (deleted or retyped) must not block an unrelated filter/sort save
+			if (clean.dateProp && !dateCols.some((p) => p.id === clean.dateProp)) delete clean.dateProp;
+			await run(() => patch(`/api/database-views/${d?.viewId}`, { config: clean }));
 		} finally {
 			saving = false;
 		}
