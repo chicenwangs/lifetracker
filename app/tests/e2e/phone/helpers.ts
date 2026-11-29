@@ -8,7 +8,7 @@ export const PW = 'good pass phrase';
 /** One login per run: the suite would otherwise pay the form POST + argon2 verify for every test (600+ in the
  *  phone project, CI's job has a 20-minute cap). A cookie from an earlier run is stale (fresh temp DB, a
  *  sign-out, a password reset), so the app lands on /setup or /login and the form flow rewrites the file. */
-const SESSION = resolve('test-results/phone-session.json');
+const SESSION = resolve(process.env.E2E_SESSION ?? 'test-results/phone-session.json');
 
 async function reuseSession(page: Page): Promise<boolean> {
 	try {

@@ -20,7 +20,7 @@
 		"db:seed:phone": "tsx scripts/seed.ts --phone --db ../data/phone-dev.db",
 		"reset-password": "node scripts/reset-password.mjs",
 		"test:unit": "vitest run",
-		"test:e2e": "playwright test --project=desktop",
+		"test:e2e": "node tests/e2e/run-desktop.mjs",
 		"test:e2e:phone": "node tests/e2e/run-phone.mjs"
 	},
 	"dependencies": {

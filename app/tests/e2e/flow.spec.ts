@@ -1749,4 +1749,10 @@ test('reset-password script works', async ({ browser }) => {
 	// old session killed
 	const r = await page.request.get('/api/calendar?from=2026-01-01&to=2026-01-02');
 	expect(r.status()).toBe(401);
+	// leave the suite's normal password behind: a later spec file (or the other shard) logs in as jeremy,
+	// and a fresh DB must not spend a wrong attempt finding out which one wins
+	execFileSync('node', ['scripts/reset-password.mjs', 'jeremy'], {
+		input: 'good pass phrase\n',
+		env: { ...process.env, DATABASE_PATH: join(process.env.E2E_DIR as string, 'app.db') },
+	});
 });

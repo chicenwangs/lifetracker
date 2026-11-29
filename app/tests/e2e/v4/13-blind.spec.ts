@@ -15,7 +15,7 @@ async function signIn(p: Page) {
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
 		// try both: this file also runs after flow.spec.ts, which reset jeremy's password
-		for (const pw of [RESET_PW, PW]) {
+		for (const pw of [PW, RESET_PW]) {
 			await p.fill('#u', 'jeremy');
 			await p.fill('#p', pw);
 			await p.click('button[type=submit]');

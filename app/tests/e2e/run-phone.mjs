@@ -1,6 +1,8 @@
 // Phone e2e in parallel (CI time): one build, then the phone and phone-landscape projects as two
 // Playwright processes on their own ports. They share `.svelte-kit` / `build`, so neither may build:
 // E2E_PREBUILT=1 makes the config run `node build` only. E2E_DIR is dropped so each gets a fresh temp DB.
+// Each project also gets its own cached login (they have separate DBs: one shared cookie jar would make
+// the other project's cookie invalid and pay a form login per test).
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -29,8 +31,16 @@ if (build !== 0) {
 
 const cli = join('node_modules', '@playwright', 'test', 'cli.js');
 const [phone, landscape] = await Promise.all([
-	run(process.execPath, [cli, 'test', '--project=phone'], { ...env, E2E_PORT: '4301' }),
-	run(process.execPath, [cli, 'test', '--project=phone-landscape'], { ...env, E2E_PORT: '4311' }),
+	run(process.execPath, [cli, 'test', '--project=phone'], {
+		...env,
+		E2E_PORT: '4301',
+		E2E_SESSION: 'test-results/phone-session-phone.json',
+	}),
+	run(process.execPath, [cli, 'test', '--project=phone-landscape'], {
+		...env,
+		E2E_PORT: '4311',
+		E2E_SESSION: 'test-results/phone-session-landscape.json',
+	}),
 ]);
 console.log(`phone: exit ${phone}`);
 console.log(`phone-landscape: exit ${landscape}`);
