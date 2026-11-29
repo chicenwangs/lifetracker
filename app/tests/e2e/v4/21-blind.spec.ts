@@ -114,7 +114,7 @@ const tableCount = (t: string): number => dbRows<{ n: number }>(`SELECT count(*)
 
 const pageMenu = (p: Page = page) => p.locator('.menu[role=menu]');
 const localDialog = (p: Page = page) => p.getByRole('dialog', { name: /Links around/ });
-const twinList = (p: Page = page) => p.locator('ul.lg-nodes');
+const twinList = (p: Page = page) => localDialog(p).locator('ul.lg-nodes');
 const toast = (p: Page = page) => p.locator('.toast');
 const canvasBox = async (p: Page = page) => {
 	const b = await localDialog(p).locator('.graph .canvas').boundingBox();
@@ -169,17 +169,25 @@ function decodePng(png: Buffer): { w: number; h: number; bpp: number; data: Buff
 	return { w, h, bpp, data: out };
 }
 
-/** the round ink dots sigma draws for nodes (labels are text, the link edges are red and never counted) */
-function nodeDots(png: Buffer): { x: number; y: number }[] {
+/** the round node dots sigma draws, matched against the active --ink / --quiet fills (labels included, edges not) */
+function nodeDots(
+	png: Buffer,
+	palette: [number, number, number][],
+): { x: number; y: number; area: number; color: string }[] {
 	const { w, h, bpp, data } = decodePng(png);
-	const dark = (i: number) => {
+	const hit = (i: number) => {
 		const at = i * bpp;
-		return (data[at] as number) < 130 && (data[at + 1] as number) < 130 && (data[at + 2] as number) > 30;
+		return palette.some(
+			([r, g, b]) =>
+				Math.abs((data[at] as number) - r) <= 4 &&
+				Math.abs((data[at + 1] as number) - g) <= 4 &&
+				Math.abs((data[at + 2] as number) - b) <= 4,
+		);
 	};
 	const seen = new Uint8Array(w * h);
-	const comps: { x: number; y: number; area: number; bw: number; bh: number }[] = [];
+	const comps: { x: number; y: number; area: number; color: string }[] = [];
 	for (let i = 0; i < w * h; i++) {
-		if (!dark(i) || seen[i]) continue;
+		if (!hit(i) || seen[i]) continue;
 		const stack = [i];
 		seen[i] = 1;
 		let area = 0;
@@ -189,6 +197,7 @@ function nodeDots(png: Buffer): { x: number; y: number }[] {
 		let maxX = 0;
 		let minY = h;
 		let maxY = 0;
+		const colors = new Map<string, number>();
 		while (stack.length) {
 			const j = stack.pop() as number;
 			const x = j % w;
@@ -200,13 +209,16 @@ function nodeDots(png: Buffer): { x: number; y: number }[] {
 			maxX = Math.max(maxX, x);
 			minY = Math.min(minY, y);
 			maxY = Math.max(maxY, y);
+			const at = j * bpp;
+			const c = `rgb(${data[at]}, ${data[at + 1]}, ${data[at + 2]})`;
+			colors.set(c, (colors.get(c) ?? 0) + 1);
 			for (let dy = -1; dy <= 1; dy++)
 				for (let dx = -1; dx <= 1; dx++) {
 					const nx = x + dx;
 					const ny = y + dy;
 					if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
 					const k = ny * w + nx;
-					if (dark(k) && !seen[k]) {
+					if (hit(k) && !seen[k]) {
 						seen[k] = 1;
 						stack.push(k);
 					}
@@ -215,18 +227,35 @@ function nodeDots(png: Buffer): { x: number; y: number }[] {
 		const bw = maxX - minX + 1;
 		const bh = maxY - minY + 1;
 		// a node dot is round and filled; glyphs are thin and words are long
-		if (area >= 40 && bw >= 7 && bh >= 7 && bw / bh > 0.6 && bw / bh < 1.6)
-			comps.push({ x: sx / area, y: sy / area, area, bw, bh });
+		if (area >= 40 && bw >= 7 && bh >= 7 && bw / bh > 0.6 && bw / bh < 1.6) {
+			// the fill is the most common colour of the dot; anti-aliased edges are a minority
+			const color = [...colors.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+			comps.push({ x: sx / area, y: sy / area, area, color });
+		}
 	}
 	// biggest first: this page (16 px), then the 1-hop ring (9 px), then the 2-hop one (5 px)
-	return comps.sort((a, b) => b.area - a.area).map((c) => ({ x: c.x, y: c.y }));
+	return comps.sort((a, b) => b.area - a.area);
 }
+/** the rgb a CSS token resolves to in the current theme */
+const tokenRgb = (p: Page, name: string) =>
+	p.evaluate((v) => {
+		const probe = document.createElement('span');
+		probe.style.color = `var(${v})`;
+		document.body.append(probe);
+		const c = getComputedStyle(probe).color;
+		probe.remove();
+		return c;
+	}, name);
+const rgbNum = (c: string) => (c.match(/\d+/g) ?? []).map(Number) as [number, number, number];
+/** an evening Auto run starts dark: pin light, and the dot filter reads the live --ink/--quiet either way */
+const pinLight = (p: Page = page) =>
+	p.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
 /** node positions in page pixels: the screenshot of the canvas is decoded and matched back */
-async function nodePoints(p: Page = page) {
+async function nodePoints(p: Page = page, palette: [number, number, number][] = []) {
 	const b = await canvasBox(p);
 	await p.waitForTimeout(2000); // the layout worker stops after ~1.5 s; positions settle
 	const shot = await p.screenshot({ clip: b, scale: 'css' });
-	return nodeDots(shot).map((d) => ({ x: b.x + d.x, y: b.y + d.y }));
+	return nodeDots(shot, palette).map((d) => ({ ...d, x: b.x + d.x, y: b.y + d.y }));
 }
 
 async function openPageMenu(p: Page = page) {
@@ -435,9 +464,11 @@ test('C5 desktop: a node label is icon + title, depth 2 adds the second hop and 
 
 	// depth is part of the dialog: Depth 1 gives 2 nodes, Depth 2 gives 3
 	await page.goto(`/pages/${centre.id}`);
+	await pinLight();
 	await openLocalGraph();
 	await graphReady();
 	await expect(twinList().locator('li')).toHaveCount(3);
+	await expect(twinList().locator('a')).toHaveCount(0); // plain text inside the modal, no focus-trap links
 	await expect(twinList().locator('li').filter({ hasText: centre.title })).toContainText(BOOKS);
 	await expect(twinList().locator('li').filter({ hasText: one.title })).not.toContainText(BOOKS);
 	await expect(twinList()).toContainText(two.title);
@@ -449,17 +480,35 @@ test('C5 desktop: a node label is icon + title, depth 2 adds the second hop and 
 	await expect(twinList().locator('li')).toHaveCount(3);
 
 	// tapping a node: decode a screenshot of the canvas, find the round ink dots, click them.
-	// The biggest dot is this page (only closes); a neighbour dot opens its page.
-	const dots = await nodePoints();
+	// Sizes: this page big, 1-hop medium, 2-hop small and in --quiet (faded label too).
+	const ink = await tokenRgb(page, '--ink');
+	const quiet = await tokenRgb(page, '--quiet');
+	expect(ink).not.toBe(quiet);
+	const palette: [number, number, number][] = [rgbNum(ink), rgbNum(quiet)];
+	// sigma blends a shade either way: compare with a small channel tolerance
+	const near = (a: string, b: string) => {
+		const [x, y] = [rgbNum(a), rgbNum(b)];
+		return x.length === 3 && y.length === 3 && x.every((v, i) => Math.abs(v - y[i]!) <= 2);
+	};
+	const dots = await nodePoints(page, palette);
 	expect(dots.length, 'three node dots drawn').toBeGreaterThanOrEqual(3);
-	await page.mouse.click(dots[0]!.x, dots[0]!.y);
+	const inked = dots.filter((d) => near(d.color, ink));
+	const faded = dots.filter((d) => near(d.color, quiet));
+	expect(inked.length, 'this page + the 1-hop node in --ink').toBeGreaterThanOrEqual(2);
+	expect(faded.length, 'the 2-hop node in --quiet').toBeGreaterThanOrEqual(1);
+	expect(inked[0]!.area, 'this page is the biggest node').toBeGreaterThan(inked[1]!.area);
+	expect(inked[1]!.area, 'the 1-hop node is bigger than the faded 2-hop one').toBeGreaterThan(faded[0]!.area);
+
+	// the biggest dot is this page (only closes); the second ink dot opens its page
+	await page.mouse.click(inked[0]!.x, inked[0]!.y);
 	await expect(localDialog()).toHaveCount(0);
 	expect(new URL(page.url()).pathname).toBe(`/pages/${centre.id}`);
 
 	await openLocalGraph();
 	await graphReady();
-	const dots2 = await nodePoints();
-	await page.mouse.click(dots2[1]!.x, dots2[1]!.y);
+	const dots2 = await nodePoints(page, palette);
+	const inked2 = dots2.filter((d) => near(d.color, ink));
+	await page.mouse.click(inked2[1]!.x, inked2[1]!.y);
 	await expect(page).toHaveURL(new RegExp(`/pages/${one.id}$`));
 	await expect(localDialog()).toHaveCount(0);
 	await expect(page.getByLabel('Page title')).toHaveValue(one.title);
@@ -673,6 +722,7 @@ test('C11 desktop: opening the dialog, changing depth, panning and tapping a nod
 	const blocks = tableCount('page_blocks');
 	const links = tableCount('page_links');
 	await page.goto(`/pages/${centre.id}`);
+	await pinLight();
 	await openLocalGraph();
 	await graphReady();
 
@@ -695,7 +745,8 @@ test('C11 desktop: opening the dialog, changing depth, panning and tapping a nod
 	await expect(toast()).toHaveCount(0);
 
 	// tapping this page's node only closes the dialog; nothing was journaled
-	const dots = await nodePoints();
+	const palette = [rgbNum(await tokenRgb(page, '--ink')), rgbNum(await tokenRgb(page, '--quiet'))];
+	const dots = await nodePoints(page, palette);
 	await page.mouse.click(dots[0]!.x, dots[0]!.y);
 	await expect(localDialog()).toHaveCount(0);
 	expect(new URL(page.url()).pathname).toBe(`/pages/${centre.id}`);

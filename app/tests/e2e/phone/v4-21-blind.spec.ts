@@ -14,6 +14,7 @@ let project = '';
 let centreId = '';
 let oneId = '';
 let twoId = '';
+const made: string[] = [];
 
 interface Reply {
 	status: number;
@@ -37,6 +38,7 @@ async function makePage(title: string, icon?: string): Promise<string> {
 	const r = await api('POST', '/api/pages', { parentId: null, title });
 	expect(r.status, JSON.stringify(r.json)).toBe(201);
 	const id = (r.json as { page: { id: string } }).page.id;
+	made.push(id);
 	if (icon) expect((await api('PATCH', `/api/pages/${id}`, { icon })).status).toBe(200);
 	return id;
 }
@@ -49,7 +51,7 @@ async function linkPage(from: string, to: string) {
 }
 
 const localDialog = () => page.getByRole('dialog', { name: /Links around/ });
-const twinList = () => page.locator('ul.lg-nodes');
+const twinList = () => localDialog().locator('ul.lg-nodes');
 const canvasBox = async () => {
 	const b = await localDialog().locator('.graph .canvas').boundingBox();
 	if (!b) throw new Error('local graph canvas missing');
@@ -104,17 +106,22 @@ function decodePng(png: Buffer): { w: number; h: number; bpp: number; data: Buff
 	return { w, h, bpp, data: out };
 }
 
-/** the round ink dots sigma draws for nodes (labels are text, the link edges are red and never counted) */
-function nodeDots(png: Buffer): { x: number; y: number }[] {
+/** the round node dots sigma draws, matched against the active --ink / --quiet fills (labels included, edges not) */
+function nodeDots(png: Buffer, palette: [number, number, number][]): { x: number; y: number }[] {
 	const { w, h, bpp, data } = decodePng(png);
-	const dark = (i: number) => {
+	const hit = (i: number) => {
 		const at = i * bpp;
-		return (data[at] as number) < 130 && (data[at + 1] as number) < 130 && (data[at + 2] as number) > 30;
+		return palette.some(
+			([r, g, b]) =>
+				Math.abs((data[at] as number) - r) <= 4 &&
+				Math.abs((data[at + 1] as number) - g) <= 4 &&
+				Math.abs((data[at + 2] as number) - b) <= 4,
+		);
 	};
 	const seen = new Uint8Array(w * h);
 	const comps: { x: number; y: number; area: number; bw: number; bh: number }[] = [];
 	for (let i = 0; i < w * h; i++) {
-		if (!dark(i) || seen[i]) continue;
+		if (!hit(i) || seen[i]) continue;
 		const stack = [i];
 		seen[i] = 1;
 		let area = 0;
@@ -141,7 +148,7 @@ function nodeDots(png: Buffer): { x: number; y: number }[] {
 					const ny = y + dy;
 					if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
 					const k = ny * w + nx;
-					if (dark(k) && !seen[k]) {
+					if (hit(k) && !seen[k]) {
 						seen[k] = 1;
 						stack.push(k);
 					}
@@ -156,12 +163,23 @@ function nodeDots(png: Buffer): { x: number; y: number }[] {
 	return comps.sort((a, b) => b.area - a.area).map((c) => ({ x: c.x, y: c.y }));
 }
 /** node positions in page pixels: the screenshot of the canvas is decoded and matched back */
-async function nodePoints() {
+async function nodePoints(palette: [number, number, number][]) {
 	const b = await canvasBox();
 	await page.waitForTimeout(2000); // the layout worker stops after ~1.5 s; positions settle
 	const shot = await page.screenshot({ clip: b, scale: 'css' });
-	return nodeDots(shot).map((d) => ({ x: b.x + d.x, y: b.y + d.y }));
+	return nodeDots(shot, palette).map((d) => ({ x: b.x + d.x, y: b.y + d.y }));
 }
+/** the rgb a CSS token resolves to in the current theme */
+const tokenRgb = (name: string) =>
+	page.evaluate((v) => {
+		const probe = document.createElement('span');
+		probe.style.color = `var(${v})`;
+		document.body.append(probe);
+		const c = getComputedStyle(probe).color;
+		probe.remove();
+		return c;
+	}, name);
+const rgbNum = (c: string) => (c.match(/\d+/g) ?? []).map(Number) as [number, number, number];
 
 async function openLocalGraph() {
 	await page.getByRole('button', { name: 'Page menu' }).tap();
@@ -170,6 +188,8 @@ async function openLocalGraph() {
 	await sheet.getByRole('menuitem', { name: 'Local graph' }).tap();
 	await expect(localDialog()).toBeVisible();
 }
+/** an evening Auto run starts dark: the canvas dot filter reads the light tokens, so pin light */
+const pinLight = () => page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
 test.beforeAll(async ({ browser }, info) => {
 	project = info.project.name;
 	const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = info.project.use;
@@ -185,6 +205,7 @@ test.beforeAll(async ({ browser }, info) => {
 });
 
 test.afterAll(async () => {
+	for (const id of made.splice(0)) await api('DELETE', `/api/pages/${id}`).catch(() => {});
 	await page.context().close();
 });
 
@@ -249,12 +270,14 @@ test('C10 phone: a full-screen sheet with 48 dp close, Depth 1 / Depth 2 and Ope
 
 test('C10 phone: tapping a node opens its page, and Back closes the sheet before the page', async () => {
 	await page.goto(`/pages/${centreId}`);
+	await pinLight();
 	await openLocalGraph();
 	await graphReady();
 
-	// tap what is drawn: the biggest ink dot is this page (only closes the sheet), a neighbour dot
+	// tap what is drawn: the biggest dot is this page (only closes the sheet), a neighbour dot
 	// opens its page. Decode a canvas screenshot to find the dots sigma rendered.
-	const dots = await nodePoints();
+	const palette = [rgbNum(await tokenRgb('--ink')), rgbNum(await tokenRgb('--quiet'))];
+	const dots = await nodePoints(palette);
 	expect(dots.length, 'three node dots drawn').toBeGreaterThanOrEqual(3);
 	await page.touchscreen.tap(dots[0]!.x, dots[0]!.y);
 	await expect(localDialog()).toHaveCount(0);
@@ -262,7 +285,7 @@ test('C10 phone: tapping a node opens its page, and Back closes the sheet before
 
 	await openLocalGraph();
 	await graphReady();
-	const dots2 = await nodePoints();
+	const dots2 = await nodePoints(palette);
 	await page.touchscreen.tap(dots2[1]!.x, dots2[1]!.y);
 	await expect(page).toHaveURL(new RegExp(`/pages/${oneId}$`));
 	await expect(localDialog()).toHaveCount(0);
