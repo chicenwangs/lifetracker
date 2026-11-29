@@ -84,7 +84,9 @@ test('C10 Back closes the page actions sheet before the page', async () => {
 	expect(new URL(page.url()).pathname).toBe(`/pages/${id}`);
 });
 
-test('C10 the Add sheet Page tab lists Blank page and my templates, 48 dp; a template opens "Untitled <name>"', async () => {
+test('C10 the Add sheet Page tab lists Blank page and my templates, 48 dp; Put under places the copy', async () => {
+	const parentTitle = `Phone tpl parent ${stamp()}`;
+	const parent = await mkPage(page, parentTitle);
 	await page.goto('/today');
 	await plus(page).click();
 	const add = page.getByRole('dialog', { name: 'Add' });
@@ -98,10 +100,18 @@ test('C10 the Add sheet Page tab lists Blank page and my templates, 48 dp; a tem
 		const b = (await row.boundingBox())!;
 		expect(Math.round(b.height)).toBeGreaterThanOrEqual(48);
 	}
+	// card 22 review: the Page tab gets the same Put under chooser as desktop, at 48 dp
+	const put = add.getByLabel('Put under');
+	await expect(put).toBeVisible();
+	expect(Math.round((await put.boundingBox())!.height)).toBeGreaterThanOrEqual(48);
+	await put.selectOption(parent);
 	await expectTargets48(page);
 	await noDesktopHints(page);
 	await tpl.click();
 	await expect(page).toHaveURL(/\/pages\/pg_/);
+	const copyId = new URL(page.url()).pathname.split('/').pop() as string;
+	const copy = (await api(page, 'GET', `/api/pages/${copyId}`)).j as { page: { parentId: string | null } };
+	expect(copy.page.parentId).toBe(parent);
 	await expect(page.getByLabel('Page title')).toHaveValue(`Untitled ${tplTitle}`);
 	await expect(page.getByLabel('Page content')).toContainText('Phone template words');
 	await expect(pill(page)).toHaveCount(0);

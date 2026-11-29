@@ -18,6 +18,16 @@
 	let parentId = $state('');
 	let at = $state({ top: 0, left: 0 });
 	let btn: HTMLButtonElement | undefined = $state();
+	let pop: HTMLDivElement | undefined = $state();
+	let putSelect: HTMLSelectElement | undefined = $state();
+
+	// keyboard: the menu takes focus, Esc closes, choosing a template moves focus to Put under
+	$effect(() => {
+		if (open) pop?.querySelector<HTMLElement>('[role="menuitem"], select, button')?.focus();
+	});
+	$effect(() => {
+		if (open && chosen) putSelect?.focus();
+	});
 
 	function close() {
 		open = false;
@@ -70,44 +80,58 @@
 			class="pop card"
 			role="menu"
 			aria-label="New page"
+			tabindex="-1"
 			style:top="{at.top}px"
 			style:left="{at.left}px"
+			bind:this={pop}
 			use:backCloses={close}
+			onkeydown={(e) => {
+				if (e.key === 'Escape') {
+					e.stopPropagation();
+					close();
+				}
+			}}
 		>
 			{#if !chosen}
 				<button role="menuitem" type="button" onclick={blank}>Blank page</button>
-				<button
-					role="menuitem"
-					type="button"
-					aria-haspopup="menu"
-					aria-expanded={tplOpen}
-					onclick={() => (tplOpen = !tplOpen)}>From template ▸</button
-				>
-				{#if tplOpen}
-					<div class="sub" role="menu" aria-label="Templates">
-						{#each templates as t (t.id)}
-							<button role="menuitem" type="button" onclick={() => (chosen = t)}
-								>{t.icon ? `${t.icon} ` : ''}{t.title || 'Untitled'}</button
-							>
-						{:else}
-							<p class="empty">No templates yet. Use ⋯ › Make template on any page.</p>
-						{/each}
-					</div>
-				{/if}
+				<div class="item" role="none">
+					<button
+						role="menuitem"
+						type="button"
+						aria-haspopup="menu"
+						aria-expanded={tplOpen}
+						onclick={() => (tplOpen = !tplOpen)}>From template ▸</button
+					>
+					{#if tplOpen}
+						<div class="sub" role="menu" aria-label="Templates">
+							{#each templates as t (t.id)}
+								<button role="menuitem" type="button" onclick={() => (chosen = t)}
+									>{t.icon ? `${t.icon} ` : ''}{t.title || 'Untitled'}</button
+								>
+							{:else}
+								<div role="group" aria-label="No templates">
+									<p class="empty">No templates yet. Use ⋯ › Make template on any page.</p>
+								</div>
+							{/each}
+						</div>
+					{/if}
+				</div>
 			{:else}
-				<p class="lbl">From “{chosen.title || 'Untitled'}”</p>
-				<label class="put">
-					Put under
-					<select bind:value={parentId}>
-						<option value="">Top level</option>
-						{#each flat as f (f.n.id)}
-							<option value={f.n.id}>{'\u00a0'.repeat(f.d * 2)}{f.n.title || 'Untitled'}</option>
-						{/each}
-					</select>
-				</label>
-				<div class="row">
-					<button class="btn sm" type="button" onclick={() => (chosen = null)}>Cancel</button>
-					<button class="btn primary sm" type="button" onclick={create}>Create</button>
+				<div class="putbox" role="group" aria-label="Page placement">
+					<p class="lbl">From “{chosen.title || 'Untitled'}”</p>
+					<label class="put">
+						Put under
+						<select bind:this={putSelect} bind:value={parentId}>
+							<option value="">Top level</option>
+							{#each flat as f (f.n.id)}
+								<option value={f.n.id}>{'\u00a0'.repeat(f.d * 2)}{f.n.title || 'Untitled'}</option>
+							{/each}
+						</select>
+					</label>
+					<div class="row">
+						<button class="btn sm" type="button" onclick={() => (chosen = null)}>Cancel</button>
+						<button class="btn primary sm" type="button" onclick={create}>Create</button>
+					</div>
 				</div>
 			{/if}
 		</div>
@@ -162,6 +186,14 @@
 		margin: 2px 0 2px 10px;
 		padding-left: 4px;
 		border-left: 1.5px solid var(--rule);
+	}
+	/* the menuitem + its submenu wrapper stays out of the a11y tree (role=none), not out of the layout */
+	.item {
+		display: contents;
+	}
+	.putbox {
+		display: flex;
+		flex-direction: column;
 	}
 	.empty {
 		margin: 4px 10px 6px;

@@ -2,7 +2,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { invalidateAll } from '$lib/client/refresh';
-	import { ApiError, post } from '$lib/client/api';
+	import { ApiError, get, post } from '$lib/client/api';
 	import { enqueue, enqueueAction, isOffline } from '$lib/client/offline';
 	import { calendarChanged } from '$lib/client/bus.svelte';
 	import { qaPrefs } from '$lib/client/itemtypes.svelte';
@@ -13,6 +13,7 @@
 	import { raiseShield } from '$lib/client/tapShield';
 	import { parseQuickAdd } from '$lib/quickadd';
 	import { nowLocalMinutes, todayLocal } from '$lib/time';
+	import type { PageNode } from '$lib/types';
 	import BottomSheet from './BottomSheet.svelte';
 	import CommandInput from './CommandInput.svelte';
 	import QASlots from './QASlots.svelte';
@@ -31,12 +32,41 @@
 	let busy = $state(false);
 	let problem = $state('');
 	let note = $state('');
+	// card 22 review: the Page tab places the copy with the same Put under chooser as desktop (default root)
+	let treePages = $state<PageNode[]>([]);
+	let treeLoaded = $state(false);
+	let picked = $state('');
 
 	const close = () => {
 		raiseShield(); // #378: a rapid tap after Save would otherwise reach the row under the sheet
 		closeAdd();
 		problem = '';
+		picked = '';
 	};
+	async function loadPages() {
+		if (treeLoaded) return;
+		treeLoaded = true;
+		try {
+			treePages = (await get<{ tree: PageNode[] }>('/api/pages')).tree;
+		} catch (e) {
+			treeLoaded = false; // the next visit retries
+			showError(e);
+		}
+	}
+	$effect(() => {
+		if (addSheet.open && addSheet.tab === 'page') void loadPages();
+	});
+	const flatPages = $derived.by(() => {
+		const out: { n: PageNode; d: number }[] = [];
+		const walk = (parent: string | null, d: number) => {
+			for (const n of treePages.filter((x) => x.parentId === parent)) {
+				out.push({ n, d });
+				walk(n.id, d + 1);
+			}
+		};
+		walk(null, 0);
+		return out;
+	});
 	async function plan() {
 		if (busy) return;
 		if (!parsed.ok) return void (problem = (parsed.problems[0] ?? '').replace(/`/g, ''));
@@ -102,14 +132,15 @@
 			busy = false;
 		}
 	}
-	// card 22 (D-V4-34): the Add sheet's Page tab — Blank page then my templates, both at my root
+	// card 22 (D-V4-34): the Add sheet's Page tab — Blank page, then my templates under the chosen Put under
 	async function blankPage() {
 		close();
 		await createPage(null);
 	}
 	async function fromTemplate(id: string) {
+		const parent = picked || null;
 		close();
-		await createFromTemplate(id, null);
+		await createFromTemplate(id, parent);
 	}
 </script>
 
@@ -160,6 +191,17 @@
 					>
 				</div>
 			{:else if addSheet.tab === 'page'}
+				{#if templates.length}
+					<label class="put">
+						Put under
+						<select bind:value={picked}>
+							<option value="">Top level</option>
+							{#each flatPages as f (f.n.id)}
+								<option value={f.n.id}>{'\u00a0'.repeat(f.d * 2)}{f.n.title || 'Untitled'}</option>
+							{/each}
+						</select>
+					</label>
+				{/if}
 				<div class="pagelist">
 					<button class="btn" type="button" onclick={blankPage}>Blank page</button>
 					{#each templates as t (t.id)}
@@ -239,6 +281,22 @@
 		justify-content: flex-start;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	/* the same Put under chooser as desktop, at 48 dp */
+	.put {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		font-size: 14px;
+	}
+	.put select {
+		min-height: 48px;
+		padding: 0 10px;
+		border: 1.5px solid var(--input);
+		border-radius: 10px;
+		background: var(--field);
+		color: var(--ink);
+		font: inherit;
 	}
 	/* the shared sheet's Close is phone-only; wide screens (landscape until #110) need this one */
 	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {

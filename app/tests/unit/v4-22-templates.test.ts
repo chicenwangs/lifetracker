@@ -9,7 +9,7 @@ import * as usersRepo from '../../src/lib/server/repo/users';
 import * as pages from '../../src/lib/server/repo/pages';
 import * as dbs from '../../src/lib/server/repo/databases';
 import * as shares from '../../src/lib/server/repo/shares';
-import { createFromTemplate } from '../../src/lib/server/repo/duplicate';
+import { createFromTemplate, duplicate } from '../../src/lib/server/repo/duplicate';
 import { undo } from '../../src/lib/server/undo';
 import { search } from '../../src/lib/server/search';
 import { POST as templatePost } from '../../src/routes/api/pages/[id]/template/+server';
@@ -188,6 +188,45 @@ describe('v4 card 22 · page templates', () => {
 		expect(JSON.stringify(tpl.doc)).toContain('changed template');
 		expect(tpl.isTemplate).toBe(true);
 		expect(pages.get(me, two.id, false).title).toBe('Untitled Weekly'); // the second copy too
+	});
+
+	it('C1/C2 an archived page and a database record page cannot become templates; the template picker leaves records out', async () => {
+		const archived = page('Archived page');
+		pages.archive(me, archived.id);
+		const gone = await flip(me, archived.id, true);
+		expect(gone.status).toBe(400);
+		expect(gone.json.error?.code).toBe('archived');
+		expect(pages.get(me, archived.id, false).isTemplate).toBe(false);
+		// a record page: the row is hidden in the UI and refused by the API too
+		const db = dbs.create(me, { pageId: null, title: 'Records' });
+		const row = dbs.addRecord(me, db.id, {});
+		const rec = dbs.recordPage(me, row.id);
+		const refused = await flip(me, rec, true);
+		expect(refused.status).toBe(400);
+		expect(refused.json.error?.code).toBe('record_page');
+		// even a row flagged before the guard never reaches New page ▾
+		handle().sqlite.prepare(`UPDATE pages SET is_template = 1 WHERE id = ?`).run(rec);
+		expect(pages.listTemplates(me).map((t) => t.id)).not.toContain(rec);
+	});
+
+	it('C7/C3 Duplicate of a template sits directly below it under its parent (the tree hides it, its position is real)', () => {
+		const parent = page('Area');
+		const a = page('A', parent.id);
+		const t = page('Tpl child', parent.id);
+		const b = page('B', parent.id);
+		pages.setTemplate(me, t.id, true);
+		const copy = duplicate(me, t.id);
+		expect(copy.parentId).toBe(parent.id);
+		expect(copy.title).toBe('Copy of Tpl child');
+		expect(copy.isTemplate).toBe(false);
+		expect(pages.siblingIds(me, parent.id)).toEqual([a.id, t.id, copy.id, b.id]);
+		// the sidebar keeps the order around the hidden template
+		expect(
+			pages
+				.tree(me)
+				.filter((n) => n.parentId === parent.id)
+				.map((n) => n.id),
+		).toEqual([a.id, copy.id, b.id]);
 	});
 
 	it('C9 Undo flips the flag back; turning a template on removes its header pins and says so', async () => {

@@ -3,7 +3,7 @@
 	import { backCloses } from '$lib/client/layers';
 	import { goto } from '$app/navigation';
 	import { invalidateAll, refreshing } from '$lib/client/refresh';
-	import { del, get, patch, post, apiFetch } from '$lib/client/api';
+	import { del, get, patch, post, apiFetch, ApiError } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { undoLast } from '$lib/client/undo.svelte';
 	import PageEditor from '$lib/editor/PageEditor.svelte';
@@ -225,7 +225,9 @@
 		} catch (e) {
 			menu = false;
 			showError(e);
-			await invalidateAll().catch(() => {}); // C11: the old flag stays visible
+			// offline: nothing was written, and a failed __data.json refresh makes SvelteKit fall back to a
+			// native navigation that takes the toast with it (card 22 review). A server answer still re-reads.
+			if (!(e instanceof ApiError && e.status === 0)) await invalidateAll().catch(() => {});
 		} finally {
 			templating = false;
 		}
@@ -362,8 +364,11 @@
 					<button role="menuitem" type="button" onclick={() => ((moving = true), (menu = false))}
 						>Move to…</button
 					>
-					<button role="menuitem" type="button" onclick={() => reorder(-1)}>Move up</button>
-					<button role="menuitem" type="button" onclick={() => reorder(1)}>Move down</button>
+					{#if !pg.isTemplate}
+						<!-- a template is out of the tree: reorder has no siblings to compare (card 22 review) -->
+						<button role="menuitem" type="button" onclick={() => reorder(-1)}>Move up</button>
+						<button role="menuitem" type="button" onclick={() => reorder(1)}>Move down</button>
+					{/if}
 					<div class="rule" role="separator"></div>
 				{/if}
 				{#if !pg.archived && !rec}

@@ -44,10 +44,13 @@ const api = (page: Page, m: string, p: string, b?: unknown) =>
 
 const stamp = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+/** pages this file makes: trashed after each test so the empty-template case never depends on file order */
+const made = new Set<string>();
 async function mkPage(page: Page, title: string, content?: unknown[], parentId: string | null = null) {
 	const r = await api(page, 'POST', '/api/pages', { parentId, title });
 	expect(r.s).toBe(201);
 	const id = (r.j as { page: { id: string } }).page.id;
+	made.add(id);
 	if (content) {
 		expect((await api(page, 'PATCH', `/api/pages/${id}`, { doc: { type: 'doc', content } })).s).toBe(200);
 	}
@@ -96,6 +99,11 @@ test.beforeEach(async ({ page }) => {
 	await signIn(page);
 });
 
+test.afterEach(async ({ page }) => {
+	for (const id of made) await api(page, 'DELETE', `/api/pages/${id}`).catch(() => {});
+	made.clear();
+});
+
 // first in the file: no test above makes a template, so this account has none (the run starts on a fresh DB)
 test('C4 New page ▾: Blank page first, then From template ▸; with none it says how to make one', async ({
 	page,
@@ -113,6 +121,7 @@ test('C4 New page ▾: Blank page first, then From template ▸; with none it sa
 	// Blank page makes a page and opens it
 	await pop.getByRole('menuitem', { name: 'Blank page' }).click();
 	await expect(page).toHaveURL(/\/pages\/pg_/);
+	made.add(new URL(page.url()).pathname.split('/').pop() as string);
 	await expect(page.getByLabel('Page title')).toHaveValue('');
 });
 
@@ -138,10 +147,13 @@ test('C3 Make template sits directly after Duplicate in the second group; the la
 	await expect(pill(page)).toBeVisible();
 	const bg = await pill(page).evaluate((n) => getComputedStyle(n).backgroundColor);
 	expect(bg).not.toBe('rgba(0, 0, 0, 0)');
-	// the menu now offers the inverse, in the same slot
+	// the menu now offers the inverse, in the same slot; a template has no reorder rows (card 22 review)
 	await menu(page).click();
 	const after = (await page.getByRole('menuitem').allInnerTexts()).map((n) => n.trim());
 	expect(after[after.indexOf('Duplicate') + 1]).toBe('Stop being a template');
+	await expect(page.getByRole('menuitem', { name: 'Duplicate' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Move up' })).toHaveCount(0);
+	await expect(page.getByRole('menuitem', { name: 'Move down' })).toHaveCount(0);
 	await page.getByRole('menuitem', { name: 'Stop being a template' }).click();
 	await expect(page.getByRole('status').filter({ hasText: 'Stopped being a template' })).toBeVisible();
 	await expect(pill(page)).toHaveCount(0);
@@ -192,6 +204,7 @@ test('C5 From template ▸ creates "Untitled <name>" under the chosen Put under 
 	await expect(pill(page)).toHaveCount(0); // the copy is a normal page
 	// it sits under the chosen page
 	const copyId = new URL(page.url()).pathname.split('/').pop() as string;
+	made.add(copyId);
 	const copy = (await api(page, 'GET', `/api/pages/${copyId}`)).j as { page: { parentId: string | null } };
 	expect(copy.page.parentId).toBe(parent);
 });
@@ -241,6 +254,7 @@ test('C9 Undo flips the flag back; Created from template · Undo trashes the cop
 	await pop.getByRole('button', { name: 'Create' }).click();
 	await expect(page).toHaveURL(/\/pages\/pg_/);
 	const copyId = new URL(page.url()).pathname.split('/').pop() as string;
+	made.add(copyId);
 	const copyToast = page.getByRole('status').filter({ hasText: 'Created from template' });
 	await expect(copyToast.getByRole('button', { name: 'Undo' })).toBeVisible();
 	// leave the page first (client-side, so the toast survives): Undo trashes the copy, a load on it would 404
@@ -256,6 +270,32 @@ test('C9 Undo flips the flag back; Created from template · Undo trashes the cop
 	).toBe(true);
 });
 
+test('C9 Created from template · Undo while the copy is open lands on a real page, not the copy 404', async ({
+	page,
+}) => {
+	const name = `Tpl undo ${stamp()}`;
+	const id = await mkPage(page, name);
+	await flag(page, id, true);
+	await page.goto('/pages');
+	await newPage(page).click();
+	const pop = page.getByRole('menu', { name: 'New page' });
+	await pop.getByRole('menuitem', { name: 'From template ▸' }).click();
+	await pop.getByRole('menuitem', { name }).click();
+	await pop.getByRole('button', { name: 'Create' }).click();
+	await expect(page).toHaveURL(/\/pages\/pg_/);
+	const copyId = new URL(page.url()).pathname.split('/').pop() as string;
+	made.add(copyId);
+	const toast = page.getByRole('status').filter({ hasText: 'Created from template' });
+	await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible();
+	await toast.getByRole('button', { name: 'Undo' }).click();
+	// the copy is in Trash now: Undo leaves its own route for Pages before the refresh (card 22 review)
+	await expect(page).toHaveURL(/\/pages$/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Pages' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Not found' })).toHaveCount(0);
+	expect((await api(page, 'GET', `/api/pages/${copyId}`)).s).toBe(404);
+	await expect(treeLinks(page).filter({ hasText: `Untitled ${name}` })).toHaveCount(0);
+});
+
 test('C6 editing the template after a copy exists leaves the copy alone; editing the copy leaves the template alone', async ({
 	page,
 }) => {
@@ -266,6 +306,7 @@ test('C6 editing the template after a copy exists leaves the copy alone; editing
 		page: { id: string };
 	};
 	const copyId = copy.page.id;
+	made.add(copyId);
 	// edit the template, reload the copy
 	expect((await api(page, 'PATCH', `/api/pages/${id}`, { title: `${name} v2`, doc: { type: 'doc', content: [p('changed template text')] } })).s).toBe(200); // prettier-ignore
 	await page.goto(`/pages/${copyId}`);
@@ -344,8 +385,9 @@ test('C3/C11 Make template is hidden on archived pages and on database record pa
 	await expect(flipRow(page)).toHaveCount(0);
 	// a record page of a database
 	const db = (await api(page, 'POST', '/api/databases', { title: `Tpl db ${stamp()}` })).j as {
-		database: { id: string };
+		database: { id: string; pageId: string };
 	};
+	made.add(db.database.pageId); // trashes the record page with it
 	const row = (await api(page, 'POST', `/api/databases/${db.database.id}/records`, {})).j as {
 		row: { id: string };
 	};

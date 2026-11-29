@@ -1,6 +1,7 @@
 // Create a page and open it. One in-flight latch for every "New page" button: a fast second tap while the first
 // is still creating must not make a second (orphan) page (#307).
 import { goto } from '$app/navigation';
+import { page } from '$app/state';
 import { del, post } from './api';
 import { invalidateAll } from './refresh';
 import { showError, showToast } from './toast.svelte';
@@ -38,6 +39,9 @@ export async function createFromTemplate(
 			undo: async () => {
 				try {
 					await del(`/api/pages/${r.page.id}`);
+					// the copy is in Trash now: leave its own route before the refresh or the load 404s
+					// ("Page not found" where the toast Undo was clicked, card 22 review; same rule as trash())
+					if (page.url.pathname === `/pages/${r.page.id}`) await goto('/pages');
 					await invalidateAll();
 				} catch (e) {
 					showError(e);
