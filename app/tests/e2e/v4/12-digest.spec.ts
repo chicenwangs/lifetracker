@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
-const PASSWORDS = ['reset pass phrase 1', PW];
+const PASSWORDS = [PW, 'reset pass phrase 1'];
 const HELPER = "One notification a day with today's items and blocks. Nothing on → no notification.";
 
 async function signIn(page: Page) {

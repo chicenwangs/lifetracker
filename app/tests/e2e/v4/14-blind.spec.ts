@@ -26,7 +26,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [RESET_PW, PW]) {
+		for (const pw of [PW, RESET_PW]) {
 			await p.fill('#u', 'jeremy');
 			await p.fill('#p', pw);
 			await p.click('button[type=submit]');

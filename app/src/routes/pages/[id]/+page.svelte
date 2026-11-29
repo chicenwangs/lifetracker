@@ -10,6 +10,7 @@
 	import DbCell from '$lib/database/DbCell.svelte';
 	import ShareDialog from '$lib/components/ShareDialog.svelte';
 	import IconPicker from '$lib/components/IconPicker.svelte';
+	import LocalGraph from '$lib/components/LocalGraph.svelte';
 	import BottomSheet from '$lib/components/BottomSheet.svelte';
 	import { isPhone } from '$lib/client/phone';
 	import type { PageDTO, PageNode, BacklinkDTO, UndoRef } from '$lib/types';
@@ -29,8 +30,10 @@
 	let moving = $state(false);
 	let sharing = $state(false);
 	let iconOpen = $state(false);
+	let localOpen = $state(false);
 	let duping = $state(false);
 	let iconBtn: HTMLButtonElement | undefined = $state();
+	let menuBtn: HTMLButtonElement | undefined = $state();
 	const mine = $derived(pg.access === 'owner');
 	const canEdit = $derived(pg.access !== 'view');
 	// new page opened: take its title; a reload of the same page keeps what is being typed
@@ -123,6 +126,13 @@
 			showError(e);
 			await invalidateAll(); // C9: show what the server really has
 		}
+	}
+
+	// card 21 (D-V4-33): read-only; Back closes it before the page and focus returns to the ⋯ button
+	function closeLocal() {
+		localOpen = false;
+		menu = false;
+		menuBtn?.focus();
 	}
 
 	async function pin() {
@@ -308,6 +318,7 @@
 				aria-haspopup="menu"
 				aria-expanded={menu}
 				aria-label="Page menu"
+				bind:this={menuBtn}
 				onclick={() => (menu = !menu)}>⋯</button
 			>
 			{#snippet pageActions(mobile: boolean)}
@@ -336,6 +347,9 @@
 				{#if !pg.archived && !rec}
 					<button role="menuitem" type="button" disabled={duping} onclick={duplicatePage}>Duplicate</button>
 				{/if}
+				<button role="menuitem" type="button" onclick={() => ((localOpen = true), (menu = false))}
+					>Local graph</button
+				>
 				<button
 					role="menuitem"
 					type="button"
@@ -399,6 +413,9 @@
 				Shared with you · {pg.access === 'edit' ? 'you can edit' : 'view only'}
 			</p>{/if}
 		{#if sharing}<ShareDialog kind="page" id={pg.id} name={pg.title} onclose={() => (sharing = false)} />{/if}
+		{#if localOpen}
+			<LocalGraph id={pg.id} {title} icon={pg.icon} onclose={closeLocal} />
+		{/if}
 		{#if moving}
 			<div class="moveto">
 				<label

@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
-const PASSWORDS = ['reset pass phrase 1', PW];
+const PASSWORDS = [PW, 'reset pass phrase 1'];
 
 /** makes the page think it is the Android app, with a Speech plugin the test drives */
 const fakeApp = (page: Page) =>

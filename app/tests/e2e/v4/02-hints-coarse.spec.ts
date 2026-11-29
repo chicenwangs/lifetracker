@@ -6,7 +6,7 @@ test.use({ viewport: { width: 900, height: 700 }, hasTouch: true });
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
-const PASSWORDS = ['reset pass phrase 1', PW];
+const PASSWORDS = [PW, 'reset pass phrase 1'];
 
 async function signIn(page: Page) {
 	await page.goto('/');

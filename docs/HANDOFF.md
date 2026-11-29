@@ -84,9 +84,8 @@ API (`app/src/routes/api/`): `attachments blocks calendar database-properties da
 
 ## Known issues (re-verified 2026-11-23, QA pass of release/3.1.2)
 
-1. `/pages/graph` logs an unhandled `Sigma: Container has no width` at phone width (graph still renders).
-2. Theme e2e test is invalid between 23:59 and 00:00 (it sets Light 00:00 / Dark 23:59).
-3. Offline testing on `vite dev` can show a stale service-worker cache (old rows, dead hydration). Use a built server.
+1. Theme e2e test is invalid between 23:59 and 00:00 (it sets Light 00:00 / Dark 23:59).
+2. Offline testing on `vite dev` can show a stale service-worker cache (old rows, dead hydration). Use a built server.
 
 ## Product decisions worth keeping
 

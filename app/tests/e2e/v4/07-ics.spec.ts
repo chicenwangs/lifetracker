@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
-const PASSWORDS = ['reset pass phrase 1', PW];
+const PASSWORDS = [PW, 'reset pass phrase 1'];
 const FEED = 'code[aria-label="Your calendar feed link"]';
 const EMPTY = 'No feed yet. Create a link to see your plan in another calendar.';
 const ON = 'Feed is on. Anyone with the link can read your items.';
