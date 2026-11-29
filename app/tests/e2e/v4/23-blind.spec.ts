@@ -248,12 +248,12 @@ test('C1 desktop: the tab row lists every view, + offers Table · Board + a name
 	await expect(db.getByRole('tab')).toHaveCount(1); // only the default Table so far
 	await expect(db.getByRole('tab', { name: /Table/ })).toBeVisible();
 
-	// + opens the picker: Table · Board plus a name field (D-V4-35: calendar and gallery join in 24/25)
+	// + opens the picker: Table · Board · Calendar plus a name field (D-V4-35; gallery joins in card 25)
 	await db.getByRole('button', { name: 'New view' }).click();
 	const panel = page.getByRole('group', { name: 'New view' });
 	await expect(panel).toBeVisible();
-	expect(await panel.locator('.types button').allInnerTexts()).toEqual(['Table', 'Board']);
-	await expect(panel.getByText(/Calendar|Gallery/)).toHaveCount(0);
+	expect(await panel.locator('.types button').allInnerTexts()).toEqual(['Table', 'Board', 'Calendar']);
+	await expect(panel.getByText(/Gallery/)).toHaveCount(0);
 	await expect(panel.getByLabel('View name')).toBeVisible();
 	await panel.locator('.types button').filter({ hasText: 'Board' }).click();
 	await panel.getByLabel('View name').fill('Blind23 Board');

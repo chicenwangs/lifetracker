@@ -7,9 +7,10 @@
 	import { goto } from '$app/navigation';
 	import { del, get, patch, post, ApiError } from '$lib/client/api';
 	import { showError } from '$lib/client/toast.svelte';
-	import { asText, boardDefaults, NO_VALUE_OPS, OP_LABEL, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
+	import { asText, boardDefaults, dateProps, NO_VALUE_OPS, OP_LABEL, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
 	import type { DatabaseDTO, DbProp, DbRow } from '$lib/types';
 	import BoardView from './BoardView.svelte';
+	import CalendarView from './CalendarView.svelte';
 	import DbCell from './DbCell.svelte';
 
 	let { databaseId, access = 'view' }: { databaseId: string; access?: 'owner' | 'edit' | 'view' } = $props();
@@ -28,10 +29,11 @@
 		gallery: '▧',
 		list: '☰',
 	};
-	// D-V4-35: the picker offers Table and Board now; cards 24/25 add calendar and gallery
+	// D-V4-35: the picker offered Table and Board; card 24 adds Calendar (card 25 adds Gallery)
 	const NEW_VIEW_TYPES = [
 		{ type: 'table' as const, label: 'Table' },
 		{ type: 'board' as const, label: 'Board' },
+		{ type: 'calendar' as const, label: 'Calendar' },
 	];
 
 	let d = $state<DatabaseDTO | null>(null);
@@ -41,7 +43,7 @@
 	let nf = $state<{ prop: string; op: string; value: string }>({ prop: '', op: '', value: '' });
 	let ns = $state<{ prop: string; dir: 'asc' | 'desc' }>({ prop: '', dir: 'asc' });
 	let np = $state('');
-	let nv = $state<{ type: 'table' | 'board'; name: string }>({ type: 'table', name: '' });
+	let nv = $state<{ type: 'table' | 'board' | 'calendar'; name: string }>({ type: 'table', name: '' });
 	// a view config save is one whole config: two picks fired at once would race and drop the first
 	let saving = $state(false);
 
@@ -61,16 +63,22 @@
 	const bset = $derived(d ? boardDefaults(d.props, cfg) : { groupBy: '', cardProps: [] as string[] });
 	const selectProps = $derived(d?.props.filter((p) => p.type === 'select') ?? []);
 	const showProps = $derived(d?.props.filter((p) => p.type !== 'title') ?? []);
+	// calendar (card 24): date properties only; a configured id that is no longer a date property is "gone"
+	const dateCols = $derived(dateProps(d?.props ?? []));
+	const dateCol = $derived(cfg.dateProp ?? dateCols[0]?.id ?? '');
+	const staleDate = $derived(!!cfg.dateProp && !dateCols.some((p) => p.id === cfg.dateProp));
 
 	async function load(viewId: string | undefined = d?.viewId) {
 		try {
 			const q = viewId ? `&view=${viewId}` : '';
-			// C10: a board asks for the 500-row cap (the table keeps 100 + Load more)
-			const want = viewId && d?.views.find((v) => v.id === viewId)?.type === 'board' ? 500 : 100;
+			// C10: a board or calendar asks for the 500-row cap (the table keeps 100 + Load more)
+			const vt = viewId ? d?.views.find((v) => v.id === viewId)?.type : undefined;
+			const want = vt === 'board' || vt === 'calendar' ? 500 : 100;
 			d = (await get<{ database: DatabaseDTO }>(`/api/databases/${databaseId}?limit=${want}${q}`)).database;
-			// a default view that is a board (its Table view was deleted): one more ask, once
+			// a default view that is a board/calendar (its Table view was deleted): one more ask, once
 			const first = d.views.find((v) => v.id === d?.viewId);
-			if (want < 500 && first?.type === 'board' && d.rows.length < d.total)
+			const cap = first?.type === 'board' || first?.type === 'calendar';
+			if (want < 500 && cap && d.rows.length < d.total)
 				d = (await get<{ database: DatabaseDTO }>(`/api/databases/${databaseId}?limit=500${q}`)).database;
 		} catch (e) {
 			if (e instanceof ApiError && e.status === 404) gone = true;
@@ -311,7 +319,7 @@
 				>
 			{/if}
 			<span class="grow"></span>
-			{#if view?.type === 'board' && access !== 'edit'}
+			{#if (view?.type === 'board' || view?.type === 'calendar') && access !== 'edit'}
 				<button
 					type="button"
 					class="soft"
@@ -513,13 +521,13 @@
 				</div>
 				<input
 					aria-label="View name"
-					placeholder={nv.type === 'board' ? 'Board' : 'Table'}
+					placeholder={nv.type === 'board' ? 'Board' : nv.type === 'calendar' ? 'Calendar' : 'Table'}
 					maxlength="60"
 					bind:value={nv.name}
 				/>
 				<button class="btn sm primary" type="submit">Add view</button>
 			</form>
-		{:else if panel === 'settings'}
+		{:else if panel === 'settings' && view?.type === 'board'}
 			<div class="panel col vset" role="group" aria-label="View settings">
 				<label
 					>Group by
@@ -553,6 +561,28 @@
 					</select>
 				</label>
 			</div>
+		{:else if panel === 'settings' && view?.type === 'calendar'}
+			<div class="panel col vset" role="group" aria-label="View settings">
+				{#if dateCols.length}
+					<label
+						>Date property
+						<select
+							aria-label="Date property"
+							disabled={!owner || saving}
+							value={dateCol}
+							onchange={(e) => saveView({ ...cfg, dateProp: e.currentTarget.value })}
+						>
+							{#if staleDate}<option value={cfg.dateProp} disabled>(gone)</option>{/if}
+							{#each dateCols as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+						</select>
+					</label>
+				{:else}
+					<p class="hint">Calendar needs a date property.</p>
+					{#if owner}
+						<button type="button" class="btn sm" onclick={() => toggle('add')}>Add a date property</button>
+					{/if}
+				{/if}
+			</div>
 		{/if}
 
 		{#if view?.type === 'board'}
@@ -575,8 +605,28 @@
 					{/if}
 				</div>
 			{/if}
-			{#if d.rows.length < d.total}
-				<p class="hint">Showing {d.rows.length} of {d.total}</p>
+		{:else if view?.type === 'calendar'}
+			{#if staleDate}
+				<div class="noboard">
+					<p>The date property is gone. Pick another one in the view settings.</p>
+				</div>
+			{:else if dateCol}
+				<CalendarView
+					db={d}
+					dateProp={dateCol}
+					canWrite={writable}
+					{canOpen}
+					filtered={(cfg.filters ?? []).length > 0 || !!cfg.sort}
+					onreload={load}
+					onopen={openRecord}
+				/>
+			{:else}
+				<div class="noboard">
+					<p>Calendar needs a date property.</p>
+					{#if owner}
+						<button type="button" class="btn sm" onclick={() => toggle('add')}>Add a date property</button>
+					{/if}
+				</div>
 			{/if}
 		{:else}
 			<div class="scroll">
@@ -716,6 +766,9 @@
 					· showing {d.rows.length} <button type="button" class="soft" onclick={more}>Load more</button>
 				{/if}
 			</div>
+		{/if}
+		{#if (view?.type === 'board' || view?.type === 'calendar') && d.rows.length < d.total}
+			<p class="hint">Showing {d.rows.length} of {d.total}</p>
 		{/if}
 	</section>
 {/if}

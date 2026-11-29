@@ -351,8 +351,12 @@ function checkConfig(dbId: string, c: ViewConfig) {
 	if (c.sort && !ps.some((p) => p.id === c.sort?.prop)) bad('unknown sort property');
 	if (c.groupBy && ps.find((p) => p.id === c.groupBy)?.type !== 'select')
 		bad('Board groups by a select property.');
-	for (const id of c.cardProps ?? []) if (!ps.some((p) => p.id === id)) bad('unknown card property');
-	if (c.dateProp && !ps.some((p) => p.id === c.dateProp)) bad('unknown date property');
+	if (c.cardProps)
+		for (const id of c.cardProps) if (!ps.some((p) => p.id === id)) bad('unknown card property');
+	if (c.dateProp) {
+		const p = ps.find((x) => x.id === c.dateProp);
+		if (!p || p.type !== 'date') bad('Calendar needs a date property.');
+	}
 }
 
 export function addView(ownerId: string, dbId: string, name: string, type: DbView['type'] = 'table'): DbView {

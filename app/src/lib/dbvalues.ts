@@ -133,6 +133,33 @@ export function boardDefaults<P extends { id: string; type: PropType }>(
 
 const empty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
 
+// ---------- calendar (card 24) ----------
+/** the date properties only: the calendar's `Date property` picker */
+export const dateProps = <P extends { type: PropType }>(props: P[]): P[] =>
+	props.filter((p) => p.type === 'date');
+
+/** a record's stored date as its day key, or null when it has none (no `new Date('YYYY-MM-DD')` anywhere) */
+export function dateOf(r: { values: Record<string, unknown> }, propId: string): string | null {
+	const v = r.values[propId];
+	return typeof v === 'string' && isDate(v) ? v : null;
+}
+
+/** the month's records by day (view order) plus the undated ones; a record from another month is in neither */
+export function calendarRows<T extends { values: Record<string, unknown> }>(
+	rows: T[],
+	propId: string,
+	month: string, // YYYY-MM
+): { days: Record<string, T[]>; undated: T[] } {
+	const days: Record<string, T[]> = {};
+	const undated: T[] = [];
+	for (const r of rows) {
+		const d = dateOf(r, propId);
+		if (!d) undated.push(r);
+		else if (d.startsWith(`${month}-`)) (days[d] ??= []).push(r);
+	}
+	return { days, undated };
+}
+
 export function matches(type: PropType, op: string, v: unknown, want: unknown, config: PropConfig = {}): boolean {
 	if (op === 'is_empty') return type === 'checkbox' ? v !== true : empty(v);
 	if (op === 'not_empty') return type === 'checkbox' ? v === true : !empty(v);

@@ -100,14 +100,15 @@ describe('card 23 · board view', () => {
 		const status = prop(id, 'Status', 'select', ['Backlog', 'Doing']);
 		const prio = prop(id, 'Priority', 'select', ['High', 'Low']);
 		const note = prop(id, 'Note', 'text');
+		const day = prop(id, 'Day', 'date');
 		const v = dbs.addView(me, id, 'Board', 'board');
 		dbs.patchView(me, v.id, {
-			config: { groupBy: status.id, cardProps: [prio.id, note.id], dateProp: note.id, cardSize: 'l' },
+			config: { groupBy: status.id, cardProps: [prio.id, note.id], dateProp: day.id, cardSize: 'l' },
 		});
 		expect(dbs.get(me, id, { viewId: v.id }).views.find((x) => x.id === v.id)?.config).toEqual({
 			groupBy: status.id,
 			cardProps: [prio.id, note.id],
-			dateProp: note.id,
+			dateProp: day.id,
 			cardSize: 'l',
 		});
 		expect(() => dbs.patchView(me, v.id, { config: { groupBy: note.id } })).toThrow(/select/);
