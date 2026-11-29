@@ -1,6 +1,6 @@
 // Card 21 (FEATURES PG-GRAPH, DESIGN §2.10, D-V4-33): page ⋯ → Local graph. A read-only 900 × 640 dialog of the
 // pages around this one (server-filtered), depth 1 | 2, tapping a node opens it, no sigma console error.
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { nodePoints } from '../graph-dots';
 
 const PW = 'good pass phrase';
@@ -93,6 +93,27 @@ async function openLocal(page: Page) {
 /** the text twin of the canvas, inside the dialog: one row per drawn node */
 const nodeItems = (page: Page) => page.locator('.lg-nodes li');
 
+/**
+ * A settled canvas read: sigma draws its nodes over a few frames, so one sample after opening the dialog can
+ * catch a single dot on a loaded CI runner. Poll a cheap read until at least `min` dots decode (issue #515),
+ * then take the full 2 s settled sample that callers use for clicking / comparing.
+ */
+async function settledDots(page: Page, canvas: Locator, min: number) {
+	await expect
+		.poll(
+			async () => {
+				try {
+					return (await nodePoints(page, canvas, 750)).length;
+				} catch {
+					return 0; // the dialog re-mounts between depth reads: no canvas for a frame
+				}
+			},
+			{ timeout: 10_000 },
+		)
+		.toBeGreaterThanOrEqual(min);
+	return nodePoints(page, canvas);
+}
+
 /** sigma must never log its "Container has no width" error (card 21 C7, AGENTS.md known issue 1) */
 function watchSigma(page: Page) {
 	const errs: string[] = [];
@@ -130,7 +151,11 @@ test('C1 C2 C4 C5 ⋯ → Local graph is a 900 × 640 dialog, depth 2 by default
 	await linkPage(page, b, target, d); // 1 hop; d is one more
 	await linkPage(page, c, target);
 	await page.goto(`/pages/${target}`);
-	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light')); // dot decoder reads light ink
+	// hydration applies the stored theme from AppHeader: wait for it before pinning light (the dot decoder
+	// reads light ink), or it flips back to dark right after the attribute and the canvas stays dark
+	await page.waitForLoadState('networkidle');
+	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 	const dlg = await openLocal(page);
 	await expect(dlg).toBeVisible();
 	await expect(dlg.locator('h2')).toHaveText(`Links around Local centre ${tag}`);
@@ -141,13 +166,13 @@ test('C1 C2 C4 C5 ⋯ → Local graph is a 900 × 640 dialog, depth 2 by default
 	await expect(nodeItems(page)).toHaveCount(4);
 	await expect(page.getByRole('button', { name: 'Depth 2' })).toHaveAttribute('aria-pressed', 'true');
 	const canvas = dlg.locator('.canvas');
-	const dots2 = await nodePoints(page, canvas);
+	const dots2 = await settledDots(page, canvas, 4);
 	expect(dots2.length, 'four node dots drawn at depth 2').toBeGreaterThanOrEqual(4);
 	await page.getByRole('button', { name: 'Depth 1' }).click();
 	await expect(nodeItems(page)).toHaveCount(3);
 	await expect(page.getByRole('button', { name: 'Depth 1' })).toHaveAttribute('aria-pressed', 'true');
-	// the drawn canvas really changed, not only the text twin (SHOULD 4)
-	const dots1 = await nodePoints(page, canvas);
+	// the drawn canvas really changed, not only the text twin (SHOULD 4); both reads are settled
+	const dots1 = await settledDots(page, canvas, 3);
 	expect(dots1.length, 'three node dots drawn at depth 1').toBeGreaterThanOrEqual(3);
 	expect(dots1.length).toBeLessThan(dots2.length);
 	await page.getByRole('button', { name: 'Depth 2' }).click();
@@ -155,7 +180,7 @@ test('C1 C2 C4 C5 ⋯ → Local graph is a 900 × 640 dialog, depth 2 by default
 	// label = icon + title: the icon rides the graph DTO (card 16), the centre is drawn big in --ink by the canvas
 	await expect(nodeItems(page).filter({ hasText: `Local three ${tag}` })).toHaveCount(1);
 	// tapping a neighbour node opens its page and the dialog closes
-	const dots = await nodePoints(page, canvas);
+	const dots = await settledDots(page, canvas, 4);
 	await page.mouse.click(dots[1]!.x, dots[1]!.y);
 	await expect(page).toHaveURL(new RegExp(`/pages/(${b}|${c})$`));
 	await expect(page.getByRole('dialog')).toHaveCount(0);
