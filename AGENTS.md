@@ -69,9 +69,8 @@ Routes that exist (2026-11): `/`, `/today`, `/week`, `/month`, `/item/[id]`, `/k
 
 ## Known issues (re-verified 2026-11-23, QA pass of release/3.1.2)
 
-1. `/pages/graph` throws an unhandled `Sigma: Container has no width` error in the browser console (dev, phone-width view). Graph still renders; console is not clean.
-2. Theme e2e test is a midnight hazard: it sets Light 00:00 / Dark 23:59 and asserts light; it failed at 00:00 and passed at 00:01. Run e2e outside that minute.
-3. Dev server + service worker can serve a stale cached page (old data, no hydration) when the server is down. Do not judge offline behaviour on `vite dev`; build and run the server.
+1. Theme e2e test is a midnight hazard: it sets Light 00:00 / Dark 23:59 and asserts light; it failed at 00:00 and passed at 00:01. Run e2e outside that minute.
+2. Dev server + service worker can serve a stale cached page (old data, no hydration) when the server is down. Do not judge offline behaviour on `vite dev`; build and run the server.
 
 ## Testing recipe (localhost + Android emulator)
 

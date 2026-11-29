@@ -10,7 +10,7 @@ Caveman rules for Claude Code in this repo. Read `AGENTS.md` first (one page of 
 - Last migration = 0010 (v3.1.x added none). Migrations 0009, 0010 shipped in v3.0.0.
 - Mobile overhaul (#106) DONE (`docs/v3/MOBILE-SPRINT.md`). Next = open GitHub issues (`gh issue list --state open`). v2.1 backlog (`docs/v2/CHAT-HANDOFF.md`) + `docs/REVIEW.md` Open items are parked. One branch + PR per issue off `main`.
 - Tests at this commit: 399 unit · desktop e2e 45 · phone e2e 314 (`docs/v3/QA-RUN-2026-11-23.md`).
-- Known bugs before you touch anything: `AGENTS.md` §Known issues (graph sigma console error at phone width).
+- Known bugs before you touch anything: `AGENTS.md` §Known issues.
 
 ## Docs
 

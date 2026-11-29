@@ -3,21 +3,17 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import type GraphT from 'graphology';
-	import type SigmaT from 'sigma';
+	import GraphView from '$lib/components/GraphView.svelte';
 	import type { GraphDTO } from '$lib/types';
 
 	let { data } = $props();
 	const g0 = $derived(data.graph as GraphDTO);
-	let el: HTMLDivElement | undefined = $state();
 	let showLinks = $state(true);
 	let showParents = $state(true);
 	let showArchived = $state(true);
 	let around = $state(false);
 	let list = $state(false);
 	let selected = $state<string | null>(null);
-	let sigma: SigmaT | null = null;
-	let graph: GraphT | null = null;
 	const archivedCount = $derived(g0.nodes.filter((n) => n.archived).length);
 	const byId = $derived(new Map(g0.nodes.map((n) => [n.id, n])));
 	const title = (id: string) => byId.get(id)?.title || 'Untitled';
@@ -46,134 +42,13 @@
 		};
 	});
 
-	function refresh() {
-		sigma?.refresh({ skipIndexation: true });
-	}
-	$effect(() => {
-		void [showLinks, showParents, showArchived, around, selected];
-		refresh();
-	});
 	function select(id: string | null) {
 		selected = id;
-		const p = id && sigma?.getNodeDisplayData(id);
-		if (p) sigma?.getCamera().animate({ x: p.x, y: p.y }, { duration: 200 });
 	}
 
 	onMount(() => {
 		list = matchMedia('(max-width: 699px)').matches; // phone: the list is the graph (DESIGN §10 fallback)
-		let worker: Worker | null = null;
-		let dead = false;
-		void (async () => {
-			const [{ default: Graph }, { default: Sigma, DEFAULT_STYLES }] = await Promise.all([
-				import('graphology'),
-				import('sigma'),
-			]);
-			if (dead || !el) return;
-			const g = new Graph({ type: 'directed', multi: true });
-			// theme colours, so nodes and labels show on dark cards too
-			const css = getComputedStyle(el);
-			const ink = css.getPropertyValue('--ink').trim() || '#00003d';
-			const quiet = css.getPropertyValue('--quiet').trim() || '#9a98b8';
-			const card = css.getPropertyValue('--card').trim() || '#ffffff';
-			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain lookup table, never rendered
-			const idx = new Map<string, number>();
-			g0.nodes.forEach((n, i) => {
-				idx.set(n.id, i);
-				const deg = g0.edges.filter((e) => e.source === n.id || e.target === n.id).length;
-				g.addNode(n.id, {
-					x: Math.cos(i) * Math.sqrt(i + 1),
-					y: Math.sin(i) * Math.sqrt(i + 1),
-					size: 4 + Math.min(10, Math.sqrt(deg) * 2),
-					label: (n.icon ? `${n.icon} ` : '') + (n.title || 'Untitled') + (n.archived ? ' · archived' : ''),
-					color: n.archived ? quiet : n.kind === 'record' ? '#3d5a80' : ink,
-				});
-			});
-			g0.edges.forEach((e, i) => g.addEdgeWithKey(`e${i}`, e.source, e.target, { relation: e.relation, size: e.relation === 'link' ? 1.5 : 1, color: e.relation === 'link' ? '#b84a44' : '#9a98b8' })); // prettier-ignore
-			graph = g;
-			sigma = new Sigma(g, el, {
-				// small nodes stay clickable when zoomed out (ADR-007)
-				// sizes in screen px (sigma 4 default is graph units, which blows nodes up)
-				settings: { nodePickingPadding: 6, labelRenderedSizeThreshold: 0, itemSizesReference: 'screen' },
-				styles: { nodes: { ...DEFAULT_STYLES.nodes, labelColor: ink, backdropColor: card } },
-				nodeReducer: (k, a) => {
-					if (!visible(k)) return { ...a, hidden: true };
-					if (k === selected)
-						return { ...a, color: '#f3d053', size: (a.size as number) + 4, forceLabel: true, zIndex: 1 };
-					return a;
-				},
-				edgeReducer: (_k, a, attrs) =>
-					(attrs.relation === 'link' && !showLinks) || (attrs.relation === 'parent' && !showParents)
-						? { ...a, hidden: true }
-						: a,
-			});
-			sigma.on('clickNode', ({ node }) => select(node));
-			sigma.on('doubleClickNode', ({ node, event }) => {
-				event.preventSigmaDefault();
-				void goto(`/pages/${node}`);
-			});
-			sigma.on('clickStage', () => select(null));
-			// drag = layout only, never a data change (PAGE-019)
-			let dragging: string | null = null;
-			sigma.on('downNode', ({ node }) => (dragging = node));
-			sigma.getMouseCaptor().on('mousemovebody', (e) => {
-				if (!dragging || !sigma) return;
-				const p = sigma.viewportToGraph(e);
-				g.mergeNodeAttributes(dragging, { x: p.x, y: p.y });
-				e.preventSigmaDefault();
-				e.original.preventDefault();
-			});
-			sigma.getMouseCaptor().on('mouseup', () => (dragging = null));
-
-			// layout in the worker; positions applied a few times a second, then it stops
-			worker = new Worker(new URL('$lib/graph-layout.worker.ts', import.meta.url), { type: 'module' });
-			worker.onmessage = ({ data: m }: MessageEvent<{ xy: Float32Array }>) =>
-				g.updateEachNodeAttributes((k, a) => ({ ...a, x: m.xy[(idx.get(k) ?? 0) * 2], y: m.xy[(idx.get(k) ?? 0) * 2 + 1] }), { attributes: ['x', 'y'] }); // prettier-ignore
-			const xy = new Float32Array(g0.nodes.length * 2);
-			g0.nodes.forEach(
-				(n, i) => (
-					(xy[i * 2] = g.getNodeAttribute(n.id, 'x')),
-					(xy[i * 2 + 1] = g.getNodeAttribute(n.id, 'y'))
-				),
-			);
-			const edges = new Uint32Array(
-				g0.edges.flatMap((e) => [idx.get(e.source) ?? 0, idx.get(e.target) ?? 0]),
-			);
-			worker.postMessage({ xy, edges, steps: g0.nodes.length > 2000 ? 150 : 300 }, [xy.buffer, edges.buffer]);
-		})();
-		return () => {
-			dead = true;
-			worker?.terminate();
-			sigma?.kill();
-			sigma = null;
-		};
 	});
-
-	/** arrows walk to the linked page in that direction (keyboard path, ADR-007) */
-	function onKey(e: KeyboardEvent) {
-		const dir = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
-		if (e.key === 'Enter' && selected) return void goto(`/pages/${selected}`);
-		if (!dir || !graph) return;
-		e.preventDefault();
-		const first = g0.nodes.find((n) => visible(n.id));
-		if (!selected) return select(first?.id ?? null);
-		const from = graph.getNodeAttributes(selected);
-		let best: string | null = null;
-		let score = 0;
-		graph.forEachNeighbor(selected, (k, a) => {
-			if (!visible(k)) return;
-			const dx = (a.x as number) - (from.x as number);
-			const dy = (a.y as number) - (from.y as number);
-			const s = (dx * (dir[0] as number) + dy * (dir[1] as number)) / (Math.hypot(dx, dy) || 1);
-			if (s > score) [best, score] = [k, s];
-		});
-		if (best) select(best);
-	}
-	const cam = (f: 'in' | 'out' | 'fit') => {
-		const c = sigma?.getCamera();
-		if (!c) return;
-		if (f === 'fit') void c.reset({ duration: 200 });
-		else void (f === 'in' ? c.zoomIn({ duration: 200 }) : c.zoomOut({ duration: 200 }));
-	};
 </script>
 
 <svelte:head><title>Graph · Pages · Life Tracker</title></svelte:head>
@@ -212,22 +87,18 @@
 	{:else}
 		<div class="body">
 			<div class="stage" class:hidden={list}>
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-				<div
-					class="canvas"
-					bind:this={el}
-					tabindex="0"
-					role="application"
-					aria-label="Graph. Arrow keys move between linked pages, Enter opens."
-					onkeydown={onKey}
-				></div>
-				<div class="zoom">
-					<button class="btn sm" type="button" aria-label="Zoom in" onclick={() => cam('in')}>+</button>
-					<button class="btn sm" type="button" aria-label="Zoom out" onclick={() => cam('out')}>−</button>
-					<button class="btn sm" type="button" aria-label="Fit graph to view" onclick={() => cam('fit')}
-						>Fit</button
-					>
-				</div>
+				<GraphView
+					data={g0}
+					ariaLabel="Graph. Arrow keys move between linked pages, Enter opens."
+					{visible}
+					hideEdge={(relation) =>
+						(relation === 'link' && !showLinks) || (relation === 'parent' && !showParents)}
+					{selected}
+					onselect={select}
+					onopen={(id) => void goto(`/pages/${id}`)}
+					deps={[showLinks, showParents, showArchived, around]}
+					zoom
+				/>
 				<p class="hint legend">
 					<span class="desk">Click a page to select, double-click to open.</span><span class="touch"
 						>Tap a page to select it, then use Open page.</span
@@ -307,16 +178,16 @@
 		margin-right: 4px;
 	}
 	.sw.link {
-		background: #b84a44;
+		background: var(--exam-edge);
 	}
 	.sw.par {
-		background: #9a98b8;
+		background: var(--quiet);
 	}
 	.sw.arch {
 		width: 10px;
 		height: 10px;
 		border-radius: 50%;
-		border: 1.5px dashed #9a98b8;
+		border: 1.5px dashed var(--quiet);
 	}
 	.body {
 		display: flex;
@@ -328,25 +199,11 @@
 		flex: 1;
 		min-width: 0;
 	}
+	.stage :global(.gv) {
+		height: 66vh;
+	}
 	.stage.hidden {
 		display: none;
-	}
-	.canvas {
-		height: 66vh;
-		border-radius: 12px;
-		border: 1.5px solid var(--rule);
-		background: var(--card);
-	}
-	.canvas:focus-visible {
-		outline: 3px solid var(--accent);
-	}
-	.zoom {
-		position: absolute;
-		top: 10px;
-		right: 10px;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
 	}
 	.list {
 		flex: 1;
