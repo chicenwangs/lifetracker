@@ -5,7 +5,7 @@ import { peek } from './peek.svelte';
 
 export const addSheet = $state<{
 	open: boolean;
-	tab: 'plan' | 'note';
+	tab: 'plan' | 'note' | 'page';
 	text: string;
 	day: string | null;
 	from: { x: number; y: number } | null;
@@ -13,7 +13,7 @@ export const addSheet = $state<{
 
 export function openAdd(
 	text = '',
-	tab: 'plan' | 'note' = 'plan',
+	tab: 'plan' | 'note' | 'page' = 'plan',
 	opts: { day?: string | null; from?: { x: number; y: number } | null } = {},
 ) {
 	if (peek.id) return; // never stack two sheets (G10)

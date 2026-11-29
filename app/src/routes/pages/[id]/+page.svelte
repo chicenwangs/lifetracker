@@ -32,6 +32,7 @@
 	let iconOpen = $state(false);
 	let localOpen = $state(false);
 	let duping = $state(false);
+	let templating = $state(false);
 	let iconBtn: HTMLButtonElement | undefined = $state();
 	let menuBtn: HTMLButtonElement | undefined = $state();
 	const mine = $derived(pg.access === 'owner');
@@ -208,6 +209,27 @@
 			duping = false;
 		}
 	}
+	// card 22 (D-V4-34): owner-only flag; one journal entry, Undo restores the flag. A failed flip keeps what the
+	// server has and shows the usual error toast; offline is the usual toast with nothing queued.
+	async function flipTemplate(on: boolean) {
+		if (templating) return; // C11: a double tap makes one change
+		templating = true;
+		try {
+			const r = await post<{ unpinned: number; undo: UndoRef }>(`/api/pages/${pg.id}/template`, { on });
+			menu = false;
+			showToast(
+				`${on ? 'Made template' : 'Stopped being a template'}${r.unpinned ? ' · removed from header pins' : ''}`,
+				{ undo: async () => void ((await undoLast(r.undo.id)) && (await invalidateAll())) },
+			);
+			await invalidateAll().catch(() => {}); // the server write is done; the toast must stay
+		} catch (e) {
+			menu = false;
+			showError(e);
+			await invalidateAll().catch(() => {}); // C11: the old flag stays visible
+		} finally {
+			templating = false;
+		}
+	}
 	async function trash() {
 		menu = false;
 		try {
@@ -347,6 +369,15 @@
 				{#if !pg.archived && !rec}
 					<button role="menuitem" type="button" disabled={duping} onclick={duplicatePage}>Duplicate</button>
 				{/if}
+				{#if mine && !pg.archived && !rec}
+					<button
+						role="menuitem"
+						type="button"
+						disabled={templating}
+						onclick={() => flipTemplate(!pg.isTemplate)}
+						>{pg.isTemplate ? 'Stop being a template' : 'Make template'}</button
+					>
+				{/if}
 				<button role="menuitem" type="button" onclick={() => ((localOpen = true), (menu = false))}
 					>Local graph</button
 				>
@@ -380,6 +411,9 @@
 		</div>
 	</div>
 	<div class="body">
+		{#if pg.isTemplate}
+			<p class="tplpill">Template · edits don't change pages made from it</p>
+		{/if}
 		{#if pg.icon}<span class="picon" role="img" aria-label="Page icon">{pg.icon}</span>{/if}
 		<div class="head">
 			<div class="iconwrap">
@@ -496,6 +530,17 @@
 		margin: 0 0 6px;
 		font-size: 12px;
 		color: var(--quiet);
+	}
+	/* card 22 (DESIGN §2.6, board D-P5b): a template says so above its title */
+	.tplpill {
+		display: inline-block;
+		margin: 0 0 10px;
+		padding: 3px 10px;
+		border-radius: 999px;
+		background: var(--ground);
+		color: var(--quiet);
+		font-size: 12px;
+		font-weight: 600;
 	}
 	.rec {
 		margin: 8px 0 12px;

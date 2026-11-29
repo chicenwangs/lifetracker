@@ -161,6 +161,7 @@ export interface PageNode {
 	icon: string | null;
 }
 export interface PageDTO extends PageNode {
+	isTemplate: boolean;
 	archived: boolean;
 	revision: number;
 	updatedAt: string;

@@ -9,6 +9,7 @@
 	import { addSheet, closeAdd } from '$lib/client/mobile.svelte';
 	import { buzz } from '$lib/client/haptics';
 	import { showError, showToast } from '$lib/client/toast.svelte';
+	import { createFromTemplate, createPage } from '$lib/client/newPage';
 	import { raiseShield } from '$lib/client/tapShield';
 	import { parseQuickAdd } from '$lib/quickadd';
 	import { nowLocalMinutes, todayLocal } from '$lib/time';
@@ -24,6 +25,9 @@
 		...qaPrefs(page.data.user),
 	});
 	const parsed = $derived(parseQuickAdd(addSheet.text, ctx));
+	const templates = $derived(
+		(page.data as { templates?: { id: string; title: string; icon: string | null }[] }).templates ?? [],
+	);
 	let busy = $state(false);
 	let problem = $state('');
 	let note = $state('');
@@ -98,6 +102,15 @@
 			busy = false;
 		}
 	}
+	// card 22 (D-V4-34): the Add sheet's Page tab — Blank page then my templates, both at my root
+	async function blankPage() {
+		close();
+		await createPage(null);
+	}
+	async function fromTemplate(id: string) {
+		close();
+		await createFromTemplate(id, null);
+	}
 </script>
 
 {#if addSheet.open}
@@ -121,6 +134,12 @@
 					aria-selected={addSheet.tab === 'note'}
 					onclick={() => (addSheet.tab = 'note')}>Quick note</button
 				>
+				<button
+					type="button"
+					role="tab"
+					aria-selected={addSheet.tab === 'page'}
+					onclick={() => (addSheet.tab = 'page')}>Page</button
+				>
 			</div>
 			{#if addSheet.tab === 'plan'}
 				<CommandInput
@@ -139,6 +158,17 @@
 					<button class="btn primary" type="button" disabled={busy || !addSheet.text.trim()} onclick={plan}
 						>Add</button
 					>
+				</div>
+			{:else if addSheet.tab === 'page'}
+				<div class="pagelist">
+					<button class="btn" type="button" onclick={blankPage}>Blank page</button>
+					{#each templates as t (t.id)}
+						<button class="btn" type="button" onclick={() => fromTemplate(t.id)}
+							>{t.icon ? `${t.icon} ` : ''}{t.title || 'Untitled'}</button
+						>
+					{:else}
+						<p class="hint">No templates yet. Use ⋯ › Make template on any page.</p>
+					{/each}
 				</div>
 			{:else}
 				<!-- svelte-ignore a11y_autofocus -->
@@ -197,6 +227,18 @@
 		bottom: 0;
 		padding: 8px 0;
 		background: var(--card);
+	}
+	/* card 22: Blank + my templates, 48 dp rows */
+	.pagelist {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.pagelist .btn {
+		min-height: 48px;
+		justify-content: flex-start;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	/* the shared sheet's Close is phone-only; wide screens (landscape until #110) need this one */
 	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {

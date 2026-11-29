@@ -17,7 +17,7 @@ export const SUGGEST_DAYS = 90; // PG-1b
 const MAX_DOC_BYTES = 1_000_000;
 
 const db = () => handle().sqlite;
-type Row = { id: string; owner_id: string; parent_page_id: string | null; title: string; icon: string | null; position: number; archived_at: string | null; archived_batch: string | null; last_opened_at: string | null; deleted_at: string | null; deleted_batch: string | null; created_at: string; updated_at: string; revision: number }; // prettier-ignore
+type Row = { id: string; owner_id: string; parent_page_id: string | null; title: string; icon: string | null; is_template: number; position: number; archived_at: string | null; archived_batch: string | null; last_opened_at: string | null; deleted_at: string | null; deleted_batch: string | null; created_at: string; updated_at: string; revision: number }; // prettier-ignore
 
 const row = (ownerId: string, id: string): Row | undefined =>
 	db().prepare(`SELECT * FROM pages WHERE id = ? AND owner_id = ?`).get(id, ownerId) as Row | undefined;
@@ -28,13 +28,20 @@ const own = (ownerId: string, id: string): Row => {
 	return r as Row;
 };
 
-/** sidebar tree: live, not archived */
+/** sidebar tree: live, not archived, never a template (card 22, D-V4-34) */
 export function tree(ownerId: string): PageNode[] {
 	return (
 		db()
-			.prepare(`SELECT id, parent_page_id, title, icon FROM pages WHERE owner_id = ? AND deleted_at IS NULL AND archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM database_records r WHERE r.page_id = pages.id) ORDER BY position`)
+			.prepare(`SELECT id, parent_page_id, title, icon FROM pages WHERE owner_id = ? AND deleted_at IS NULL AND archived_at IS NULL AND is_template = 0 AND NOT EXISTS (SELECT 1 FROM database_records r WHERE r.page_id = pages.id) ORDER BY position`)
 			.all(ownerId) as { id: string; parent_page_id: string | null; title: string; icon: string | null }[]
 	).map((r) => ({ id: r.id, parentId: r.parent_page_id, title: r.title, icon: r.icon })); // prettier-ignore
+}
+
+/** card 22: my live templates, for New page ▾ / Add sheet › Page (never in the tree or Recents) */
+export function listTemplates(ownerId: string): { id: string; title: string; icon: string | null }[] {
+	return db()
+		.prepare(`SELECT id, title, icon FROM pages WHERE owner_id = ? AND is_template = 1 AND deleted_at IS NULL AND archived_at IS NULL ORDER BY position`)
+		.all(ownerId) as { id: string; title: string; icon: string | null }[]; // prettier-ignore
 }
 
 /** last opened live pages (phone All pages · Recent, and the `[[` picker with n = 10, DESIGN §2.4).
@@ -45,7 +52,7 @@ export function recent(
 	exclude: string | null = null,
 ): { id: string; title: string; icon: string | null; parent: string | null; lastOpenedAt: string }[] {
 	return db()
-		.prepare(`SELECT p.id, p.title, p.icon, par.title AS parent, p.last_opened_at AS lastOpenedAt FROM pages p LEFT JOIN pages par ON par.id = p.parent_page_id AND par.deleted_at IS NULL WHERE p.owner_id = ? AND p.deleted_at IS NULL AND p.archived_at IS NULL AND p.last_opened_at IS NOT NULL AND p.id != ? AND NOT EXISTS (SELECT 1 FROM database_records r WHERE r.page_id = p.id) ORDER BY p.last_opened_at DESC LIMIT ?`)
+		.prepare(`SELECT p.id, p.title, p.icon, par.title AS parent, p.last_opened_at AS lastOpenedAt FROM pages p LEFT JOIN pages par ON par.id = p.parent_page_id AND par.deleted_at IS NULL WHERE p.owner_id = ? AND p.deleted_at IS NULL AND p.archived_at IS NULL AND p.is_template = 0 AND p.last_opened_at IS NOT NULL AND p.id != ? AND NOT EXISTS (SELECT 1 FROM database_records r WHERE r.page_id = p.id) ORDER BY p.last_opened_at DESC LIMIT ?`)
 		.all(ownerId, exclude ?? '', n) as { id: string; title: string; icon: string | null; parent: string | null; lastOpenedAt: string }[]; // prettier-ignore
 }
 
@@ -90,6 +97,7 @@ export function get(ownerId: string, id: string, opened = true, viewer = ownerId
 		parentId: r.parent_page_id,
 		title: r.title,
 		icon: r.icon,
+		isTemplate: !!r.is_template,
 		archived: !!r.archived_at,
 		revision: r.revision,
 		updatedAt: r.updated_at,
@@ -316,6 +324,17 @@ export function move(
 		db()
 			.prepare(`UPDATE pages SET parent_page_id = ?, position = ?, updated_at = ? WHERE id = ?`)
 			.run(parentId, pos, nowUtcIso(), id);
+	});
+}
+
+/** card 22 (D-V4-34): flip the template flag. Turning one on removes its header pins (say so in the toast);
+ *  the journal restores the flag only (D-V4-23 precedent for pins), `revision` is not bumped so open editors keep saving. */
+export function setTemplate(ownerId: string, id: string, on: boolean): { unpinned: number } {
+	return txImmediate(() => {
+		own(ownerId, id);
+		db().prepare(`UPDATE pages SET is_template = ?, updated_at = ? WHERE id = ?`).run(on ? 1 : 0, nowUtcIso(), id); // prettier-ignore
+		const unpinned = on ? db().prepare(`DELETE FROM page_shortcuts WHERE page_id = ?`).run(id).changes : 0;
+		return { unpinned };
 	});
 }
 
