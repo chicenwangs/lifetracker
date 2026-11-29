@@ -624,12 +624,21 @@ async function partner(browser: Browser, admin: Page) {
 	return { ctx, p: p2, username };
 }
 
-test('C12 a view-only share has no database write control: text title, no view/toolbar buttons, read-only cells and open card', async ({
+test('C12 a view-only share has no database write control; Open lights up only for a record that already has a page', async ({
 	page,
 	browser,
 }) => {
-	const f = await mkDb(page, [['Shared card', 'o0', 'p0', '']]);
-	await mkBoard(page, f, { groupBy: f.status });
+	const f = await mkDb(page);
+	const opened = await addRecord(page, f.dbId, {
+		[f.titleId]: 'Opened card',
+		[f.status]: 'o0',
+		[f.prio]: 'p0',
+	});
+	await addRecord(page, f.dbId, { [f.titleId]: 'Never card', [f.status]: 'o0' });
+	// the owner opens one record's page; a view-only viewer cannot create one (the route needs edit)
+	const rec = (await api(page, 'POST', `/api/database-records/${opened}/page`)).j as { pageId: string };
+	expect(rec.pageId).toMatch(/^pg_/);
+	await mkBoard(page, f, { groupBy: f.status, cardProps: [f.prio] });
 	const them = await partner(browser, page);
 	try {
 		expect(
@@ -654,39 +663,46 @@ test('C12 a view-only share has no database write control: text title, no view/t
 		for (const name of ['+ Filter', '+ Sort', '+ Property', 'Columns', 'New record']) {
 			await expect(db.getByRole('button', { name, exact: true })).toHaveCount(0);
 		}
-		// the table: no cell editors, no row delete, no extra rows
+		// the table: no cell editors, no row delete; Open only where the record already has a page
 		await db.getByRole('tab', { name: /Table/ }).click();
 		await expect(db.locator('table')).toBeVisible();
-		await expect(db.getByLabel('Name of Shared card')).toHaveCount(0);
-		await expect(db.getByLabel('Status of Shared card')).toHaveCount(0);
+		await expect(db.getByLabel('Name of Opened card')).toHaveCount(0);
+		await expect(db.getByLabel('Status of Opened card')).toHaveCount(0);
 		await expect(db.getByRole('button', { name: 'Column Name' })).toHaveCount(0);
 		await expect(db.getByRole('button', { name: 'Add property' })).toHaveCount(0);
-		await expect(db.getByRole('button', { name: 'Delete Shared card' })).toHaveCount(0);
-		await expect(db.getByRole('button', { name: 'Open Shared card as page' })).toBeVisible();
+		await expect(db.getByRole('button', { name: 'Delete Opened card' })).toHaveCount(0);
+		await expect(db.getByRole('button', { name: 'Open Opened card as page' })).toBeEnabled();
+		await expect(db.getByRole('button', { name: 'Open Never card as page' })).toBeDisabled();
 		await expect(db.getByText('+ New record')).toHaveCount(0);
-		// the board: no + New, no drag, only Open in ⋯; the settings stay visible but read-only
+		// the board: a never-opened record has no enabled Open (title, card body, ⋯); settings read-only
 		await db.getByRole('tab', { name: /Board/ }).click();
-		await expect(them.p.locator('.col article.card')).toHaveCount(1);
+		const openedCard = them.p.locator('.col article.card').filter({ hasText: 'Opened card' });
+		const neverCard = them.p.locator('.col article.card').filter({ hasText: 'Never card' });
+		await expect(them.p.locator('.col article.card')).toHaveCount(2);
 		await expect(them.p.getByRole('button', { name: '+ New' })).toHaveCount(0);
-		await expect(them.p.locator('.col article.card')).toHaveAttribute('draggable', 'false');
-		await them.p
-			.locator('.col article.card')
-			.first()
-			.getByRole('button', { name: 'Card actions for Shared card' })
-			.click();
-		const vm = them.p.getByRole('menu', { name: 'Card Shared card' });
-		expect(await vm.getByRole('menuitem').allInnerTexts()).toEqual(['Open']);
+		await expect(openedCard).toHaveAttribute('draggable', 'false');
+		await expect(openedCard.getByRole('button', { name: 'Open Opened card' })).toBeEnabled();
+		await expect(neverCard.getByRole('button', { name: 'Open Never card' })).toBeDisabled();
+		await neverCard.getByRole('button', { name: 'Card actions for Never card' }).click();
+		const neverMenu = them.p.getByRole('menu', { name: 'Card Never card' });
+		expect(await neverMenu.getByRole('menuitem').allInnerTexts()).toEqual(['Open']);
+		await expect(neverMenu.getByRole('menuitem', { name: 'Open' })).toBeDisabled();
 		await them.p.keyboard.press('Escape');
+		// a click on the card body of a never-opened record stays put
+		await neverCard.click({ position: { x: 3, y: 3 } });
+		await expect(them.p).toHaveURL(new RegExp(`/pages/${f.pageId}$`));
 		await db.getByRole('button', { name: 'View settings' }).click();
 		await expect(them.p.getByLabel('Group by')).toBeDisabled();
 		await expect(them.p.getByLabel('Card shows 1')).toBeDisabled();
 		await expect(them.p.getByLabel('Card shows 2')).toBeDisabled();
-		// a record page the share opens holds the same read-only values
-		await them.p.getByRole('button', { name: 'Open Shared card' }).click();
-		await expect(them.p).toHaveURL(/\/pages\/pg_/);
+		// the record page the owner already made opens for real, with the same read-only values
+		await openedCard.getByRole('button', { name: 'Open Opened card' }).click();
+		await expect(them.p).toHaveURL(new RegExp(`/pages/${rec.pageId}$`));
+		await expect(them.p.getByLabel('Page title')).toHaveValue('Opened card');
 		await expect(them.p.getByRole('combobox', { name: 'Status' })).toHaveCount(0);
 		await expect(them.p.getByRole('combobox', { name: 'Priority' })).toHaveCount(0);
 		await expect(them.p.getByRole('textbox', { name: 'Note' })).toHaveCount(0);
+		await expect(them.p.getByText('Backlog', { exact: true })).toBeVisible();
 	} finally {
 		await them.ctx.close();
 	}

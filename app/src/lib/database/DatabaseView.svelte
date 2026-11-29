@@ -17,6 +17,8 @@
 	// share may write records; a view share writes nothing.
 	const owner = $derived(access === 'owner');
 	const writable = $derived(access !== 'view');
+	/** a record page exists or this viewer may make one; a view-only share cannot create it (D-V4-35) */
+	const canOpen = (r: DbRow) => writable || !!r.pageId;
 	const TYPE_LABEL: Record<PropType, string> = { title: 'Aa Title', text: '¶ Text', number: '# Number', date: '▦ Date', checkbox: '☑ Checkbox', select: '◉ Select', multi_select: '◎ Multi-select', url: '↗ URL' }; // prettier-ignore
 	const COLORS = ['work', 'hobby', 'exam', 'event', 'dating', 'none'];
 	const VIEW_ICON: Record<string, string> = {
@@ -684,6 +686,7 @@
 										type="button"
 										class="mini"
 										aria-label="Open {title(r)} as page"
+										disabled={!canOpen(r)}
 										onclick={() => openRecord(r)}>Open</button
 									>
 									{#if writable}

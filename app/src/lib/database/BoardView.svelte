@@ -68,6 +68,8 @@
 			removeEventListener('offline', set);
 		};
 	});
+	/** the record's page exists or this viewer may make one; a view-only share cannot create it (D-V4-35) */
+	const canOpen = (r: DbRow) => canWrite || !!r.pageId;
 
 	/** write the grouped select value (null = "No value"); true when saved */
 	async function write(r: DbRow, value: string | null): Promise<boolean> {
@@ -175,6 +177,8 @@
 		swallow = true;
 	}
 	function open(r: DbRow) {
+		// a view-only viewer can only open a record whose page already exists: the route's create needs edit
+		if (!canOpen(r)) return;
 		if (swallow) return void (swallow = false);
 		onopen(r);
 	}
@@ -223,8 +227,8 @@
 	const sheetActions = $derived.by(() => {
 		const r = sheet;
 		if (!r) return [];
-		const acts: { label: string; danger?: boolean; run: () => unknown }[] = [
-			{ label: 'Open', run: () => onopen(r) },
+		const acts: { label: string; danger?: boolean; disabled?: boolean; run: () => unknown }[] = [
+			{ label: 'Open', disabled: !canOpen(r), run: () => onopen(r) },
 		];
 		if (canWrite && online)
 			for (const c of columns) acts.push({ label: `Move to ${label(c)}`, run: () => move(r, c.option?.id ?? null) }); // prettier-ignore
@@ -302,8 +306,12 @@
 							open(r);
 						}}
 					>
-						<button type="button" class="ct" aria-label="Open {title(r)}" onclick={() => open(r)}
-							>{title(r)}</button
+						<button
+							type="button"
+							class="ct"
+							aria-label="Open {title(r)}"
+							disabled={!canOpen(r)}
+							onclick={() => open(r)}>{title(r)}</button
 						>
 						{#if chips.some((p) => asText(p.type, r.values[p.id] ?? null, p.config))}
 							<div class="chips">
@@ -326,6 +334,7 @@
 								<button
 									type="button"
 									role="menuitem"
+									disabled={!canOpen(r)}
 									onclick={() => {
 										menu = null;
 										onopen(r);

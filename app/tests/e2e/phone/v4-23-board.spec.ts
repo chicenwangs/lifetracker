@@ -223,9 +223,17 @@ test('C12 phone: a view-only share has no database write controls and its card s
 			config: { options: OPTIONS },
 		});
 		const stId = (st.j as { prop: { id: string } }).prop.id;
-		await api(page, 'POST', `/api/databases/${sdb}/records`, {
-			values: { [titleId]: 'Phone shared card', [stId]: 'o0' },
+		const opened = await api(page, 'POST', `/api/databases/${sdb}/records`, {
+			values: { [titleId]: 'Phone opened', [stId]: 'o0' },
 		});
+		const openedId = (opened.j as { row: { id: string } }).row.id;
+		await api(page, 'POST', `/api/databases/${sdb}/records`, {
+			values: { [titleId]: 'Phone never', [stId]: 'o0' },
+		});
+		// the owner opens one record's page first: a view-only viewer cannot create one
+		const rec = await api(page, 'POST', `/api/database-records/${openedId}/page`);
+		const openedPage = (rec.j as { pageId: string }).pageId;
+		expect(openedPage).toMatch(/^pg_/);
 		const v = await api(page, 'POST', `/api/databases/${sdb}/views`, {
 			name: 'Board',
 			type: 'board',
@@ -246,22 +254,32 @@ test('C12 phone: a view-only share has no database write controls and its card s
 		await db.getByRole('tab', { name: /Board/ }).click();
 		await expect(them.locator('.board')).toBeVisible();
 		await expect(them.getByRole('button', { name: '+ New' })).toHaveCount(0);
-		// the card sheet only offers Open; Back closes it before the page
-		await them
-			.locator('.board article.card')
-			.first()
-			.getByRole('button', { name: 'Card actions for Phone shared card' })
-			.click();
-		const sheet = them.getByRole('dialog', { name: /^Actions for / });
-		await expect(sheet).toBeVisible();
-		expect(await sheet.locator('button.act').allInnerTexts()).toEqual(['Open']);
+		const card = (t: string) => them.locator('.board article.card').filter({ hasText: t });
+		// a record whose page was never opened: the sheet's Open is disabled (the route cannot create it)
+		await card('Phone never').getByRole('button', { name: 'Card actions for Phone never' }).click();
+		const neverSheet = them.getByRole('dialog', { name: 'Actions for Phone never' });
+		await expect(neverSheet).toBeVisible();
+		expect(await neverSheet.locator('button.act').allInnerTexts()).toEqual(['Open']);
+		await expect(neverSheet.getByRole('button', { name: 'Open' })).toBeDisabled();
 		await expectTargets48(them);
 		await noDesktopHints(them);
 		await them.goBack();
-		await expect(sheet).toHaveCount(0);
+		await expect(neverSheet).toHaveCount(0);
 		expect(new URL(them.url()).pathname).toBe(`/pages/${sp}`);
+		// the record page the owner already made opens for the viewer, with the same read-only values
+		await card('Phone opened').getByRole('button', { name: 'Card actions for Phone opened' }).click();
+		const openedSheet = them.getByRole('dialog', { name: 'Actions for Phone opened' });
+		await expect(openedSheet.getByRole('button', { name: 'Open' })).toBeEnabled();
+		await openedSheet.getByRole('button', { name: 'Open' }).click();
+		await expect(them).toHaveURL(new RegExp(`/pages/${openedPage}$`));
+		await expect(them.getByLabel('Page title')).toHaveValue('Phone opened');
+		await expect(them.getByRole('combobox', { name: 'Status' })).toHaveCount(0);
+		await expect(them.getByText('Backlog', { exact: true })).toBeVisible();
 		// the settings stay visible, read-only
-		await db.getByRole('button', { name: 'View settings' }).click();
+		await them.goto(`/pages/${sp}`);
+		const db2 = them.locator('section.dbv').first();
+		await db2.getByRole('tab', { name: /Board/ }).click();
+		await db2.getByRole('button', { name: 'View settings' }).click();
 		await expect(them.getByLabel('Group by')).toBeDisabled();
 		await expect(them.getByLabel('Card shows 1')).toBeDisabled();
 	} finally {
