@@ -12,6 +12,13 @@ let creating = false;
 /** card 26 C7: the one-time hint marker survives the client-side navigation into the new page but never a
  *  reload or a later visit: the page component consumes it on first show. */
 const HINT = 'lt:starter-hint:';
+function forgetStarterHint(id: string) {
+	try {
+		sessionStorage.removeItem(`${HINT}${id}`);
+	} catch {
+		/* nothing stored */
+	}
+}
 export function takeStarterHint(id: string): boolean {
 	try {
 		const key = `${HINT}${id}`;
@@ -75,12 +82,15 @@ export async function createFromTemplate(
 }
 
 /** card 26 (D-V4-48): a starter is code, not a page — one call creates one normal page with its ready database.
- *  The toast Undo trashes the created page through DELETE (restorable from Trash, no journal row, D-V4-23). */
+ *  The toast Undo trashes every page root the tap created in one batch (restorable from Trash, no journal row). */
 export async function createStarter(kind: StarterKind): Promise<string | null> {
 	if (creating) return null;
 	creating = true;
+	let created: string | null = null;
 	try {
-		const r = await post<{ page: { id: string } }>('/api/pages/starter', { kind });
+		const r = await post<{ page: { id: string }; pageIds: string[] }>('/api/pages/starter', { kind });
+		created = r.page.id;
+		const ids = r.pageIds.length ? r.pageIds : [r.page.id];
 		try {
 			sessionStorage.setItem(`${HINT}${r.page.id}`, '1');
 		} catch {
@@ -90,9 +100,9 @@ export async function createStarter(kind: StarterKind): Promise<string | null> {
 		showToast(`Created ${name}`, {
 			undo: async () => {
 				try {
-					await del(`/api/pages/${r.page.id}`);
-					// the page is in Trash now: leave its own route before the refresh or the load 404s (card 22)
-					if (page.url.pathname === `/pages/${r.page.id}`) await goto('/pages');
+					await del('/api/pages/starter', { ids });
+					// the pages are in Trash now: leave a route the refresh would 404 (card 22)
+					if (ids.some((id) => page.url.pathname === `/pages/${id}`)) await goto('/pages');
 					await invalidateAll();
 				} catch (e) {
 					showError(e);
@@ -104,8 +114,11 @@ export async function createStarter(kind: StarterKind): Promise<string | null> {
 		await goto(`/pages/${r.page.id}`);
 		return r.page.id;
 	} catch (e) {
-		showError(e);
-		return null;
+		// a failed POST is the only error: once the page exists, a cancelled/refused navigation must keep the
+		// Created/Undo toast, and the hint marker must go so a later visit never shows it (C7)
+		if (created) forgetStarterHint(created);
+		else showError(e);
+		return created;
 	} finally {
 		creating = false;
 	}

@@ -247,15 +247,48 @@ test('C6/C9 one call makes one page; the toast Undo trashes it and Trash restore
 	await expect(page).toHaveURL(/\/pages$/);
 	await expect(page.getByRole('tree').locator(`a[href="/pages/${id}"]`)).toHaveCount(0);
 	expect((await api(page, 'GET', `/api/pages/${id}`)).s).toBe(404);
-	// the same DELETE hands back one batch, and Trash restores it (D-V4-42 multi-root trash)
-	const again = await create(page, 'Dev tracker');
-	const del = (await api(page, 'DELETE', `/api/pages/${again}`)).j as { batch: string; count: number };
-	expect(del.count).toBe(1);
+	// the Undo endpoint takes every created root at once and Trash restores the one batch (D-V4-42)
+	const one = await create(page, 'Watch list');
+	const two = await create(page, 'Dev tracker');
+	const del = (await api(page, 'DELETE', '/api/pages/starter', { ids: [one, two] })).j as {
+		batch: string;
+		count: number;
+	};
+	expect(del.count).toBe(2);
 	await page.goto('/pages');
-	expect((await api(page, 'GET', `/api/pages/${again}`)).s).toBe(404);
+	expect((await api(page, 'GET', `/api/pages/${one}`)).s).toBe(404);
+	expect((await api(page, 'GET', `/api/pages/${two}`)).s).toBe(404);
 	expect((await api(page, 'POST', `/api/pages/trash/${del.batch}/restore`)).s).toBe(200);
-	await page.goto(`/pages/${again}`);
-	await expect(page.getByLabel('Page title')).toHaveValue('Dev tracker');
+	await page.goto(`/pages/${one}`);
+	await expect(page.getByLabel('Page title')).toHaveValue('Watch list');
+});
+
+test('C7 a cancelled navigation keeps the Created toast and drops the hint marker', async ({ page }) => {
+	// the menu is open and the page loads normally; only the navigation into the new page is broken
+	const { sub } = await starters(page);
+	let created = '';
+	await page.route('**/api/pages/starter', async (route) => {
+		const res = await route.fetch();
+		const body = (await res.json()) as { page: { id: string } };
+		created = body.page.id;
+		await page.route(`**/pages/${created}/__data.json*`, (r) =>
+			r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+		);
+		await route.fulfill({ response: res, json: body });
+	});
+	await sub.getByRole('menuitem', { name: /^Watch list/ }).click();
+	await expect.poll(() => created).not.toBe('');
+	// the page exists, so the Created/Undo toast stays instead of being replaced by an error
+	const toast = page.getByRole('status').filter({ hasText: 'Created Watch list' });
+	await expect(toast).toBeVisible();
+	await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible();
+	await expect(page.getByRole('menu', { name: 'New page' })).toHaveCount(0); // the call settled
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	// the failed navigation left no hint marker: a later visit to the existing page is clean
+	await page.unroute(`**/pages/${created}/__data.json*`);
+	await page.goto(`/pages/${created}`);
+	await expect(page.getByLabel('Page title')).toHaveValue('Watch list');
+	await expect(page.getByText(HINT, { exact: true })).toHaveCount(0);
 });
 
 test('C11 the tapped row is disabled while the one call runs (a double tap makes one page)', async ({

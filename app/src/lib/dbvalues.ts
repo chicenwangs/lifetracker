@@ -17,6 +17,9 @@ export interface SelectOption {
 	label: string;
 	color: string;
 }
+/** the select option colour tokens in the order a new option gets them (a colour is a token name, never raw CSS;
+ *  DatabaseView's + Options and card 26's starter definitions share this one list) */
+export const OPTION_COLORS = ['work', 'hobby', 'exam', 'event', 'dating', 'none'] as const;
 export interface PropConfig {
 	options?: SelectOption[];
 }

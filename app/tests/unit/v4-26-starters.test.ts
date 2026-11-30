@@ -42,7 +42,8 @@ const opts = (p: { config: { options?: { label: string }[] } }) => p.config.opti
 
 describe('card 26 · starter templates', () => {
 	it('C2 Watch list: one page + database, Status/Rating/Type, the gallery selected with Card shows Status + Rating', () => {
-		const pg = starters.createStarter(me, 'watch');
+		const { page: pg, pageIds } = starters.createStarter(me, 'watch');
+		expect(pageIds).toEqual([pg.id]); // the tap's created roots, for the one-batch Undo
 		expect(pg.title).toBe('Watch list');
 		expect(pg.isTemplate).toBe(false);
 		const d = dbs.get(me, dbIdOf(pg));
@@ -62,7 +63,8 @@ describe('card 26 · starter templates', () => {
 	});
 
 	it('C3 Workout log: Exercise title + Date/Sets/Reps/Weight kg, the table selected and a calendar on Date', () => {
-		const pg = starters.createStarter(me, 'workout');
+		const { page: pg, pageIds } = starters.createStarter(me, 'workout');
+		expect(pageIds).toEqual([pg.id]);
 		expect(pg.title).toBe('Workout log');
 		const d = dbs.get(me, dbIdOf(pg));
 		expect(d.props.map((p) => [p.name, p.type])).toEqual([
@@ -84,7 +86,8 @@ describe('card 26 · starter templates', () => {
 	});
 
 	it('C4 Dev tracker: board selected and grouped by Status, plus Priority and Link', () => {
-		const pg = starters.createStarter(me, 'dev');
+		const { page: pg, pageIds } = starters.createStarter(me, 'dev');
+		expect(pageIds).toEqual([pg.id]);
 		expect(pg.title).toBe('Dev tracker');
 		const d = dbs.get(me, dbIdOf(pg));
 		expect(d.props.map((p) => [p.name, p.type])).toEqual([
@@ -125,8 +128,9 @@ describe('card 26 · starter templates', () => {
 		expect(pages.tree(me)).toEqual([]);
 		expect(search(me, 'Watch list', { kinds: ['page'] })).toEqual([]);
 		expect(pages.listTemplates(me)).toEqual([]);
-		const a = starters.createStarter(me, 'watch');
-		const b = starters.createStarter(me, 'watch');
+		const { page: a, pageIds: aIds } = starters.createStarter(me, 'watch');
+		const { page: b, pageIds: bIds } = starters.createStarter(me, 'watch');
+		expect([...aIds, ...bIds]).toEqual([a.id, b.id]);
 		expect(a.id).not.toBe(b.id);
 		expect(dbIdOf(a)).not.toBe(dbIdOf(b));
 		// exactly the two pages a tap made, both normal (not templates) and independent
@@ -155,9 +159,10 @@ describe('card 26 · starter templates', () => {
 	});
 
 	it('C9 Undo trashes several roots in one batch and Trash restores them together', () => {
-		const a = starters.createStarter(me, 'watch');
-		const b = starters.createStarter(me, 'dev');
-		const t = pages.trash(me, [a.id, b.id]);
+		const { page: a, pageIds: aIds } = starters.createStarter(me, 'watch');
+		const { page: b, pageIds: bIds } = starters.createStarter(me, 'dev');
+		// the toast Undo sends every created root in one batch (D-V4-42)
+		const t = pages.trash(me, [...aIds, ...bIds]);
 		expect(t.count).toBe(2);
 		expect(() => pages.get(me, a.id)).toThrow(/Not found/);
 		expect(() => pages.get(me, b.id)).toThrow(/Not found/);

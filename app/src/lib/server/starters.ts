@@ -5,14 +5,17 @@ import { txImmediate } from './db';
 import { bad } from './http';
 import * as dbs from './repo/databases';
 import * as pages from './repo/pages';
-import type { PropType, ViewConfig } from '$lib/dbvalues';
+import { OPTION_COLORS, type PropType, type ViewConfig } from '$lib/dbvalues';
 import type { StarterKind } from '$lib/starters';
 import type { PageDTO } from '$lib/types';
 
-/** card 23's option colours, in the same order: the starters add no new colour */
-const COLOURS = ['work', 'hobby', 'exam', 'event', 'dating', 'none'];
+/** the same colour tokens the + Options flow gives a new option (dbvalues OPTION_COLORS): starters add no colour */
 const options = (labels: string[]) =>
-	labels.map((label, i) => ({ id: `o${i}`, label, color: COLOURS[i % COLOURS.length] as string }));
+	labels.map((label, i) => ({
+		id: `o${i}`,
+		label,
+		color: OPTION_COLORS[i % OPTION_COLORS.length] as string,
+	}));
 
 type Def = {
 	name: string;
@@ -68,8 +71,9 @@ const DEFS: Record<StarterKind, Def> = {
 	},
 };
 
-/** create one normal page from a starter definition; every row or none (one transaction) */
-export function createStarter(ownerId: string, kind: StarterKind): PageDTO {
+/** create one normal page from a starter definition; every row or none (one transaction). `pageIds` lists every
+ *  page root the tap created (one today) so Undo can trash them in one batch (D-V4-42). */
+export function createStarter(ownerId: string, kind: StarterKind): { page: PageDTO; pageIds: string[] } {
 	return txImmediate(() => {
 		const def = DEFS[kind];
 		if (!def) bad('unknown starter', 'bad_starter');
@@ -96,6 +100,9 @@ export function createStarter(ownerId: string, kind: StarterKind): PageDTO {
 			const table = fresh.views.find((v) => v.type === 'table');
 			if (table) dbs.deleteView(ownerId, table.id);
 		}
-		return pages.get(ownerId, created.pageId, false);
+		return {
+			page: pages.get(ownerId, created.pageId, false),
+			pageIds: [created.pageId],
+		};
 	});
 }
