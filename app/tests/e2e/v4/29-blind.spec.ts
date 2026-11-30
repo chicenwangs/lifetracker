@@ -823,7 +823,10 @@ test('C11 desktop: a read-only share has no handle, menu, selection and dead key
 	await expect(page.locator('.pagev .bar .state')).toContainText('Saved');
 	await docWhere(id, (d) => d.map(plain).join('|') === 'Bravo|Alpha');
 	await page.reload();
-	expect(await order()).toEqual(['Bravo', 'Alpha']);
+	// a reload's first paint is the SSR shell: poll until Tiptap mounts the saved order
+	await expect
+		.poll(order, { message: 'the reloaded page shows the moved order' })
+		.toEqual(['Bravo', 'Alpha']);
 
 	// offline: the operation applies in the editor, nothing is queued for the planner/Keep queue
 	const off = await makePage(`Blind29 c11 offline ${stamp}`, [para('Offline A'), para('Offline B')]);
@@ -848,7 +851,9 @@ test('C11 desktop: a read-only share has no handle, menu, selection and dead key
 	await expect(page.locator('.pagev .bar .state')).toContainText('Saved');
 	await docWhere(off, (d) => d.map(plain).join('|') === 'Offline B|Offline A');
 	await page.reload();
-	expect(await order()).toEqual(['Offline B', 'Offline A']);
+	await expect
+		.poll(order, { message: 'the reloaded page shows the offline move' })
+		.toEqual(['Offline B', 'Offline A']);
 });
 
 test('C12 desktop: the handle, the drop line, the selection and the menu rows come from tokens in both themes and every row is at least 24 px', async () => {
