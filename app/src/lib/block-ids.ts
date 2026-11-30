@@ -1,7 +1,5 @@
 // Card 30 (D-V4-46): compact block identity for page to-do reminders. `source_id` is `<pageId>:<nodeId>`
 // and the reminders API caps sourceId at 40 chars; a page id is 19 chars, so a node id is 8.
-import type { ReminderDTO } from '$lib/types';
-
 export const NODE_ID = /^[a-z0-9]{8}$/;
 export const todoSourceId = (pageId: string, nodeId: string) => `${pageId}:${nodeId}`;
 
@@ -25,13 +23,4 @@ export function chipLabel(dueAt: string, tz: string): string {
 		timeZone: tz,
 	}).format(d);
 	return `🔔 ${wd} ${hm}`;
-}
-
-/** which reminder the one chip shows: the earliest open one, else the latest cancelled (the struck chip) */
-export function chipReminder(list: ReminderDTO[]): ReminderDTO | undefined {
-	const open = list
-		.filter((r) => r.status === 'scheduled' || r.status === 'processing')
-		.sort((a, b) => (a.dueAt ?? '').localeCompare(b.dueAt ?? ''));
-	if (open.length) return open[0];
-	return list.find((r) => r.status === 'cancelled');
 }

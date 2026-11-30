@@ -8,8 +8,9 @@ import { ApiFail, bad, notFound } from '../http';
 import * as fts from '../search';
 import * as attachments from '../attachments';
 import { accessOf, level } from './shares';
-import { recalcOwner, syncPageTodos } from '../reminders';
+import { recalcOwner, hasOpenTodoReminders, syncPageTodos } from '../reminders';
 import type { UndoRef } from '../undo';
+import { NODE_ID } from '$lib/block-ids';
 import { nowUtcIso } from '$lib/time';
 import type { PageDTO, PageNode, BacklinkDTO } from '$lib/types';
 
@@ -191,7 +192,7 @@ function check(n: unknown, depth: number): void {
 	for (const [k, v] of Object.entries(node.attrs ?? {})) {
 		// card 30 (D-V4-46): a compact block id on any block (top-level and task items); page TODO ids fit max 40
 		if (k === 'id') {
-			if (v !== null && (typeof v !== 'string' || !/^[a-z0-9]{8}$/.test(v))) bad('bad block id');
+			if (v !== null && (typeof v !== 'string' || !NODE_ID.test(v))) bad('bad block id');
 			continue;
 		}
 		if (!allowed?.includes(k)) bad(`unknown attribute ${k}`);
@@ -292,6 +293,14 @@ export function create(ownerId: string, p: z.infer<typeof createSchema>): PageDT
 	});
 }
 
+/** card 30: a save from a client that never learned block ids must not look like "every to-do was deleted" */
+function hasAnyBlockId(n: unknown): boolean {
+	if (!n || typeof n !== 'object') return false;
+	const node = n as { attrs?: { id?: unknown }; content?: unknown[] };
+	if (typeof node.attrs?.id === 'string' && NODE_ID.test(node.attrs.id)) return true;
+	return (node.content ?? []).some(hasAnyBlockId);
+}
+
 /** card 30: the task items in a saved doc, keyed by block id -> checked */
 function todoState(doc: { content?: unknown[] }): Map<string, boolean> {
 	const out = new Map<string, boolean>();
@@ -315,7 +324,13 @@ function savedTodoState(id: string): Map<string, boolean> {
 type SaveResult = { page: PageDTO; undo?: UndoRef; todoCancelled?: string[] };
 
 /** actor = who saves (owner, or someone with an edit share) */
-function save(ownerId: string, id: string, p: z.infer<typeof patchSchema>, actor = ownerId): SaveResult {
+function save(
+	ownerId: string,
+	id: string,
+	p: z.infer<typeof patchSchema>,
+	actor = ownerId,
+	journalTodo = true,
+): SaveResult {
 	if (p.doc) {
 		if (JSON.stringify(p.doc).length > MAX_DOC_BYTES)
 			bad('This page is too big to save (1 MB max). Split it.', 'too_large');
@@ -330,8 +345,10 @@ function save(ownerId: string, id: string, p: z.infer<typeof patchSchema>, actor
 				'This page changed somewhere else. Your text is kept: copy it, then reload.',
 			);
 		const now = nowUtcIso();
-		// card 30 C4: only a real tick (unchecked -> checked) cancels, so a save after the toast Undo keeps the rule
-		const todoBefore = p.doc ? savedTodoState(id) : new Map<string, boolean>();
+		// card 30 C4/C5: only a current-client save with open to-do reminders needs the diff; a doc with no
+		// block ids at all is a stale client, not "every to-do was deleted"
+		const canDiff = !!p.doc && hasAnyBlockId(p.doc) && hasOpenTodoReminders(ownerId, id);
+		const todoBefore = canDiff ? savedTodoState(id) : new Map<string, boolean>();
 		if (p.doc) {
 			db().prepare(`DELETE FROM page_blocks WHERE page_id = ?`).run(id);
 			db().prepare(`DELETE FROM page_links WHERE source_page_id = ?`).run(id);
@@ -360,7 +377,10 @@ function save(ownerId: string, id: string, p: z.infer<typeof patchSchema>, actor
 		db().prepare(`UPDATE pages SET ${set.join(', ')} WHERE id = @id`).run({ now, me: actor, title: p.title ?? null, icon: p.icon ?? null, id }); // prettier-ignore
 		reindex(ownerId, id);
 		// card 30 C4/C5: the saved doc decides which page to-do reminders survive
-		const todo = p.doc ? syncPageTodos(ownerId, id, todoState(p.doc), todoBefore, actor) : { cancelled: [] };
+		const todo =
+			canDiff && p.doc
+				? syncPageTodos(ownerId, id, todoState(p.doc), todoBefore, actor, journalTodo)
+				: { cancelled: [] };
 		return {
 			page: get(ownerId, id, false),
 			undo: todo.undo,
@@ -375,7 +395,8 @@ export function update(
 	p: z.infer<typeof patchSchema>,
 	actor = ownerId,
 ): PageDTO {
-	return save(ownerId, id, p, actor).page;
+	// an internal caller cannot show the tick toast, so no reminder undo entry may be left behind
+	return save(ownerId, id, p, actor, false).page;
 }
 
 /** card 30: a page save that also settles the page's to-do reminders (tick undo + chips) */

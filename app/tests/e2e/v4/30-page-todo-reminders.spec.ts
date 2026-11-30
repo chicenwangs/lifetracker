@@ -232,6 +232,13 @@ test('C3 C4 the chip survives reload; ticking cancels every open reminder, strik
 	expect(remRow(ids[0]!.reminder.id)?.status).toBe('cancelled');
 	expect(remRow(ids[1]!.reminder.id)?.status).toBe('cancelled');
 
+	// a struck chip is not a dead control: it opens the picker (the cancelled rows are not listed)
+	await chip(page).click();
+	await expect(dialog(page)).toBeVisible();
+	await expect(dialog(page).getByText('None yet.')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(dialog(page)).toHaveCount(0);
+
 	await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
 	await expect(chip(page)).not.toHaveClass(/done/);
 	await expect.poll(() => remRow(ids[0]!.reminder.id)?.status).toBe('scheduled');

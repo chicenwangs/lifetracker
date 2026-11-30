@@ -15,7 +15,7 @@ import { Suggestion, exitSuggestion } from '@tiptap/suggestion';
 import { mount, unmount } from 'svelte';
 import SlashMenu from './SlashMenu.svelte';
 import LinkMenu from './LinkMenu.svelte';
-import { chipLabel, newNodeId, NODE_ID } from './block-ids';
+import { chipLabel, newNodeId, NODE_ID } from '$lib/block-ids';
 import type { ReminderDTO } from '$lib/types';
 import {
 	duplicatePlan,
@@ -450,6 +450,27 @@ const ID_TYPES = [
 	'toggle', 'toc', 'table', 'tableRow', 'tableCell', 'tableHeader',
 ]; // prettier-ignore
 
+/** a cheap pre-check: only pay for the full fill when a top-level block or the caret's to-do lacks/duplicates an id */
+function hasIdProblem(state: EditorState, focus: number): boolean {
+	if (!state.doc.childCount) return true;
+	const seen: Record<string, true> = {};
+	for (let i = 0; i < state.doc.childCount; i++) {
+		const n = state.doc.child(i);
+		const id = typeof n.attrs.id === 'string' ? n.attrs.id : '';
+		if (!NODE_ID.test(id) || seen[id]) return true;
+		seen[id] = true;
+	}
+	const block = state.doc.child(Math.max(0, Math.min(focus, state.doc.childCount - 1)));
+	let bad = false;
+	block.descendants((n) => {
+		if (bad || n.type.name !== 'taskItem') return;
+		const id = typeof n.attrs.id === 'string' ? n.attrs.id : '';
+		if (!NODE_ID.test(id) || seen[id]) bad = true;
+		else seen[id] = true;
+	});
+	return bad;
+}
+
 /** assign a missing/duplicate id to every top-level block and every to-do; never in the undo history */
 function fillBlockIds(state: EditorState): Transaction | null {
 	const seen: Record<string, true> = {};
@@ -501,7 +522,9 @@ export const BlockIds = Extension.create({
 			new Plugin({
 				key: new PluginKey('blockIds'),
 				appendTransaction: (trs, _old, newState) =>
-					trs.some((tr) => tr.docChanged) ? fillBlockIds(newState) : null,
+					trs.some((tr) => tr.docChanged) && hasIdProblem(newState, newState.selection.$from.index(0))
+						? fillBlockIds(newState)
+						: null,
 				view: (view) => {
 					// also ids in a doc saved before this card: a transaction the mount does not save (no surprise write)
 					if (view.editable)

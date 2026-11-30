@@ -7,7 +7,7 @@ import * as pages from '../../src/lib/server/repo/pages';
 import * as rem from '../../src/lib/server/reminders';
 import { handle } from '../../src/lib/server/db';
 import { undo } from '../../src/lib/server/undo';
-import { chipLabel, newNodeId, NODE_ID, todoSourceId } from '../../src/lib/editor/block-ids';
+import { chipLabel, newNodeId, NODE_ID, todoSourceId } from '../../src/lib/block-ids';
 
 let me: string;
 let other: string;
@@ -62,6 +62,11 @@ describe('card 30 · reminders on page to-dos', () => {
 		});
 		expect(rem.sourceInfo(other, 'page_todo', src(pageId, nid))).toBeUndefined();
 		expect(rem.sourceInfo(me, 'page_todo', `${pageId}:bad`)).toBeUndefined();
+
+		// the narrow lookup also finds a to-do in a later top-level block
+		const p2 = pages.create(me, pages.createSchema.parse({ title: 'Two blocks' }));
+		pages.update(me, p2.id, { doc: doc(para('intro'), list(todo(id(3), 'Second block'))) });
+		expect(rem.sourceInfo(me, 'page_todo', src(p2.id, id(3)))?.title).toBe('Second block');
 	});
 
 	it('C2 add/list/remove work on page_todo and the existing rule checks still apply', () => {
@@ -112,6 +117,67 @@ describe('card 30 · reminders on page to-dos', () => {
 		expect(row(a.id)?.status).toBe('scheduled');
 	});
 
+	it('C4 C6 a tick-cancel stays cancelled through recalcOwner and a trash/restore round; unticking does not restore it', () => {
+		const a = mkPage({ id: id(1), t: 'Tick me' });
+		const b = mkPage({ id: id(2), t: 'Keep me' });
+		const c = pages.create(me, pages.createSchema.parse({ title: 'Loose page' }));
+		// the trash/restore recalc uses the real clock: keep both instants in its future too
+		const real = Date.now();
+		const dueTick = new Date(real + 3_600_000).toISOString();
+		const dueKeep = new Date(real + 2 * 3_600_000).toISOString();
+		const ticked = rem.add(me, 'page_todo', src(a, id(1)), { at: dueTick }, NOW);
+		const keep = rem.add(me, 'page_todo', src(b, id(2)), { at: dueKeep }, NOW);
+
+		pages.updateWithTodoReminders(me, a, { doc: doc(list(todo(id(1), 'Tick me', true))) });
+		expect(row(ticked.id)?.status).toBe('cancelled');
+
+		// any recalc (undo / another source / trash) must not resurrect it
+		rem.recalcOwner(me, NOW);
+		expect(row(ticked.id)?.status).toBe('cancelled');
+		expect(rem.upcoming(me, Date.now()).map((r) => r.id)).not.toContain(ticked.id);
+
+		const batch = pages.trash(me, c.id).batch;
+		pages.restoreTrashed(me, batch);
+		rem.recalcOwner(me, NOW);
+		expect(row(ticked.id)?.status).toBe('cancelled');
+		expect(rem.upcoming(me, Date.now()).map((r) => r.id)).not.toContain(ticked.id);
+		// the untouched to-do's reminder is unaffected
+		expect(row(keep.id)?.status).toBe('scheduled');
+		expect(rem.upcoming(me, Date.now()).map((r) => r.id)).toContain(keep.id);
+
+		// unticking must not restore it either (D-V4-46)
+		pages.updateWithTodoReminders(me, a, { doc: doc(list(todo(id(1), 'Tick me', false))) });
+		rem.recalcOwner(me, NOW);
+		expect(row(ticked.id)?.status).toBe('cancelled');
+		expect(rem.upcoming(me, Date.now()).map((r) => r.id)).not.toContain(ticked.id);
+	});
+
+	it('C4 a plain pages.update (no toast caller) cancels a tick without leaving an invisible undo entry', () => {
+		const pageId = mkPage({ id: id(1), t: 'Tick me' });
+		const r = rem.add(me, 'page_todo', src(pageId, id(1)), { at: SOON }, NOW);
+		const before = (handle().sqlite.prepare(`SELECT count(*) AS n FROM undo_actions`).get() as { n: number })
+			.n;
+		pages.update(me, pageId, { doc: doc(list(todo(id(1), 'Tick me', true))) });
+		expect(row(r.id)?.status).toBe('cancelled');
+		expect((handle().sqlite.prepare(`SELECT count(*) AS n FROM undo_actions`).get() as { n: number }).n).toBe(
+			before,
+		);
+	});
+
+	it('C5 a save with no block ids at all (stale client) must not cancel the page to-dos', () => {
+		const pageId = mkPage({ id: id(1), t: 'Buy milk' });
+		const r = rem.add(me, 'page_todo', src(pageId, id(1)), { at: SOON }, NOW);
+		// a pre-card editor's doc: the same to-do, but no block ids anywhere
+		const stale = doc({
+			type: 'taskList',
+			content: [{ type: 'taskItem', attrs: { checked: false }, content: [para('Buy milk')] }],
+		});
+		const saved = pages.updateWithTodoReminders(me, pageId, { doc: stale });
+		expect(saved.todoCancelled).toBeUndefined();
+		expect(saved.undo).toBeUndefined();
+		expect(row(r.id)?.status).toBe('scheduled');
+	});
+
 	it('C5 a deleted to-do (or its list) is cancelled on the next save, not deleted; an untouched one stays', () => {
 		const pageId = mkPage({ id: id(1), t: 'Keep me' }, { id: id(2), t: 'Delete me' });
 		const keep = rem.add(me, 'page_todo', src(pageId, id(1)), { at: SOON }, NOW);
@@ -125,7 +191,13 @@ describe('card 30 · reminders on page to-dos', () => {
 		expect(rem.list(me, 'page_todo', src(pageId, id(2)))).toEqual([]);
 
 		// the whole list goes: the surviving item's reminder is cancelled too
-		const all = pages.updateWithTodoReminders(me, pageId, { doc: doc(para('no to-dos now')) });
+		const all = pages.updateWithTodoReminders(me, pageId, {
+			doc: doc({
+				type: 'paragraph',
+				attrs: { id: 'p0000001' },
+				content: [{ type: 'text', text: 'no to-dos now' }],
+			}),
+		});
 		expect(all.todoCancelled).toEqual([id(1)]);
 		expect(row(keep.id)?.status).toBe('cancelled');
 		expect(handle().sqlite.prepare(`SELECT count(*) AS n FROM reminders`).get()).toEqual({ n: 2 }); // rows kept

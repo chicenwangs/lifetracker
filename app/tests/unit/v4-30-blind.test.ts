@@ -233,7 +233,12 @@ describe('C5 the page-save diff', () => {
 		const a = nid();
 		save(p.id, list(todo(a, 'Inside a list')));
 		const r = add(me, p.id, a);
-		const res = save(p.id, para('the list is gone'));
+		// a current client's doc still carries a block id on the remaining paragraph
+		const res = save(p.id, {
+			type: 'paragraph',
+			attrs: { id: 'p0000001' },
+			content: [{ type: 'text', text: 'the list is gone' }],
+		});
 		expect(res.todoCancelled).toEqual([a]);
 		expect(reminder(r.id)?.status).toBe('cancelled');
 	});

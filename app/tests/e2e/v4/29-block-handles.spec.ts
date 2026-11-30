@@ -518,6 +518,40 @@ test('C8 a database block is atomic: one handle for the block, none inside it, a
 	await expect(page.locator('.pm section[data-db]')).toHaveCount(1);
 });
 
+test('C1 C8 the blank paragraph TrailingNode appends after a last non-paragraph block gets no handle', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Handles trailing ${stamp()}`);
+	const made = await api(page, 'POST', '/api/databases', { pageId: id, title: `Trailing db ${stamp()}` });
+	expect(made.s).toBe(201);
+	const databaseId = (made.j as { database: { id: string } }).database.id;
+	const seeded = await api(page, 'PATCH', `/api/pages/${id}`, {
+		doc: {
+			type: 'doc',
+			content: [
+				{ type: 'paragraph', attrs: { id: 'p0000001' }, content: [{ type: 'text', text: 'Before' }] },
+				{ type: 'database', attrs: { id: 'dbblock1', databaseId } },
+			],
+		},
+	});
+	expect(seeded.s).toBe(200);
+	await page.goto(`/pages/${id}`);
+	await expect(page.locator('.gutter .bh')).toHaveCount(2);
+
+	// a doc change makes StarterKit's TrailingNode append its synthetic paragraph after the database
+	await page.locator('.pm > p', { hasText: 'Before' }).click();
+	await page.keyboard.press('End');
+	await page.keyboard.type('x');
+	await page.keyboard.press('Backspace');
+	await expect(blocks(page)).toHaveCount(3);
+	const tags = await blocks(page).evaluateAll((ns) => ns.map((n) => n.tagName));
+	expect(tags).toEqual(['P', 'DIV', 'P']);
+	await expect(page.locator('.pm > p').last()).toHaveText('');
+	// still two handles: the trailing blank paragraph is not a block target
+	await expect(page.locator('.gutter .bh')).toHaveCount(2);
+	await expect(handleAt(page, 2)).toHaveCount(0);
+});
+
 test('C11 an empty page shows its prompt and no handle; a view-only page renders no handle, menu or selection', async ({
 	page,
 	browser,

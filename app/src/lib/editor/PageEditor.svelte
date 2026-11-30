@@ -42,7 +42,7 @@
 		type SlashItem,
 	} from './extensions.svelte';
 	import { TURN_KINDS, extendSelection, selectRange, toggleBlock, type TurnKind } from './block-select';
-	import { todoSourceId } from './block-ids';
+	import { todoSourceId } from '$lib/block-ids';
 	import type { PageDTO, ReminderDTO, UndoRef } from '$lib/types';
 
 	let {
@@ -223,7 +223,7 @@
 		i: number,
 		state: EditorState | undefined = editor?.state,
 	): { id: string; text: string } | null {
-		if (!state) return null;
+		if (!state || i < 0 || i >= state.doc.childCount) return null;
 		const block = state.doc.child(i);
 		if (!block || block.type.name !== 'taskList') return null;
 		let hit: { id: string; text: string } | null = null;
@@ -251,7 +251,7 @@
 		if (!e) return null;
 		let out: string | null = null;
 		e.state.doc.descendants((n) => {
-			if (out || n.type.name !== 'taskItem' || n.attrs.id !== nodeId || n.attrs.checked) return;
+			if (out || n.type.name !== 'taskItem' || n.attrs.id !== nodeId) return;
 			out = (n.textContent || '').trim().slice(0, 120) || 'To-do';
 		});
 		return out;
