@@ -1,17 +1,20 @@
 <!-- Database block (FEATURES PG-DB / PG-RECORDS / PG-VIEWS, wireframes Database + MDb / M-DB1): view tabs (each view's
-     type decides the layout — Table or Board), filter + sort pills, Columns, the table with in-place cells or the
-     board (BoardView.svelte), column menu, new record. Phone (≤700 px) = cards, or one board column at a time.
+     type decides the layout — Table, Board, Calendar or Gallery), filter + sort pills, Columns, the table with
+     in-place cells or the board (BoardView.svelte), calendar (CalendarView.svelte) or gallery (GalleryView.svelte),
+     column menu, new record. Phone (≤700 px) = cards, or one board column at a time.
      Every action has a button or field: a board card also drags on desktop. -->
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { askConfirm, askText } from '$lib/client/dialog.svelte';
 	import { goto } from '$app/navigation';
 	import { del, get, patch, post, ApiError } from '$lib/client/api';
 	import { showError } from '$lib/client/toast.svelte';
-	import { asText, boardDefaults, dateProps, NO_VALUE_OPS, OP_LABEL, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
+	import { asText, boardDefaults, cardDefaults, dateProps, NO_VALUE_OPS, OP_LABEL, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
 	import type { DatabaseDTO, DbProp, DbRow } from '$lib/types';
 	import BoardView from './BoardView.svelte';
 	import CalendarView from './CalendarView.svelte';
 	import DbCell from './DbCell.svelte';
+	import GalleryView from './GalleryView.svelte';
 
 	let { databaseId, access = 'view' }: { databaseId: string; access?: 'owner' | 'edit' | 'view' } = $props();
 	// D-V4-35: only the page owner may change the schema or a view (those routes are owner-scoped); an edit
@@ -29,11 +32,12 @@
 		gallery: '▧',
 		list: '☰',
 	};
-	// D-V4-35: the picker offered Table and Board; card 24 adds Calendar (card 25 adds Gallery)
+	// D-V4-35: the picker offered Table and Board; card 24 adds Calendar, card 25 Gallery
 	const NEW_VIEW_TYPES = [
 		{ type: 'table' as const, label: 'Table' },
 		{ type: 'board' as const, label: 'Board' },
 		{ type: 'calendar' as const, label: 'Calendar' },
+		{ type: 'gallery' as const, label: 'Gallery' },
 	];
 
 	let d = $state<DatabaseDTO | null>(null);
@@ -43,9 +47,13 @@
 	let nf = $state<{ prop: string; op: string; value: string }>({ prop: '', op: '', value: '' });
 	let ns = $state<{ prop: string; dir: 'asc' | 'desc' }>({ prop: '', dir: 'asc' });
 	let np = $state('');
-	let nv = $state<{ type: 'table' | 'board' | 'calendar'; name: string }>({ type: 'table', name: '' });
+	let nv = $state<{ type: 'table' | 'board' | 'calendar' | 'gallery'; name: string }>({
+		type: 'table',
+		name: '',
+	});
 	// a view config save is one whole config: two picks fired at once would race and drop the first
 	let saving = $state(false);
+	let online = $state(true);
 
 	const view = $derived(d?.views.find((v) => v.id === d?.viewId));
 	const cfg = $derived<ViewConfig>(view?.config ?? {});
@@ -63,6 +71,9 @@
 	const bset = $derived(d ? boardDefaults(d.props, cfg) : { groupBy: '', cardProps: [] as string[] });
 	const selectProps = $derived(d?.props.filter((p) => p.type === 'select') ?? []);
 	const showProps = $derived(d?.props.filter((p) => p.type !== 'title') ?? []);
+	// gallery (card 25): the same two Card shows properties; size S / M / L, M when none is saved
+	const cardShows = $derived(d ? cardDefaults(d.props, cfg) : []);
+	const cardSize = $derived<'s' | 'm' | 'l'>(cfg.cardSize ?? 'm');
 	// calendar (card 24): date properties only; a configured id that is no longer a date property is "gone"
 	const dateCols = $derived(dateProps(d?.props ?? []));
 	const dateCol = $derived(cfg.dateProp ?? dateCols[0]?.id ?? '');
@@ -71,13 +82,13 @@
 	async function load(viewId: string | undefined = d?.viewId) {
 		try {
 			const q = viewId ? `&view=${viewId}` : '';
-			// C10: a board or calendar asks for the 500-row cap (the table keeps 100 + Load more)
+			// C10: a board, calendar or gallery asks for the 500-row cap (the table keeps 100 + Load more)
 			const vt = viewId ? d?.views.find((v) => v.id === viewId)?.type : undefined;
-			const want = vt === 'board' || vt === 'calendar' ? 500 : 100;
+			const want = vt === 'board' || vt === 'calendar' || vt === 'gallery' ? 500 : 100;
 			d = (await get<{ database: DatabaseDTO }>(`/api/databases/${databaseId}?limit=${want}${q}`)).database;
-			// a default view that is a board/calendar (its Table view was deleted): one more ask, once
+			// a default view that is a board/calendar/gallery (its Table view was deleted): one more ask, once
 			const first = d.views.find((v) => v.id === d?.viewId);
-			const cap = first?.type === 'board' || first?.type === 'calendar';
+			const cap = first?.type === 'board' || first?.type === 'calendar' || first?.type === 'gallery';
 			if (want < 500 && cap && d.rows.length < d.total)
 				d = (await get<{ database: DatabaseDTO }>(`/api/databases/${databaseId}?limit=500${q}`)).database;
 		} catch (e) {
@@ -99,6 +110,16 @@
 	$effect(() => {
 		void databaseId;
 		void load('');
+	});
+	onMount(() => {
+		const set = () => (online = navigator.onLine);
+		set();
+		addEventListener('online', set);
+		addEventListener('offline', set);
+		return () => {
+			removeEventListener('online', set);
+			removeEventListener('offline', set);
+		};
 	});
 
 	async function run(f: () => Promise<unknown>, reload = true) {
@@ -149,7 +170,7 @@
 		}, false);
 	}
 	function setCard(i: number, v: string) {
-		const next = [...bset.cardProps];
+		const next = [...cardShows];
 		const j = next.indexOf(v); // picking the other slot's property swaps the two
 		if (j >= 0 && j !== i) next[j] = next[i] ?? '';
 		next[i] = v;
@@ -322,7 +343,7 @@
 				>
 			{/if}
 			<span class="grow"></span>
-			{#if (view?.type === 'board' || view?.type === 'calendar') && access !== 'edit'}
+			{#if (view?.type === 'board' || view?.type === 'calendar' || view?.type === 'gallery') && access !== 'edit'}
 				<button
 					type="button"
 					class="soft"
@@ -395,9 +416,17 @@
 			{/if}
 			<span class="grow"></span>
 			{#if writable}
-				<button type="button" class="btn sm primary" onclick={addRecord}>New record</button>
+				<button
+					type="button"
+					class="btn sm primary"
+					disabled={view?.type === 'gallery' && !online}
+					onclick={addRecord}>New record</button
+				>
 			{/if}
 		</div>
+		{#if view?.type === 'gallery' && !online}
+			<p class="hint" role="status">You're offline</p>
+		{/if}
 
 		{#if panel === 'filter'}
 			{@const fp = prop(nf.prop)}
@@ -524,7 +553,13 @@
 				</div>
 				<input
 					aria-label="View name"
-					placeholder={nv.type === 'board' ? 'Board' : nv.type === 'calendar' ? 'Calendar' : 'Table'}
+					placeholder={nv.type === 'board'
+						? 'Board'
+						: nv.type === 'calendar'
+							? 'Calendar'
+							: nv.type === 'gallery'
+								? 'Gallery'
+								: 'Table'}
 					maxlength="60"
 					bind:value={nv.name}
 				/>
@@ -586,6 +621,42 @@
 					{/if}
 				{/if}
 			</div>
+		{:else if panel === 'settings' && view?.type === 'gallery'}
+			<div class="panel col vset" role="group" aria-label="View settings">
+				<label
+					>Card size
+					<select
+						aria-label="Card size"
+						disabled={!owner || saving}
+						value={cardSize}
+						onchange={(e) => saveView({ ...cfg, cardSize: e.currentTarget.value as 's' | 'm' | 'l' })}
+					>
+						<option value="s">S</option>
+						<option value="m">M</option>
+						<option value="l">L</option>
+					</select>
+				</label>
+				<label
+					>Card shows
+					<select
+						aria-label="Card shows 1"
+						disabled={!owner || saving}
+						value={cardShows[0] ?? ''}
+						onchange={(e) => setCard(0, e.currentTarget.value)}
+					>
+						{#each showProps as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+					</select>
+					<select
+						aria-label="Card shows 2"
+						disabled={!owner || saving}
+						value={cardShows[1] ?? ''}
+						onchange={(e) => setCard(1, e.currentTarget.value)}
+					>
+						<option value="">None</option>
+						{#each showProps as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+					</select>
+				</label>
+			</div>
 		{/if}
 
 		{#if view?.type === 'board'}
@@ -631,6 +702,8 @@
 					{/if}
 				</div>
 			{/if}
+		{:else if view?.type === 'gallery'}
+			<GalleryView db={d} cardProps={cardShows} size={cardSize} {canOpen} onopen={openRecord} />
 		{:else}
 			<div class="scroll">
 				<table>
@@ -770,7 +843,7 @@
 				{/if}
 			</div>
 		{/if}
-		{#if (view?.type === 'board' || view?.type === 'calendar') && d.rows.length < d.total}
+		{#if (view?.type === 'board' || view?.type === 'calendar' || view?.type === 'gallery') && d.rows.length < d.total}
 			<p class="hint">Showing {d.rows.length} of {d.total}</p>
 		{/if}
 	</section>

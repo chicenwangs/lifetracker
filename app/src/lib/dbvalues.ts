@@ -115,8 +115,21 @@ export function groupRows<T extends { values: Record<string, unknown> }>(
 	return [...cols, none];
 }
 
-/** board settings when the view config has none: first select property, first two non-title properties.
- *  A config that carries `cardProps` is kept as written (one pick = the second slot set to "None"; never pad it). */
+/** the two properties a board or gallery card shows: the config's `cardProps` when present, else the
+ *  first two non-title properties. A config with one pick is kept as written (never padded). */
+export function cardDefaults<P extends { id: string; type: PropType }>(
+	props: P[],
+	cfg: ViewConfig,
+): string[] {
+	const kept = (cfg.cardProps ?? []).filter((id) => props.some((p) => p.id === id && p.type !== 'title'));
+	if (cfg.cardProps) return [...new Set(kept)];
+	return props
+		.filter((p) => p.type !== 'title')
+		.map((p) => p.id)
+		.slice(0, 2);
+}
+
+/** board settings when the view config has none: first select property, first two non-title properties. */
 export function boardDefaults<P extends { id: string; type: PropType }>(
 	props: P[],
 	cfg: ViewConfig,
@@ -125,11 +138,11 @@ export function boardDefaults<P extends { id: string; type: PropType }>(
 		props.find((p) => p.id === cfg.groupBy && p.type === 'select')?.id ??
 		props.find((p) => p.type === 'select')?.id ??
 		'';
-	const kept = (cfg.cardProps ?? []).filter((id) => props.some((p) => p.id === id && p.type !== 'title'));
-	if (cfg.cardProps) return { groupBy, cardProps: [...new Set(kept)] };
-	const rest = props.filter((p) => p.type !== 'title').map((p) => p.id);
-	return { groupBy, cardProps: rest.slice(0, 2) };
+	return { groupBy, cardProps: cardDefaults(props, cfg) };
 }
+
+/** gallery (card 25): the base card width per size (DESIGN §2.7 line 120); phone caps it at two columns */
+export const CARD_WIDTHS: Record<'s' | 'm' | 'l', number> = { s: 180, m: 240, l: 320 };
 
 const empty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
 

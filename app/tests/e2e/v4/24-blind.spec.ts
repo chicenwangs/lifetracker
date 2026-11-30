@@ -264,12 +264,16 @@ test('C1 desktop: + offers Calendar, the view and its Date property setting surv
 	await expect(dbSection()).toBeVisible();
 	await expect(page.getByRole('tab')).toHaveCount(1); // only the default Table so far
 
-	// the picker built in card 23 now lists Calendar too (gallery is card 25)
+	// the picker built in card 23 now lists Calendar and Gallery (card 25)
 	await page.getByRole('button', { name: 'New view' }).click();
 	const panel = page.getByRole('group', { name: 'New view' });
 	await expect(panel).toBeVisible();
-	expect(await panel.locator('.types button').allInnerTexts()).toEqual(['Table', 'Board', 'Calendar']);
-	await expect(panel.getByText(/Gallery/)).toHaveCount(0);
+	expect(await panel.locator('.types button').allInnerTexts()).toEqual([
+		'Table',
+		'Board',
+		'Calendar',
+		'Gallery',
+	]);
 	await panel.locator('.types button').filter({ hasText: 'Calendar' }).click();
 	await panel.getByLabel('View name').fill('Blind24 Cal');
 	await panel.getByRole('button', { name: 'Add view' }).click();

@@ -142,7 +142,7 @@ test('C1 + opens a Table · Board picker; the chosen type is stored and the tab 
 	await expect(pick.getByRole('button', { name: 'Table' })).toBeVisible();
 	await expect(pick.getByRole('button', { name: 'Board' })).toBeVisible();
 	await expect(pick.getByRole('button', { name: 'Calendar' })).toBeVisible(); // card 24 joins the picker
-	await expect(pick.getByRole('button')).toHaveCount(4); // Table, Board, Calendar, Add view
+	await expect(pick.getByRole('button')).toHaveCount(5); // Table, Board, Calendar, Gallery, Add view
 	await expect(pick.getByLabel('View name')).toBeVisible();
 	await pick.getByRole('button', { name: 'Board' }).click();
 	await pick.getByLabel('View name').fill('Board');
