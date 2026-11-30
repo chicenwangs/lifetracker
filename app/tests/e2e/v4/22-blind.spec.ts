@@ -379,14 +379,18 @@ test('C3 desktop: exactly one Make/Stop row directly after Duplicate, the label 
 // ---- C4 ----------------------------------------------------------------------------------------------------
 test('C4 desktop: New page ▾ is Blank page first + From template ▸, the empty copy, then the template rows', async () => {
 	let m = await openNewPageMenu();
-	expect(await m.getByRole('menuitem').allInnerTexts()).toEqual(['Blank page', 'From template ▸']);
+	expect(await m.getByRole('menuitem').allInnerTexts()).toEqual([
+		'Blank page',
+		'From template ▸',
+		'Starter templates ▸',
+	]);
 	await m.getByRole('menuitem', { name: 'From template ▸' }).click();
 	const sub = page.getByRole('menu', { name: 'Templates' });
 	await expect(sub).toBeVisible();
 	await expect(sub.getByText(EMPTY, { exact: true })).toBeVisible();
 	expect(await sub.getByRole('menuitem').count()).toBe(0);
-	// only the two rows ship here (starter templates and Markdown import are later cards)
-	await expect(m.getByText(/Starter templates|Import Markdown/)).toHaveCount(0);
+	// the three rows above ship here; Markdown import is a later card
+	await expect(m.getByText(/Import Markdown/)).toHaveCount(0);
 
 	// Blank page creates and opens one
 	const blank = page.waitForResponse(
