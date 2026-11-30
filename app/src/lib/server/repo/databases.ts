@@ -340,7 +340,7 @@ export const viewPatchSchema = z
 	.strict();
 
 /** filters must name a real property + an operator valid for its type (no raw columns or SQL from the client) */
-function checkConfig(dbId: string, c: ViewConfig) {
+function checkConfig(dbId: string, c: ViewConfig, type: DbView['type']) {
 	const ps = props(dbId);
 	for (const f of c.filters ?? []) {
 		const p = ps.find((x) => x.id === f.prop);
@@ -351,8 +351,13 @@ function checkConfig(dbId: string, c: ViewConfig) {
 	if (c.sort && !ps.some((p) => p.id === c.sort?.prop)) bad('unknown sort property');
 	if (c.groupBy && ps.find((p) => p.id === c.groupBy)?.type !== 'select')
 		bad('Board groups by a select property.');
-	for (const id of c.cardProps ?? []) if (!ps.some((p) => p.id === id)) bad('unknown card property');
-	if (c.dateProp && !ps.some((p) => p.id === c.dateProp)) bad('unknown date property');
+	if (c.cardProps)
+		for (const id of c.cardProps) if (!ps.some((p) => p.id === id)) bad('unknown card property');
+	// only the calendar reads dateProp: another view type ignores it (a stale key stays harmless)
+	if (type === 'calendar' && c.dateProp) {
+		const p = ps.find((x) => x.id === c.dateProp);
+		if (!p || p.type !== 'date') bad('Calendar needs a date property.');
+	}
 }
 
 export function addView(ownerId: string, dbId: string, name: string, type: DbView['type'] = 'table'): DbView {
@@ -363,9 +368,10 @@ export function addView(ownerId: string, dbId: string, name: string, type: DbVie
 	return { id, name, type, config: {} };
 }
 export function patchView(ownerId: string, viewId: string, p: z.infer<typeof viewPatchSchema>): void {
-	const v = db().prepare(`SELECT v.* FROM database_views v JOIN page_databases d ON d.id = v.database_id WHERE v.id = ? AND d.owner_id = ?`).get(viewId, ownerId) as { database_id: string; name: string; config_json: string } | undefined; // prettier-ignore
+	const v = db().prepare(`SELECT v.* FROM database_views v JOIN page_databases d ON d.id = v.database_id WHERE v.id = ? AND d.owner_id = ?`).get(viewId, ownerId) as { database_id: string; name: string; config_json: string; view_type: DbView['type'] } | undefined; // prettier-ignore
 	if (!v) notFound();
-	if (p.config) checkConfig((v as { database_id: string }).database_id, p.config);
+	if (p.config)
+		checkConfig((v as { database_id: string }).database_id, p.config, v?.view_type as DbView['type']);
 	db().prepare(`UPDATE database_views SET name = ?, config_json = ? WHERE id = ?`).run(p.name ?? v?.name, p.config ? JSON.stringify(p.config) : v?.config_json, viewId); // prettier-ignore
 }
 export function deleteView(ownerId: string, viewId: string): void {

@@ -18,9 +18,10 @@ export default defineConfig({
 	outputDir: 'test-results/run',
 	workers: 1,
 	fullyParallel: false,
-	timeout: 60_000,
-	// CI shards run 4-way: one retry absorbs a timing flake; the local gate keeps 0 retries and is the authority
-	retries: process.env.CI ? 1 : 0,
+	// D-V4-57: CI (4-way shards + argon2 logins) gets generous waits and 2 retries; the local gate stays 5 s/60 s/0
+	timeout: process.env.CI ? 90_000 : 60_000,
+	expect: { timeout: process.env.CI ? 10_000 : 5_000 },
+	retries: process.env.CI ? 2 : 0,
 	reporter: [['list']],
 	use: {
 		baseURL: `http://localhost:${PORT}`,
