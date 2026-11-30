@@ -13,6 +13,8 @@ export const load: PageServerLoad = ({ locals, params }) => {
 		// a record's page shows its values above the editor (PG-RECORDS: same identity, not a copy)
 		return {
 			page: pages.get(owner, params.id, true, uid),
+			// card 28 (D-V4-44): does this page have descendants the viewer can open? drives the subtree export row
+			exportChildren: pages.exportDescendants(owner, params.id, uid).length,
 			// card 20: the panel paints with the page, viewer-filtered (no client fetch)
 			backlinks: pages.backlinks(owner, params.id, uid),
 			record: rec && { ...rec, ...dbs.getRecord(owner, rec.recordId) },

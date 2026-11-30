@@ -1,5 +1,6 @@
-<!-- One page: breadcrumbs, title, ⋯ menu (pin, move, archive, delete, copy link), "Archived · Restore" bar, editor. -->
+<!-- One page: breadcrumbs, title, ⋯ menu (pin, move, export markdown, archive, delete, copy link), "Archived · Restore" bar, editor. -->
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { backCloses } from '$lib/client/layers';
 	import { goto } from '$app/navigation';
 	import { invalidateAll, refreshing } from '$lib/client/refresh';
@@ -34,12 +35,28 @@
 	let iconOpen = $state(false);
 	let localOpen = $state(false);
 	let importing = $state(false);
+	let exporting = $state(false);
+	let online = $state(true);
+	let mdExport = $state<string | null>(null);
 	let duping = $state(false);
 	let templating = $state(false);
 	let iconBtn: HTMLButtonElement | undefined = $state();
 	let menuBtn: HTMLButtonElement | undefined = $state();
 	const mine = $derived(pg.access === 'owner');
 	const canEdit = $derived(pg.access !== 'view');
+	// card 28 (D-V4-44): a page with accessible children exports its subtree as one file; the server counts them
+	// (a shared page's independently shared child and an archived/template subtree count too)
+	const hasChildren = $derived((data.exportChildren ?? 0) > 0);
+	onMount(() => {
+		const set = () => (online = navigator.onLine);
+		set();
+		addEventListener('online', set);
+		addEventListener('offline', set);
+		return () => {
+			removeEventListener('online', set);
+			removeEventListener('offline', set);
+		};
+	});
 	// new page opened: take its title; a reload of the same page keeps what is being typed
 	let shownId = '';
 	// card 26 C7: the starter hint shows once, right after creation; consumed so a reload or later visit drops it
@@ -108,6 +125,50 @@
 			return queueTitleSave();
 		}
 		return titleChain;
+	}
+
+	/** card 28 (D-V4-44): build the file server-side (nothing is written) then download it, or show it on the phone.
+	 *  The whole body arrives before the download starts, so an error is a toast and never a partial file. */
+	async function exportMarkdown() {
+		if (exporting || !online) return;
+		exporting = true;
+		menu = false;
+		try {
+			const res = await fetch(`/api/pages/${pg.id}/export${hasChildren ? '?tree=1' : ''}`, {
+				credentials: 'same-origin',
+			});
+			if (!res.ok) {
+				const data = (await res.json().catch(() => ({}))) as {
+					error?: { code?: string; message?: string };
+				};
+				throw new ApiError(
+					res.status,
+					data.error?.code ?? 'error',
+					data.error?.message ?? `Request failed (${res.status})`,
+				);
+			}
+			const body = await res.text();
+			if (phone) {
+				mdExport = body; // the phone shows it in a BottomSheet with Copy
+				return;
+			}
+			const disp = res.headers.get('content-disposition') ?? '';
+			const star = /filename\*=UTF-8''([^;]+)/i.exec(disp);
+			const plain = /filename="([^"]+)"/i.exec(disp);
+			const name = star ? decodeURIComponent(star[1] ?? '') : (plain?.[1] ?? `${pg.title || 'Untitled'}.md`);
+			const url = URL.createObjectURL(new Blob([body], { type: 'text/markdown;charset=utf-8' }));
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = name;
+			document.body.append(a);
+			a.click();
+			a.remove();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+		} catch (e) {
+			showError(!navigator.onLine ? new ApiError(0, 'offline', "You're offline. Not saved.") : e);
+		} finally {
+			exporting = false;
+		}
 	}
 
 	// card 16 (D-V4-22): the icon is its own journaled mutation; the editor keeps its text and revision
@@ -352,6 +413,7 @@
 				onclick={() => (menu = !menu)}>⋯</button
 			>
 			{#snippet pageActions(mobile: boolean)}
+				{#if !online}<p class="menuhint" role="status">You're offline</p>{/if}
 				{#if mobile && canEdit}
 					<button role="menuitem" type="button" onclick={() => ((menu = false), (iconOpen = true))}
 						>Add icon</button
@@ -400,6 +462,11 @@
 						(menu = false),
 						showToast('Link copied')
 					)}>Copy link</button
+				>
+				<!-- card 28 (DESIGN §2.6 line 100): its own group, offered on a view-only share and archived pages -->
+				<div class="rule" role="separator"></div>
+				<button role="menuitem" type="button" disabled={exporting || !online} onclick={() => exportMarkdown()}
+					>{hasChildren ? 'Export with sub-pages (.md)' : 'Export Markdown'}</button
 				>
 				{#if mine && !rec}
 					<!-- card 27 (DESIGN §2.6 line 109): its own last group, before the archive/trash rows -->
@@ -473,6 +540,19 @@
 		{/if}
 		{#if importing}
 			<MarkdownImport {tree} currentId={pg.id} onclose={() => (importing = false)} />
+		{/if}
+		{#if mdExport !== null}
+			<!-- card 28 C9 (D-V4-44): the phone shows the Markdown with Copy; Back closes the sheet first -->
+			<BottomSheet label="Markdown" onclose={() => (mdExport = null)}>
+				<div class="mdsheet">
+					<pre class="mdtext">{mdExport}</pre>
+					<button
+						class="btn primary"
+						type="button"
+						onclick={() => navigator.clipboard?.writeText(mdExport ?? '')}>Copy</button
+					>
+				</div>
+			</BottomSheet>
 		{/if}
 		{#if moving}
 			<div class="moveto">
@@ -788,6 +868,37 @@
 		height: 1px;
 		margin: 4px 6px;
 		background: var(--rule);
+	}
+	/* card 28: the offline helper inside the page menu / sheet, and the phone Markdown preview */
+	.menuhint {
+		margin: 2px 10px;
+		font-size: 12px;
+		color: var(--quiet);
+	}
+	.mdsheet {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+	.mdtext {
+		margin: 0;
+		padding: 10px;
+		max-height: 60dvh;
+		overflow: auto;
+		white-space: pre-wrap;
+		word-break: break-word;
+		background: var(--ground);
+		border-radius: 8px;
+		font-size: 12.5px;
+		color: var(--ink);
+	}
+	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		.mdsheet .btn {
+			min-height: 48px;
+		}
+		.mdtext {
+			font-size: 13px;
+		}
 	}
 	.menu button:disabled {
 		opacity: 0.55;

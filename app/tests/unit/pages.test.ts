@@ -4,6 +4,7 @@ import { freshDb } from './helpers';
 import { handle } from '../../src/lib/server/db';
 import * as usersRepo from '../../src/lib/server/repo/users';
 import * as pages from '../../src/lib/server/repo/pages';
+import * as dbs from '../../src/lib/server/repo/databases';
 import * as keep from '../../src/lib/server/repo/keep';
 import { search } from '../../src/lib/server/search';
 import { undo, undoable } from '../../src/lib/server/undo';
@@ -200,6 +201,26 @@ describe('Pages', () => {
 		const theirs = pages.create(other, { parentId: null, title: 'Alpha' });
 		expect([...pages.idsByTitle(me, ['Alpha'])]).toEqual([['Alpha', a.id]]);
 		expect(theirs.title).toBe('Alpha');
+	});
+
+	it('card 28: descendants are depth-first in sibling position order (the export order)', () => {
+		const a = page('A');
+		const b = page('B', a.id);
+		const c = page('C', a.id);
+		const d = page('D', b.id);
+		expect(pages.descendants(me, a.id)).toEqual([b.id, d.id, c.id]);
+		expect(pages.descendants(me, d.id)).toEqual([]);
+		expect(pages.descendants(me, b.id)).toEqual([d.id]);
+	});
+
+	it('card 28: a database record page is not a descendant to export', () => {
+		const host = page('DB host');
+		const created = dbs.create(me, { pageId: host.id, title: 'DB' });
+		const record = dbs.addRecord(me, created.id);
+		const recordPage = dbs.recordPage(me, record.id);
+		const real = page('Real child', host.id);
+		expect(pages.descendants(me, host.id)).toEqual([real.id]);
+		expect(recordPage).toMatch(/^pg_/);
 	});
 
 	it("PAGE-022b / KEEP-019: A can't find or open B's page or note (no title, no snippet)", () => {
