@@ -59,12 +59,17 @@ const itemStatus = (id: string) =>
 	);
 
 const centreOf = async (el: Locator) => {
+	// a retried/repeated run leaves earlier rows on the same day: scroll the target into view before touching it
+	await el.evaluate((n) => n.scrollIntoView({ block: 'center' }));
 	const b = (await el.boundingBox())!;
 	return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 };
 const tap = (p: { x: number; y: number }) => page.touchscreen.tap(Math.round(p.x), Math.round(p.y));
 /** the coordinate burst runs at 412x915; landscape uses each control's own box (cells clip rows there) */
 const phone = () => test.info().project.name === 'phone';
+/** every attempt gets its own fixtures: a retry runs on the same DB, so a fixed title would match two rows */
+const uniq = (base: string) =>
+	`${base} ${test.info().retry}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 /** three taps 30 ms apart on one point: the rest of the burst must be absorbed (the #379 repro is 20-60 ms) */
 async function burst(sq: Locator) {
@@ -89,8 +94,8 @@ function watch() {
 }
 
 test('C1 one transition per burst · C2 no unrelated row changes · C3 one request', async () => {
-	const target = `F379 target ${P}`;
-	const other = `F379 other ${P}`;
+	const target = uniq('F379 target');
+	const other = uniq('F379 other');
 	const id = await make(target, '09:00', DAY_BURST);
 	const otherId = await make(other, '10:00', DAY_BURST);
 	await page.goto(`/today?d=${DAY_BURST}`);
@@ -126,7 +131,7 @@ test('C1 one transition per burst · C2 no unrelated row changes · C3 one reque
 });
 
 test('C4 shield, then release: a tap at ~200 ms is absorbed, the square advances again after ~300 ms', async () => {
-	const title = `F379 release ${P}`;
+	const title = uniq('F379 release');
 	const id = await make(title, '09:00', DAY_RELEASE);
 	await page.goto(`/today?d=${DAY_RELEASE}`);
 	const row = page.getByRole('group', { name: title, exact: true });
@@ -162,7 +167,7 @@ test('C4 shield, then release: a tap at ~200 ms is absorbed, the square advances
 });
 
 test('C5 Undo after the shield restores the target; reachable; no Ctrl+Z wording on phone', async () => {
-	const title = `F379 undo ${P}`;
+	const title = uniq('F379 undo');
 	const id = await make(title, '09:00', DAY_UNDO);
 	await page.goto(`/today?d=${DAY_UNDO}`);
 	const sq = page.getByRole('group', { name: title, exact: true }).locator('button.sq');
@@ -182,7 +187,7 @@ test('C5 Undo after the shield restores the target; reachable; no Ctrl+Z wording
 });
 
 test('C6 phone path: 48 dp square, the row ⋯ path and Back unchanged, no desktop hints', async () => {
-	const title = `F379 path ${P}`;
+	const title = uniq('F379 path');
 	const id = await make(title, '09:00', DAY_PATH);
 	await page.goto(`/today?d=${DAY_PATH}`);
 	const row = page.getByRole('group', { name: title, exact: true });
@@ -216,8 +221,8 @@ test('C7 states: empty Today shows "Nothing planned.", no square, no shield rais
 });
 
 test('C7 states: a failed cycle shows the error toast and leaves every row at its server status', async () => {
-	const title = `F379 fail ${P}`;
-	const other = `F379 fail other ${P}`;
+	const title = uniq('F379 fail');
+	const other = uniq('F379 fail other');
 	const id = await make(title, '09:00', DAY_FAIL);
 	const otherId = await make(other, '10:00', DAY_FAIL);
 	await page.goto(`/today?d=${DAY_FAIL}`);
@@ -248,7 +253,7 @@ test('C7 states: a failed cycle shows the error toast and leaves every row at it
 });
 
 test('C8 other callers: a Home tick still commits once', async () => {
-	const title = `F379 home ${P}`;
+	const title = uniq('F379 home');
 	const id = await make(title, '10:00', DAY_HOME);
 	await page.goto(`/?desktop&m=${DAY_HOME.slice(0, 7)}&d=${DAY_HOME}`);
 	const sq = page.locator('.lt-chip', { hasText: title }).locator('.lt-sq');
@@ -270,7 +275,7 @@ test('C8 other callers: a Home tick still commits once', async () => {
 });
 
 test('C8 other callers: the item sheet tick commits once and follows before the refresh', async () => {
-	const title = `F379 sheet ${P}`;
+	const title = uniq('F379 sheet');
 	await page.evaluate(
 		async ([t, d]) => {
 			await fetch('/api/items', {
@@ -325,7 +330,7 @@ test('C9 sharing: a partner row has no square or ⋯ before and after a shielded
 		await page.locator('form.mode').getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
 
-		const username = `f379p${P === 'phone' ? 'a' : 'b'}`;
+		const username = `f379p${P === 'phone' ? 'a' : 'b'}${test.info().retry}${Date.now().toString(36).slice(-5)}`;
 		await p.goto('/signup');
 		await p.fill('#nu', username);
 		await p.fill('#dn', 'F379 Partner');
@@ -347,7 +352,7 @@ test('C9 sharing: a partner row has no square or ⋯ before and after a shielded
 		await expect(page.getByText("You can now see F379 Partner's calendar on Home and Week.")).toBeVisible();
 
 		// one partner item (Event is visible under the default share code) and one of mine on the same day
-		const partnerTitle = `F379 partner row ${P}`;
+		const partnerTitle = uniq('F379 partner row');
 		const partnerItemId = await p.evaluate(
 			async ([day, t]) => {
 				const r = await fetch('/api/items', {
@@ -359,7 +364,7 @@ test('C9 sharing: a partner row has no square or ⋯ before and after a shielded
 			},
 			[DAY_PARTNER, partnerTitle] as const,
 		);
-		const mine = `F379 partner mine ${P}`;
+		const mine = uniq('F379 partner mine');
 		const mineId = await make(mine, '09:00', DAY_PARTNER);
 
 		await page.goto(`/today?d=${DAY_PARTNER}`);
@@ -402,7 +407,7 @@ test('C10 desktop: a click still cycles once and the toast Undo works, no new co
 	});
 	const d = await ctx.newPage();
 	try {
-		const title = `F379 desktop ${P}`;
+		const title = uniq('F379 desktop');
 		await d.goto('/');
 		const id = await d.evaluate(
 			async ([t, day]) => {
