@@ -241,6 +241,29 @@ describe('card 27 · Markdown import', () => {
 		expect(count('pages')).toBe(0);
 	});
 
+	it('C7 a page that only overflows once its [[links]] become pageLink nodes is refused in the preview', () => {
+		page('A'); // so every [[A]] would resolve to a real pageLink on import
+		const src = '[[A]]'.repeat(20_000);
+		// the source and the marker document are under the cap; the stored pageLink document is not
+		const parsed = md.parseMarkdown('Many links.md', src);
+		expect(JSON.stringify(parsed.pages[0]!.doc).length).toBeLessThan(1_000_000);
+		const fail = (() => {
+			try {
+				md.previewMarkdown(me, 'Many links.md', src);
+			} catch (e) {
+				return e as Error & { code?: string };
+			}
+		})();
+		expect(fail?.message).toMatch(/too big to import/);
+		expect(fail?.message).toMatch(/1 MB/);
+		expect(fail?.code).toBe('too_large');
+		// the import refuses the same file up front and writes nothing
+		expect(() => md.importMarkdown(me, 'Many links.md', src, null)).toThrow(/too big to import/);
+		expect(count('pages')).toBe(1); // only the existing 'A'
+		expect(count('page_blocks')).toBe(0);
+		expect(count('page_links')).toBe(0);
+	});
+
 	it('C12 a zero-content file is refused; a file with only # headings is not empty', () => {
 		const empty = md.previewMarkdown(me, 'empty.md', '   \n\n   \n');
 		expect(empty).toMatchObject({ count: 0, empty: true, pages: [] });

@@ -510,24 +510,22 @@ test('C7 desktop: a page whose stored document exceeds the 1 MB cap is refused i
 	expect(nodes.find((n) => n.title === title)).toBeUndefined();
 });
 
-test('C7 desktop: when the write fails after the root page row exists, the whole tree is rolled back and the user sees the inline error', async () => {
+test('C7 desktop: a page that only overflows after its [[links]] become pageLink nodes is refused in the preview and leaves no root behind', async () => {
 	const host = await createPage(`Blind27 rollback host ${stamp}`);
 	const title = `Blind27 rollback ${stamp}`;
-	await createPage('A', null); // so [[A]] resolves and its pageLink nodes overflow the 1 MB stored-doc cap
+	await createPage('A', null); // so every [[A]] would resolve to a real pageLink
 	const source = '[[A]]'.repeat(20_000);
 	const dialog = await openImport(host);
 	await chooseFile(dialog, `${title}.md`, source);
-	await expectPreview(dialog, 1);
-	// the preview let it through (see the C7 preview test): the import must fail and leave no root behind
-	await dialog.getByRole('button', { name: 'Import 1 pages' }).click();
-	await expect(dialog.locator('.alert')).toContainText(/too big to save/i);
+	// the preview measures the stored document (a pageLink per [[link]]) and refuses it before Import
+	await expect(dialog.locator('.alert')).toContainText(/too big to import/i);
+	await expect(dialog.locator('.alert')).toContainText(/1 MB/);
+	await expect(dialog.getByRole('button', { name: /^Import / })).toHaveCount(0);
 	const nodes = await tree();
 	expect(
 		nodes.find((n) => n.title === title),
-		'the root row was rolled back',
+		'the refused page was never created',
 	).toBeUndefined();
-	const hostNode = nodes.find((n) => n.id === host);
-	expect(hostNode).toBeTruthy();
 	expect(nodes.filter((n) => n.parentId === host)).toHaveLength(0);
 });
 

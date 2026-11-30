@@ -361,22 +361,41 @@ function walkWiki(docs: Doc[]): string[] {
 	return out;
 }
 
-function checkable(doc: Doc): Doc {
-	// schema-check a copy with the temporary [[wiki]] markers turned into their literal text
+// the id shape newId('pg') makes: 19 characters, so a [[Title]] measured as a pageLink is never underestimated
+const PLACEHOLDER = 'pg_0000000000000000';
+
+/** the document as it will be stored: every [[Title]] counted as the larger of its pageLink node (resolved) and
+ *  its literal text (unresolved). Over-estimating is safe; under-estimating would let the save refuse later (C7). */
+function asStored(nodes: unknown[]): void {
+	for (let i = 0; i < nodes.length; i++) {
+		const n = nodes[i] as Wiki;
+		if (n?.type === 'mdLink') {
+			const title = String(n.attrs?.title ?? '');
+			const marks = n.marks?.length ? { marks: n.marks } : {};
+			const link = { type: 'pageLink', attrs: { pageId: PLACEHOLDER }, ...marks };
+			const text = { type: 'text', text: `[[${title}]]`, ...marks };
+			nodes[i] = JSON.stringify(link).length >= JSON.stringify(text).length ? link : text;
+			continue;
+		}
+		if (n && Array.isArray(n.content)) asStored(n.content);
+	}
+}
+function stored(doc: Doc): Doc {
 	const copy = JSON.parse(JSON.stringify(doc)) as Doc;
-	resolve(copy.content, {});
+	asStored(copy.content);
 	return copy;
 }
 
 function checkPage(p: ImportPage): void {
 	// a page over the normal save cap is refused before anything is written, in plain words
-	if (JSON.stringify(p.doc).length > pages.MAX_DOC_BYTES)
+	const doc = stored(p.doc);
+	if (JSON.stringify(doc).length > pages.MAX_DOC_BYTES)
 		bad(
 			`The page "${p.title || 'Imported page'}" is too big to import (over 1 MB). Split the Markdown file.`,
 			'too_large',
 		);
 	try {
-		pages.checkDoc(checkable(p.doc));
+		pages.checkDoc(doc);
 	} catch (e) {
 		bad(
 			`The page "${p.title || 'Imported page'}" has content this importer cannot save: ${e instanceof Error ? e.message : 'bad content'}`,
