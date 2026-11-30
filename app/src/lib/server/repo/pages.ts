@@ -14,7 +14,10 @@ import type { PageDTO, PageNode, BacklinkDTO } from '$lib/types';
 export const MAX_PINS = 3;
 export const TRASH_DAYS = 30; // D-18
 export const SUGGEST_DAYS = 90; // PG-1b
-const MAX_DOC_BYTES = 1_000_000;
+/** card 27 (Markdown import) measures each page against the same cap a normal save enforces */
+export const MAX_DOC_BYTES = 1_000_000;
+/** the most top-level blocks one page may hold: the same cap `patchSchema` enforces on every save */
+export const MAX_BLOCKS = 5000;
 
 const db = () => handle().sqlite;
 type Row = { id: string; owner_id: string; parent_page_id: string | null; title: string; icon: string | null; is_template: number; position: number; archived_at: string | null; archived_batch: string | null; last_opened_at: string | null; deleted_at: string | null; deleted_batch: string | null; created_at: string; updated_at: string; revision: number }; // prettier-ignore
@@ -212,6 +215,9 @@ function linksIn(n: unknown, out = new Set<string>()): Set<string> {
 	return out;
 }
 
+/** card 27: a produced document is checked before anything is written, the same way a normal save checks it */
+export const checkDoc = (doc: unknown): void => check(doc, 0);
+
 // ---------- write ----------
 export const createSchema = z
 	.object({ parentId: z.string().max(40).nullable().default(null), title: z.string().max(300).default('') })
@@ -220,7 +226,7 @@ export const patchSchema = z
 	.object({
 		title: z.string().max(300),
 		icon: z.string().max(8).nullable(),
-		doc: z.object({ type: z.literal('doc'), content: z.array(z.unknown()).max(5000) }).passthrough(),
+		doc: z.object({ type: z.literal('doc'), content: z.array(z.unknown()).max(MAX_BLOCKS) }).passthrough(),
 		/** optimistic lock (409 on mismatch, DESIGN §18) */
 		revision: z.number().int(),
 	})
@@ -471,6 +477,19 @@ export function findByTitle(ownerId: string, q: string, limit = 10) {
 	return db()
 		.prepare(`SELECT id, title, icon, archived_at IS NOT NULL AS archived FROM pages WHERE owner_id = ? AND deleted_at IS NULL AND title LIKE ? ESCAPE '\\' ORDER BY archived_at IS NOT NULL, last_opened_at DESC LIMIT ?`)
 		.all(ownerId, like, limit) as { id: string; title: string; icon: string | null; archived: number }[]; // prettier-ignore
+}
+
+/** card 27 (Markdown import): exact-title lookup of my live (not trashed) pages for `[[Title]]`; the oldest row
+ *  wins a duplicate title, and a trashed page is no target (the link would 404). A Map, not an object: a title
+ *  like `constructor` must never read Object.prototype. */
+export function idsByTitle(ownerId: string, titles: string[]): Map<string, string> {
+	const q = db().prepare(`SELECT id FROM pages WHERE owner_id = ? AND deleted_at IS NULL AND title = ? ORDER BY created_at, id LIMIT 1`); // prettier-ignore
+	const out = new Map<string, string>();
+	for (const t of new Set(titles)) {
+		const r = q.get(ownerId, t) as { id: string } | undefined;
+		if (r) out.set(t, r.id);
+	}
+	return out;
 }
 
 /** plain text of a linking block for the panel (card 20, D-V4-32): a link to this page stands for its title so

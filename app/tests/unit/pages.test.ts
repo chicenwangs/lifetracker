@@ -184,6 +184,24 @@ describe('Pages', () => {
 		expect(pages.trashed(me)).toEqual([]);
 	});
 
+	it('card 27: idsByTitle matches exact live titles only (case-sensitive, trashed excluded)', () => {
+		const a = page('Alpha');
+		const lower = page('alpha');
+		const b = page('Beta');
+		const found = pages.idsByTitle(me, ['Alpha', 'alpha', 'Missing']);
+		expect([...found]).toEqual([
+			['Alpha', a.id],
+			['alpha', lower.id],
+		]);
+		expect(found.has('constructor')).toBe(false); // a Map, never Object.prototype
+		pages.trash(me, b.id);
+		expect(pages.idsByTitle(me, ['Beta']).size).toBe(0);
+		// another account's page with the same title is never a target
+		const theirs = pages.create(other, { parentId: null, title: 'Alpha' });
+		expect([...pages.idsByTitle(me, ['Alpha'])]).toEqual([['Alpha', a.id]]);
+		expect(theirs.title).toBe('Alpha');
+	});
+
 	it("PAGE-022b / KEEP-019: A can't find or open B's page or note (no title, no snippet)", () => {
 		const a = page('Secret plans');
 		pages.update(me, a.id, { doc: doc(p('launch codes')) });
