@@ -144,7 +144,12 @@ test('C1 Calendar in the + picker; view_type round trips; ⚙ Date property list
 	await tab(page, 'Table').click();
 	await page.getByRole('button', { name: 'New view' }).click();
 	const pick = page.getByRole('group', { name: 'New view' });
-	expect(await pick.locator('.types button').allInnerTexts()).toEqual(['Table', 'Board', 'Calendar']);
+	expect(await pick.locator('.types button').allInnerTexts()).toEqual([
+		'Table',
+		'Board',
+		'Calendar',
+		'Gallery',
+	]);
 	await pick.getByRole('button', { name: 'Calendar' }).click();
 	await pick.getByLabel('View name').fill('Calendar');
 	await pick.getByRole('button', { name: 'Add view' }).click();

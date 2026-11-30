@@ -118,6 +118,15 @@ describe('Databases', () => {
 		expect(row?.invalid).toBeUndefined();
 	});
 
+	it('card 25: rows carry the record page icon and cover; a record without a page says null', () => {
+		const { id } = dbs.create(me, { pageId: null, title: 'W' });
+		const r = dbs.addRecord(me, id);
+		expect(dbs.get(me, id).rows[0]).toMatchObject({ icon: null, coverId: null });
+		const p = dbs.recordPage(me, r.id);
+		pages.update(me, p, { icon: '🍿' });
+		expect(dbs.get(me, id).rows[0]?.icon).toBe('🍿');
+	});
+
 	it("someone else can't read or write my database, records or views", () => {
 		const { id } = dbs.create(me, { pageId: null, title: 'W' });
 		const r = dbs.addRecord(me, id);

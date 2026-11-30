@@ -134,7 +134,15 @@ export function get(
 	const ps = props(id);
 	const vs = views(id);
 	const view = vs.find((v) => v.id === o.viewId) ?? vs[0];
-	const recs = db().prepare(`SELECT id, page_id FROM database_records WHERE database_id = ? ORDER BY position LIMIT ?`).all(id, MAX_RECORDS) as { id: string; page_id: string | null }[]; // prettier-ignore
+	// card 25: the record page's icon + cover ride along, so a gallery card needs no page fetch of its own
+	const recs = db()
+		.prepare(`SELECT r.id, r.page_id, p.icon, p.cover_attachment_id AS coverId FROM database_records r LEFT JOIN pages p ON p.id = r.page_id AND p.deleted_at IS NULL WHERE r.database_id = ? ORDER BY r.position LIMIT ?`)
+		.all(id, MAX_RECORDS) as {
+		id: string;
+		page_id: string | null;
+		icon: string | null;
+		coverId: string | null;
+	}[]; // prettier-ignore
 	const vals = db().prepare(`SELECT v.record_id, v.property_id, v.value_json FROM database_values v JOIN database_records r ON r.id = v.record_id WHERE r.database_id = ?`).all(id) as { record_id: string; property_id: string; value_json: string }[]; // prettier-ignore
 	const byRec = new Map<string, Record<string, unknown>>();
 	for (const v of vals)
@@ -147,7 +155,14 @@ export function get(
 		const invalid = ps
 			.filter((p) => values[p.id] !== undefined && !checkValue(p.type, values[p.id], p.config).ok)
 			.map((p) => p.id);
-		return { id: r.id, pageId: r.page_id, values, ...(invalid.length ? { invalid } : {}) };
+		return {
+			id: r.id,
+			pageId: r.page_id,
+			icon: r.icon,
+			coverId: r.coverId,
+			values,
+			...(invalid.length ? { invalid } : {}),
+		};
 	});
 	const cfg = view?.config ?? {};
 	const typeOf = (pid: string) => ps.find((p) => p.id === pid);
@@ -246,6 +261,8 @@ export function addRecord(ownerId: string, dbId: string, values: Record<string, 
 		return {
 			id,
 			pageId: null,
+			icon: null,
+			coverId: null,
 			values: Object.fromEntries(Object.entries(out).filter(([, v]) => v !== null)),
 		};
 	});
@@ -396,5 +413,18 @@ export function getRecord(ownerId: string, recordId: string): { props: DbProp[];
 	const values: Record<string, unknown> = {};
 	for (const v of db().prepare(`SELECT property_id, value_json FROM database_values WHERE record_id = ?`).all(recordId) as { property_id: string; value_json: string }[]) values[v.property_id] = JSON.parse(v.value_json); // prettier-ignore
 	const invalid = ps.filter((p) => values[p.id] !== undefined && !checkValue(p.type, values[p.id], p.config).ok).map((p) => p.id); // prettier-ignore
-	return { props: ps, row: { id: r.id, pageId: r.page_id, values, ...(invalid.length ? { invalid } : {}) } };
+	const pg = r.page_id
+		? (db().prepare(`SELECT icon, cover_attachment_id AS coverId FROM pages WHERE id = ? AND deleted_at IS NULL`).get(r.page_id) as { icon: string | null; coverId: string | null } | undefined) // prettier-ignore
+		: undefined;
+	return {
+		props: ps,
+		row: {
+			id: r.id,
+			pageId: r.page_id,
+			icon: pg?.icon ?? null,
+			coverId: pg?.coverId ?? null,
+			values,
+			...(invalid.length ? { invalid } : {}),
+		},
+	};
 }
