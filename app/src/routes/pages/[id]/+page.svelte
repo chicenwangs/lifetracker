@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { invalidateAll, refreshing } from '$lib/client/refresh';
 	import { del, get, patch, post, apiFetch, ApiError } from '$lib/client/api';
+	import { takeStarterHint } from '$lib/client/newPage';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { undoLast } from '$lib/client/undo.svelte';
 	import PageEditor from '$lib/editor/PageEditor.svelte';
@@ -39,12 +40,15 @@
 	const canEdit = $derived(pg.access !== 'view');
 	// new page opened: take its title; a reload of the same page keeps what is being typed
 	let shownId = '';
+	// card 26 C7: the starter hint shows once, right after creation; consumed so a reload or later visit drops it
+	let starterHint = $state(false);
 	$effect.pre(() => {
 		if (pg.id === shownId) return;
 		shownId = pg.id;
 		title = pg.title;
 		saveState = 'idle';
 		blOpen = backlinks.length > 0 && backlinks.length <= 5;
+		starterHint = takeStarterHint(pg.id);
 	});
 
 	const rec = $derived(data.record);
@@ -416,6 +420,9 @@
 		</div>
 	</div>
 	<div class="body">
+		{#if starterHint}
+			<p class="starterhint" role="status">This is a template copy. Rename it and start adding.</p>
+		{/if}
 		{#if pg.isTemplate}
 			<p class="tplpill">Template · edits don't change pages made from it</p>
 		{/if}
@@ -547,6 +554,15 @@
 		color: var(--quiet);
 		font-size: 12px;
 		font-weight: 600;
+	}
+	/* card 26 C7 (DESIGN line 153): the one-time hint at the top of a just-created starter page, never saved */
+	.starterhint {
+		margin: 0 0 12px;
+		padding: 8px 12px;
+		border-radius: 10px;
+		background: var(--ground);
+		color: var(--quiet);
+		font-size: 13px;
 	}
 	.rec {
 		margin: 8px 0 12px;

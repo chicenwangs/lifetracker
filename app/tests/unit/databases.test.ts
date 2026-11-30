@@ -127,6 +127,16 @@ describe('Databases', () => {
 		expect(dbs.get(me, id).rows[0]?.icon).toBe('🍿');
 	});
 
+	it('card 26: with the default Table view deleted, the remaining view opens the database', () => {
+		const { id } = dbs.create(me, { pageId: null, title: 'D' });
+		const table = dbs.get(me, id).viewId;
+		const gallery = dbs.addView(me, id, 'Gallery', 'gallery');
+		dbs.deleteView(me, table);
+		const d = dbs.get(me, id); // no viewId: the server picks the first by position
+		expect(d.views.map((v) => v.type)).toEqual(['gallery']);
+		expect(d.viewId).toBe(gallery.id);
+	});
+
 	it("someone else can't read or write my database, records or views", () => {
 		const { id } = dbs.create(me, { pageId: null, title: 'W' });
 		const r = dbs.addRecord(me, id);

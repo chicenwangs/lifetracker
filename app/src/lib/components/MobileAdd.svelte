@@ -9,9 +9,10 @@
 	import { addSheet, closeAdd } from '$lib/client/mobile.svelte';
 	import { buzz } from '$lib/client/haptics';
 	import { showError, showToast } from '$lib/client/toast.svelte';
-	import { createFromTemplate, createPage } from '$lib/client/newPage';
+	import { createFromTemplate, createPage, createStarter } from '$lib/client/newPage';
 	import { raiseShield } from '$lib/client/tapShield';
 	import { parseQuickAdd } from '$lib/quickadd';
+	import { STARTERS, type StarterKind } from '$lib/starters';
 	import { nowLocalMinutes, todayLocal } from '$lib/time';
 	import type { PageNode } from '$lib/types';
 	import BottomSheet from './BottomSheet.svelte';
@@ -30,6 +31,7 @@
 		(page.data as { templates?: { id: string; title: string; icon: string | null }[] }).templates ?? [],
 	);
 	let busy = $state(false);
+	let starterBusy = $state(false);
 	let problem = $state('');
 	let note = $state('');
 	// card 22 review: the Page tab places the copy with the same Put under chooser as desktop (default root)
@@ -142,6 +144,17 @@
 		close();
 		await createFromTemplate(id, parent);
 	}
+	/** card 26 (D-V4-48): the same three code-defined starters, created at the top level; disabled while running */
+	async function starter(kind: StarterKind) {
+		if (starterBusy) return;
+		starterBusy = true;
+		try {
+			await createStarter(kind);
+		} finally {
+			starterBusy = false;
+			close();
+		}
+	}
 </script>
 
 {#if addSheet.open}
@@ -210,6 +223,15 @@
 						>
 					{:else}
 						<p class="hint">No templates yet. Use ⋯ › Make template on any page.</p>
+					{/each}
+				</div>
+				<!-- card 26 (D-V4-48): code-defined starters, always listed; each tap makes one normal page -->
+				<p class="subhead">Starter templates</p>
+				<div class="pagelist">
+					{#each STARTERS as s (s.kind)}
+						<button class="btn" type="button" disabled={starterBusy} onclick={() => starter(s.kind)}
+							>{s.name}<span class="sview">{s.view}</span></button
+						>
 					{/each}
 				</div>
 			{:else}
@@ -291,6 +313,18 @@
 		justify-content: flex-start;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	/* card 26: the starters sit under their own label, with the view(s) each one opens (DESIGN line 108) */
+	.subhead {
+		margin: 2px 0 -6px;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--quiet);
+	}
+	.sview {
+		margin-left: 8px;
+		font-size: 12.5px;
+		color: var(--quiet);
 	}
 	/* the same Put under chooser as desktop, at 48 dp */
 	.put {

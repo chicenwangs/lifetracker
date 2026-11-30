@@ -393,11 +393,20 @@ export function restoreArchived(ownerId: string, id: string): number {
 	});
 } // prettier-ignore
 
-/** Trash (D-18): page + subpages, restorable 30 days, then gone. Never one ambiguous click: the UI confirms. */
-export function trash(ownerId: string, id: string): { batch: string; count: number } {
+/** Trash (D-18): page + subpages, restorable 30 days, then gone. Never one ambiguous click: the UI confirms.
+ *  Card 26 (D-V4-42): one or several roots go in one batch (a starter tap may create more than one page). */
+export function trash(ownerId: string, root: string | string[]): { batch: string; count: number } {
 	return txImmediate(() => {
-		own(ownerId, id);
-		const ids = subtree(ownerId, id);
+		const roots = Array.isArray(root) ? root : [root];
+		const ids = [
+			...new Set(
+				roots.flatMap((r) => {
+					own(ownerId, r);
+					return subtree(ownerId, r);
+				}),
+			),
+		];
+		if (!ids.length) notFound();
 		const batch = newId('del');
 		const now = nowUtcIso();
 		const q = ids.map(() => '?').join(',');

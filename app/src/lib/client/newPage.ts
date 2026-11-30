@@ -2,11 +2,26 @@
 // is still creating must not make a second (orphan) page (#307).
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
+import { STARTERS, type StarterKind } from '$lib/starters';
 import { del, post } from './api';
 import { invalidateAll } from './refresh';
 import { showError, showToast } from './toast.svelte';
 
 let creating = false;
+
+/** card 26 C7: the one-time hint marker survives the client-side navigation into the new page but never a
+ *  reload or a later visit: the page component consumes it on first show. */
+const HINT = 'lt:starter-hint:';
+export function takeStarterHint(id: string): boolean {
+	try {
+		const key = `${HINT}${id}`;
+		if (!sessionStorage.getItem(key)) return false;
+		sessionStorage.removeItem(key);
+		return true;
+	} catch {
+		return false; // a private-mode session: the page is fine, only the hint is skipped
+	}
+}
 
 /** returns the new page id, or null when another create is in flight or it failed */
 export async function createPage(parentId: string | null): Promise<string | null> {
@@ -48,6 +63,43 @@ export async function createFromTemplate(
 				}
 			},
 		});
+		await invalidateAll().catch(() => {});
+		await goto(`/pages/${r.page.id}`);
+		return r.page.id;
+	} catch (e) {
+		showError(e);
+		return null;
+	} finally {
+		creating = false;
+	}
+}
+
+/** card 26 (D-V4-48): a starter is code, not a page — one call creates one normal page with its ready database.
+ *  The toast Undo trashes the created page through DELETE (restorable from Trash, no journal row, D-V4-23). */
+export async function createStarter(kind: StarterKind): Promise<string | null> {
+	if (creating) return null;
+	creating = true;
+	try {
+		const r = await post<{ page: { id: string } }>('/api/pages/starter', { kind });
+		try {
+			sessionStorage.setItem(`${HINT}${r.page.id}`, '1');
+		} catch {
+			/* private mode: the page is still created */
+		}
+		const name = STARTERS.find((s) => s.kind === kind)?.name ?? 'page';
+		showToast(`Created ${name}`, {
+			undo: async () => {
+				try {
+					await del(`/api/pages/${r.page.id}`);
+					// the page is in Trash now: leave its own route before the refresh or the load 404s (card 22)
+					if (page.url.pathname === `/pages/${r.page.id}`) await goto('/pages');
+					await invalidateAll();
+				} catch (e) {
+					showError(e);
+				}
+			},
+		});
+		// the toast/Undo must exist even when the refresh fails: the page is already on the server
 		await invalidateAll().catch(() => {});
 		await goto(`/pages/${r.page.id}`);
 		return r.page.id;
