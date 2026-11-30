@@ -1,7 +1,8 @@
 <!-- Card 22 (D-V4-34, DESIGN §2.6, board D-P5): sidebar New page ▾ — Blank page, From template ▸, Put under. -->
 <script lang="ts">
 	import { backCloses } from '$lib/client/layers';
-	import { createFromTemplate, createPage } from '$lib/client/newPage';
+	import { createFromTemplate, createPage, createStarter } from '$lib/client/newPage';
+	import { STARTERS, type StarterKind } from '$lib/starters';
 	import type { PageNode } from '$lib/types';
 
 	let {
@@ -14,6 +15,8 @@
 
 	let open = $state(false);
 	let tplOpen = $state(false);
+	let startersOpen = $state(false);
+	let busy = $state(false);
 	let chosen = $state<{ id: string; title: string; icon: string | null } | null>(null);
 	let parentId = $state('');
 	let at = $state({ top: 0, left: 0 });
@@ -32,6 +35,7 @@
 	function close() {
 		open = false;
 		tplOpen = false;
+		startersOpen = false;
 		chosen = null;
 		parentId = '';
 	}
@@ -51,6 +55,17 @@
 		const parent = parentId || null;
 		close();
 		await createFromTemplate(t, parent);
+	}
+	/** card 26 (D-V4-48): the row is disabled while the one call runs, so a double tap makes one page */
+	async function starter(kind: StarterKind) {
+		if (busy) return;
+		busy = true;
+		try {
+			await createStarter(kind);
+		} finally {
+			busy = false;
+			close();
+		}
 	}
 	/** every page the tree can reach, indented by depth (a template's subpages are not offered: not in the tree) */
 	const flat = $derived.by(() => {
@@ -112,6 +127,25 @@
 								<div role="group" aria-label="No templates">
 									<p class="empty">No templates yet. Use ⋯ › Make template on any page.</p>
 								</div>
+							{/each}
+						</div>
+					{/if}
+				</div>
+				<!-- card 26 (D-V4-48): code-defined starters, always listed; each tap makes one normal page -->
+				<div class="item" role="none">
+					<button
+						role="menuitem"
+						type="button"
+						aria-haspopup="menu"
+						aria-expanded={startersOpen}
+						onclick={() => (startersOpen = !startersOpen)}>Starter templates ▸</button
+					>
+					{#if startersOpen}
+						<div class="sub" role="menu" aria-label="Starter templates">
+							{#each STARTERS as s (s.kind)}
+								<button role="menuitem" type="button" disabled={busy} onclick={() => starter(s.kind)}
+									>{s.name}<small>{s.view}</small></button
+								>
 							{/each}
 						</div>
 					{/if}
@@ -179,6 +213,15 @@
 	.pop button:hover {
 		background: var(--pill);
 		color: var(--pill-ink);
+	}
+	.pop button:disabled {
+		opacity: 0.55;
+		cursor: default;
+	}
+	.sub small {
+		margin-left: 8px;
+		color: var(--quiet);
+		font-size: 12px;
 	}
 	.sub {
 		display: flex;

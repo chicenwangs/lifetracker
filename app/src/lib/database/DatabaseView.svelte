@@ -9,7 +9,7 @@
 	import { goto } from '$app/navigation';
 	import { del, get, patch, post, ApiError } from '$lib/client/api';
 	import { showError } from '$lib/client/toast.svelte';
-	import { asText, boardDefaults, cardDefaults, dateProps, NO_VALUE_OPS, OP_LABEL, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
+	import { asText, boardDefaults, cardDefaults, dateProps, NO_VALUE_OPS, OP_LABEL, OPTION_COLORS, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
 	import type { DatabaseDTO, DbProp, DbRow } from '$lib/types';
 	import BoardView from './BoardView.svelte';
 	import CalendarView from './CalendarView.svelte';
@@ -24,7 +24,6 @@
 	/** a record page exists or this viewer may make one; a view-only share cannot create it (D-V4-35) */
 	const canOpen = (r: DbRow) => writable || !!r.pageId;
 	const TYPE_LABEL: Record<PropType, string> = { title: 'Aa Title', text: '¶ Text', number: '# Number', date: '▦ Date', checkbox: '☑ Checkbox', select: '◉ Select', multi_select: '◎ Multi-select', url: '↗ URL' }; // prettier-ignore
-	const COLORS = ['work', 'hobby', 'exam', 'event', 'dating', 'none'];
 	const VIEW_ICON: Record<string, string> = {
 		table: '▤',
 		board: '▦',
@@ -250,7 +249,7 @@
 				old.find((o) => o.label === label) ?? {
 					id: crypto.randomUUID().slice(0, 8),
 					label,
-					color: COLORS[(old.length + i) % COLORS.length] as string,
+					color: OPTION_COLORS[(old.length + i) % OPTION_COLORS.length] as string,
 				},
 		);
 		void confirmed((confirm) => patch(`/api/database-properties/${p.id}`, { config: { options }, confirm }));
