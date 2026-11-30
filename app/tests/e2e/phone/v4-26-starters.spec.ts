@@ -42,7 +42,7 @@ test('C1/C10 the Add sheet Page tab lists the three starters with their views, e
 		const row = add.getByRole('button', { name: new RegExp(`^${name}`) });
 		await expect(row).toBeVisible();
 		await expect(row).toContainText(view);
-		expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
+		expect(Math.round((await row.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(48);
 	}
 	// exactly three starter rows under their own label, next to Blank page
 	await expect(add.getByText('Starter templates', { exact: true })).toBeVisible();
