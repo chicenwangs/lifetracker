@@ -378,6 +378,35 @@ describe('card 27 · Markdown import', () => {
 		expect(() => pages.get(me, r.rootId)).toThrow(/Not found/);
 	});
 
+	it('C7 a page with more than 5000 top-level blocks (the save cap) is refused in the preview', () => {
+		const many = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`).join('\n\n');
+		// exactly the cap is fine (5000 paragraphs = 5000 top-level blocks)
+		expect(md.previewMarkdown(me, 'ok.md', many(5000)).count).toBe(1);
+		const fail = (() => {
+			try {
+				md.previewMarkdown(me, 'blocks.md', many(5001));
+			} catch (e) {
+				return e as Error & { code?: string };
+			}
+		})();
+		expect(fail?.code).toBe('too_many_blocks');
+		expect(fail?.message).toMatch(/has 5001 blocks/);
+		expect(fail?.message).toMatch(/most one page can hold is 5000/);
+		// the import re-checks and writes nothing
+		expect(() => md.importMarkdown(me, 'blocks.md', many(5001), null)).toThrow(/5000/);
+		expect(count('pages')).toBe(0);
+	});
+
+	it('C6 an out-of-range or surrogate HTML entity keeps its literal text and never fails the import', () => {
+		const src = '<div>&#1114112; and &#xD800;</div>';
+		const r = md.importMarkdown(me, 'Entities.md', src, null);
+		const doc = pages.get(me, r.pageIds[0]!, false).doc;
+		const text = JSON.stringify(doc);
+		expect(text).toContain('&#1114112;');
+		expect(text).toContain('&#xD800;');
+		expect(() => pages.checkDoc(doc)).not.toThrow();
+	});
+
 	it('C7 a write failure inside pages.update after the root row exists leaves no page, block or link', () => {
 		const marks = {
 			pages: count('pages'),

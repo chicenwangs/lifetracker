@@ -16,6 +16,8 @@ export const TRASH_DAYS = 30; // D-18
 export const SUGGEST_DAYS = 90; // PG-1b
 /** card 27 (Markdown import) measures each page against the same cap a normal save enforces */
 export const MAX_DOC_BYTES = 1_000_000;
+/** the most top-level blocks one page may hold: the same cap `patchSchema` enforces on every save */
+export const MAX_BLOCKS = 5000;
 
 const db = () => handle().sqlite;
 type Row = { id: string; owner_id: string; parent_page_id: string | null; title: string; icon: string | null; is_template: number; position: number; archived_at: string | null; archived_batch: string | null; last_opened_at: string | null; deleted_at: string | null; deleted_batch: string | null; created_at: string; updated_at: string; revision: number }; // prettier-ignore
@@ -224,7 +226,7 @@ export const patchSchema = z
 	.object({
 		title: z.string().max(300),
 		icon: z.string().max(8).nullable(),
-		doc: z.object({ type: z.literal('doc'), content: z.array(z.unknown()).max(5000) }).passthrough(),
+		doc: z.object({ type: z.literal('doc'), content: z.array(z.unknown()).max(MAX_BLOCKS) }).passthrough(),
 		/** optimistic lock (409 on mismatch, DESIGN §18) */
 		revision: z.number().int(),
 	})

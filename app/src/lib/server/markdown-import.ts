@@ -56,7 +56,9 @@ function stripHtml(s: string): string {
 		.replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (m, e: string) => {
 			if (e[0] === '#') {
 				const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-				return Number.isFinite(n) ? String.fromCodePoint(n) : m;
+				// an out-of-range or surrogate code point stays the literal text (String.fromCodePoint would throw)
+				if (!Number.isInteger(n) || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return m;
+				return String.fromCodePoint(n);
 			}
 			return ENTITIES[e.toLowerCase()] ?? m;
 		})
@@ -431,7 +433,12 @@ function stored(doc: Doc): Doc {
 }
 
 function checkPage(p: ImportPage): void {
-	// a page over the normal save cap is refused before anything is written, in plain words
+	// the normal save's caps are enforced here, in plain words, before anything is written
+	if (p.doc.content.length > pages.MAX_BLOCKS)
+		bad(
+			`The page "${p.title || 'Imported page'}" has ${p.doc.content.length} blocks. The most one page can hold is ${pages.MAX_BLOCKS}. Split the Markdown file.`,
+			'too_many_blocks',
+		);
 	const doc = stored(p.doc);
 	if (JSON.stringify(doc).length > pages.MAX_DOC_BYTES)
 		bad(
