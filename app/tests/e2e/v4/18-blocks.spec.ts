@@ -170,6 +170,16 @@ const PAIRS = {
 	red: { light: ['rgb(251, 227, 225)', 'rgb(168, 58, 53)'], dark: ['rgb(74, 31, 29)', 'rgb(242, 161, 156)'] },
 } as const;
 
+/** card 18 (D-V4-24) → card 29: a callout's tone moved from the desk toolbar select into its ⋮⋮ block menu */
+async function pickTone(page: Page, name: string) {
+	const callout = page.locator('.pm > .callout').first();
+	await callout.hover();
+	const i = await callout.evaluate((n) => Array.from(n.parentElement!.children).indexOf(n));
+	await page.locator(`.gutter .bh[data-i="${i}"]`).click();
+	await page.getByRole('menu', { name: 'Block actions' }).getByRole('menuitem', { name: 'Colour' }).click();
+	await page.getByRole('menu', { name: 'Colour' }).getByRole('menuitem', { name, exact: true }).click();
+}
+
 test('C2 C3 the four tones use the DESIGN light/dark pairs, and a tone survives a reload (four values only)', async ({
 	page,
 }) => {
@@ -177,11 +187,8 @@ test('C2 C3 the four tones use the DESIGN light/dark pairs, and a tone survives 
 	await page.goto(`/pages/${id}`);
 	await slash(page, '/callout');
 	await page.locator('.callout .cal-c p').first().click();
-	const select = page.getByLabel('Colour');
-	await expect(select).toBeVisible();
-	expect(await select.locator('option').allTextContents()).toEqual(['Grey', 'Blue', 'Yellow', 'Red']);
 	for (const name of ['grey', 'blue', 'yellow', 'red'] as const) {
-		await select.selectOption(name);
+		await pickTone(page, name.charAt(0).toUpperCase() + name.slice(1));
 		await expect(page.locator('.callout')).toHaveAttribute('data-tone', name);
 		for (const theme of ['light', 'dark'] as const) {
 			await setTheme(page, theme);
@@ -190,7 +197,7 @@ test('C2 C3 the four tones use the DESIGN light/dark pairs, and a tone survives 
 		}
 	}
 	// last pick wins on reload, and the stored attrs are that tone
-	await savedAfter(page, id, () => select.selectOption('blue'));
+	await savedAfter(page, id, () => pickTone(page, 'Blue'));
 	await page.reload();
 	await expect(page.locator('.callout')).toHaveAttribute('data-tone', 'blue');
 	const read = (await api(page, 'GET', `/api/pages/${id}`)).j as {
@@ -398,7 +405,7 @@ test('C12 all three in one page save and reload with tone, emoji and open intact
 	await expect(page.locator('.toc')).toContainText('Add headings to fill this');
 	// an edit round-trips: tone + emoji stay after the next save and reload
 	await clickWait(page, page.locator('.callout .cal-c p').first());
-	await savedAfter(page, id, () => page.getByLabel('Colour').selectOption('blue'));
+	await savedAfter(page, id, () => pickTone(page, 'Blue'));
 	await page.getByRole('button', { name: 'Callout emoji' }).click();
 	const picker = page.getByRole('dialog', { name: 'Icon' });
 	await savedAfter(page, id, () => picker.getByRole('button', { name: '📄', exact: true }).click());
@@ -432,9 +439,9 @@ test('C15 a view-only shared page renders all three read-only; the toggle still 
 		await expect(owner.p.locator('.pm .callout')).toHaveCount(1);
 		await expect(owner.p.locator('.pm .tog')).toHaveCount(1);
 		await expect(owner.p.locator('.pm .toc')).toHaveCount(1);
-		// no emoji picker trigger, no Colour control on a view-only page
+		// no emoji picker trigger, no tone control and no block handle on a view-only page
 		await expect(owner.p.locator('.callout button')).toBeHidden();
-		await expect(owner.p.getByLabel('Colour')).toHaveCount(0);
+		await expect(owner.p.locator('.gutter .bh')).toHaveCount(0);
 		await expect(owner.p.getByRole('img', { name: 'Callout emoji' })).toHaveText('💡');
 		// the toggle still expands, without writing the page
 		const tog = owner.p.locator('.tog');

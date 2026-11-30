@@ -4,7 +4,9 @@
 <script lang="ts">
 	import { askText } from '$lib/client/dialog.svelte';
 	import { invalidateAll } from '$lib/client/refresh';
-	import { finePointer } from '$lib/client/phone';
+	import { finePointer, PHONE_MQ } from '$lib/client/phone';
+	import { backCloses } from '$lib/client/layers';
+	import { buzz } from '$lib/client/haptics';
 	import ActionSheet from '$lib/components/ActionSheet.svelte';
 	import { onMount } from 'svelte';
 	import { Editor, type Content } from '@tiptap/core';
@@ -16,6 +18,9 @@
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import {
 		BlockKeys,
+		BlockSelection,
+		blockSelection,
+		setBlockSel,
 		Callout,
 		DatabaseBlock,
 		PageLink,
@@ -25,9 +30,11 @@
 		Toggle,
 		CALLOUT_TONES,
 		blockOps,
+		type BlockSel,
 		type MentionItem,
 		type SlashItem,
 	} from './extensions.svelte';
+	import { TURN_KINDS, extendSelection, selectRange, toggleBlock, type TurnKind } from './block-select';
 	import type { PageDTO } from '$lib/types';
 
 	let {
@@ -49,8 +56,293 @@
 	let marks = $state<Record<string, boolean>>({});
 	// card 18: the current block is a callout (its Colour control shows only then), and its tone
 	let inCallout = $state(false);
-	let tone = $state('yellow');
 	const canEdit = $derived(page.access !== 'view');
+
+	// ---------- card 29 (D-V4-45): gutter handles, block selection, drag, menu ----------
+	let wrap: HTMLDivElement | undefined = $state();
+	let menuEl: HTMLDivElement | undefined = $state();
+	let blocks = $state<{ i: number; top: number; h: number; label: string }[]>([]);
+	let hover = $state<number | null>(null);
+	let menu = $state<{ i: number; x: number; y: number; sub: null | 'turn' | 'colour' } | null>(null);
+	let sel = $state<BlockSel | null>(null);
+	let drag = $state<number | null>(null);
+	let drop = $state<number | null>(null);
+	let phoneEnv = $state(false);
+	let press: ReturnType<typeof setTimeout> | null = null;
+	let swallowClick = false;
+	let x0 = 0;
+	let y0 = 0;
+
+	/** the measured top-level blocks: gutter button top/height and its accessible label */
+	function measure() {
+		if (!editor || !wrap) return;
+		const doc = editor.state.doc;
+		const blank =
+			doc.childCount === 1 && doc.child(0).type.name === 'paragraph' && doc.child(0).content.size === 0;
+		if (!editor.isEditable || blank) {
+			blocks = [];
+			return;
+		}
+		const base = wrap.getBoundingClientRect();
+		const out: { i: number; top: number; h: number; label: string }[] = [];
+		let pos = 0;
+		for (let i = 0; i < doc.childCount; i++) {
+			const n = doc.child(i);
+			const dom = editor.view.nodeDOM(pos);
+			pos += n.nodeSize;
+			// TrailingNode appends a blank paragraph after a non-paragraph last block: not a movable block
+			if (i === doc.childCount - 1 && n.type.name === 'paragraph' && n.content.size === 0) continue;
+			if (!(dom instanceof HTMLElement)) continue;
+			const r = dom.getBoundingClientRect();
+			const text = (n.textContent || '').trim().replace(/\s+/g, ' ');
+			out.push({ i, top: r.top - base.top, h: r.height, label: text.slice(0, 40) || 'block' });
+		}
+		blocks = out;
+	}
+	const blockIndexAt = (x: number, y: number): number | null => {
+		if (!editor) return null;
+		const c = editor.view.posAtCoords({ left: x, top: y });
+		if (!c) return null;
+		return editor.state.doc.resolve(c.pos).index(0);
+	};
+	function hoverAt(e: MouseEvent) {
+		if (!editor || !editor.isEditable) return;
+		const i = blockIndexAt(e.clientX, e.clientY);
+		if (i !== null && blocks.some((b) => b.i === i)) hover = i;
+	}
+	/** leaving the text keeps the handle while the pointer is on the gutter, and vice versa */
+	function leaveDoc(e: MouseEvent) {
+		if (!(e.relatedTarget as Element | null)?.closest?.('.gutter')) hover = null;
+	}
+	function leaveGutter(e: MouseEvent) {
+		if (!(e.relatedTarget as Element | null)?.closest?.('.doc')) hover = null;
+	}
+	function clearSel() {
+		if (editor) setBlockSel(editor.view, null);
+		sel = null;
+	}
+	function openMenu(i: number, ev: Event) {
+		const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+		menu = { i, x: Math.max(8, Math.min(r.left, innerWidth - 230)), y: r.bottom + 4, sub: null };
+	}
+	function closeMenu(focusHandle = true) {
+		const i = menu?.i;
+		menu = null;
+		if (focusHandle && i !== undefined) wrap?.querySelector<HTMLElement>(`.bh[data-i="${i}"]`)?.focus();
+	}
+	function afterOp() {
+		closeMenu(false);
+		editor?.commands.focus();
+		requestAnimationFrame(measure);
+	}
+	function deleteBlock(i: number) {
+		if (editor) blockOps.deleteSelection(editor.view, [i]);
+		afterOp();
+	}
+	function duplicateBlock(i: number) {
+		if (editor) blockOps.duplicateSelection(editor.view, [i]);
+		afterOp();
+	}
+	function turn(i: number, kind: TurnKind) {
+		if (editor) blockOps.turnInto(editor.view, i, kind);
+		afterOp();
+	}
+	function colour(i: number, tone: string) {
+		if (editor) blockOps.setToneAt(editor.view, i, tone);
+		afterOp();
+	}
+	function deleteSelection() {
+		if (!editor || !sel) return;
+		blockOps.deleteSelection(editor.view, sel.indices);
+		sel = null;
+		editor.commands.focus();
+		requestAnimationFrame(measure);
+	}
+	function duplicateSelection() {
+		if (!editor || !sel) return;
+		blockOps.duplicateSelection(editor.view, sel.indices);
+		sel = null;
+		editor.commands.focus();
+		requestAnimationFrame(measure);
+	}
+	$effect(() => {
+		if (menu && menuEl)
+			menuEl.querySelector<HTMLButtonElement>('button[role="menuitem"]')?.focus({ preventScroll: true });
+	});
+	function setSub(sub: 'turn' | 'colour' | null) {
+		if (menu) menu.sub = sub;
+	}
+	const menuCallout = $derived.by(() => {
+		const e = editor;
+		const m = menu;
+		return !!e && !!m && e.state.doc.child(m.i)?.type.name === 'callout';
+	});
+	// Turn into would throw the records link away: a database block keeps Delete · Duplicate only
+	const menuDatabase = $derived.by(() => {
+		const e = editor;
+		const m = menu;
+		return !!e && !!m && e.state.doc.child(m.i)?.type.name === 'database';
+	});
+	function onDocMouseDown(e: MouseEvent) {
+		if (!editor || !editor.isEditable || !e.shiftKey) return;
+		const t = e.target as HTMLElement;
+		if (t.closest('button, input, select, textarea, a[href]')) return;
+		const i = blockIndexAt(e.clientX, e.clientY);
+		if (i === null) return;
+		e.preventDefault();
+		e.stopPropagation();
+		const prev = blockSelection(editor.state);
+		// the first Shift+click anchors on the block holding the caret; later ones extend from that anchor
+		const anchor = prev ? prev.anchor : editor.state.selection.$from.index(0);
+		setBlockSel(editor.view, { anchor, indices: selectRange(anchor, i) });
+	}
+	function dragStart(e: DragEvent, i: number) {
+		if (!editor || !editor.isEditable) return;
+		drag = i;
+		e.dataTransfer?.setData('text/plain', String(i));
+		if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+	}
+	function dragEnd() {
+		drag = null;
+		drop = null;
+	}
+	function dragOver(e: DragEvent) {
+		if (drag === null || !editor || !wrap) return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+		const y = e.clientY - wrap.getBoundingClientRect().top;
+		let gap = blocks.length;
+		for (const b of blocks) {
+			if (y < b.top + b.h / 2) {
+				gap = b.i;
+				break;
+			}
+		}
+		drop = gap;
+	}
+	function dragDrop(e: DragEvent) {
+		// only a gutter block drag is ours: every other drop (e.g. a board card) must reach its own handler
+		if (drag === null || drop === null || !editor) return;
+		e.preventDefault();
+		e.stopPropagation();
+		blockOps.moveTo(editor.view, drag, drop);
+		dragEnd();
+		requestAnimationFrame(measure);
+	}
+	const dropTop = (gap: number) => {
+		const b = blocks.find((x) => x.i === gap);
+		if (b) return Math.max(0, b.top - 1);
+		const last = blocks[blocks.length - 1];
+		return last ? last.top + last.h - 1 : 0;
+	};
+	function pressDown(e: PointerEvent) {
+		if (!editor || !editor.isEditable || e.pointerType === 'mouse') return;
+		const i = blockIndexAt(e.clientX, e.clientY);
+		if (i === null) return;
+		const ed = editor;
+		x0 = e.clientX;
+		y0 = e.clientY;
+		swallowClick = false;
+		if (press) clearTimeout(press);
+		press = setTimeout(() => {
+			press = null;
+			if (ed.isDestroyed) return;
+			buzz('pickup');
+			setBlockSel(ed.view, { anchor: i, indices: [i] });
+			swallowClick = true;
+		}, 500);
+	}
+	function pressUp(e: PointerEvent) {
+		if (e.pointerType === 'mouse') return;
+		if (press) clearTimeout(press);
+		press = null;
+		if (Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10) swallowClick = true;
+	}
+	function phoneTap(e: MouseEvent) {
+		// touch-originated selections (phone, coarse tablet) take tap add/remove; a mouse keeps the caret
+		if ($finePointer || !editor || !editor.isEditable) return;
+		const s = blockSelection(editor.state);
+		if (!s) return;
+		const t = e.target as HTMLElement;
+		if (t.closest('button, input, select, textarea, a[href]')) return;
+		const i = blockIndexAt(e.clientX, e.clientY);
+		if (i === null) return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (swallowClick) {
+			swallowClick = false; // the tap that ends a long press never toggles it off
+			return;
+		}
+		const next = toggleBlock(s.indices, i);
+		setBlockSel(editor.view, next.length ? { anchor: next[0] as number, indices: next } : null);
+	}
+	function menuKeys(e: KeyboardEvent) {
+		if (!menuEl) return;
+		const items = [...menuEl.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')];
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
+			closeMenu();
+			return;
+		}
+		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+		e.preventDefault();
+		e.stopPropagation();
+		const at = items.indexOf(document.activeElement as HTMLButtonElement);
+		const next = (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+		items[next]?.focus();
+	}
+	function blockKeys(e: KeyboardEvent) {
+		if (!editor || !editor.isEditable) return;
+		const t = e.target as HTMLElement;
+		if (t.closest?.('input, textarea, select')) return;
+		if (document.querySelector('[aria-modal="true"]')) return;
+		// a native block drag owns Esc: clear our state and let the browser cancel it, before any selection branch
+		if (e.key === 'Escape' && drag !== null) {
+			dragEnd();
+			return;
+		}
+		if (menuEl?.contains(t)) return; // the menu owns its own keys
+		if (e.key === 'Escape') {
+			if (menu) {
+				e.preventDefault();
+				e.stopPropagation();
+				closeMenu();
+				return;
+			}
+			if (sel) {
+				e.preventDefault();
+				e.stopPropagation();
+				clearSel();
+			}
+			return;
+		}
+		const s = blockSelection(editor.state);
+		if (!s) return;
+		const up = e.key === 'ArrowUp';
+		const down = e.key === 'ArrowDown';
+		if ((up || down) && e.altKey) {
+			e.preventDefault();
+			e.stopPropagation();
+			blockOps.moveSelection(editor.view, s.indices, up ? -1 : 1);
+			return;
+		}
+		// Shift+↑/↓ extends only when a block selection already exists
+		if ((up || down) && e.shiftKey && !e.ctrlKey && !e.metaKey) {
+			e.preventDefault();
+			e.stopPropagation();
+			setBlockSel(editor.view, {
+				anchor: s.anchor,
+				indices: extendSelection(s.indices, up ? -1 : 1, editor.state.doc.childCount),
+			});
+		}
+	}
+	function outside(e: MouseEvent) {
+		const t = e.target as HTMLElement;
+		if (menu && !menuEl?.contains(t)) closeMenu(false);
+		if (sel && !wrap?.contains(t) && !t.closest?.('.bhbar, .bhmenu')) clearSel();
+	}
 
 	// ---------- "/" menu ----------
 	const ITEMS: SlashItem[] = [
@@ -310,6 +602,7 @@
 				Callout,
 				Toggle,
 				TableOfContents,
+				BlockSelection,
 				BlockKeys,
 				Slash.configure({ items }),
 				PageMention.configure({ items: mentionItems }),
@@ -321,8 +614,10 @@
 			onTransaction: ({ editor: e }) => {
 				inTable = e.isActive('table');
 				inCallout = e.isActive('callout');
-				tone = String(e.getAttributes('callout').tone ?? 'yellow');
 				marks = { bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'), code: e.isActive('code'), link: e.isActive('link') };
+				// card 29: the bar follows the plugin's selection; the gutter follows the rendered block heights
+				sel = blockSelection(e.state);
+				if (e.isEditable) requestAnimationFrame(measure);
 			},
 		}); // prettier-ignore
 		// internal links open in the app
@@ -334,6 +629,29 @@
 			}
 		});
 		editor = ed;
+		// card 29: the app's phone rule (width < 700 OR coarse + ≤ 500 tall), live, so a resize moves the
+		// gutter / long-press paths with the layout and a coarse desktop-width tablet still gets handles
+		const phoneMq = matchMedia(PHONE_MQ);
+		phoneEnv = phoneMq.matches;
+		const onPhoneMq = (e: MediaQueryListEvent) => {
+			phoneEnv = e.matches;
+			if (e.matches) {
+				hover = null;
+				clearSel();
+				closeMenu(false);
+			}
+		};
+		phoneMq.addEventListener('change', onPhoneMq);
+		requestAnimationFrame(measure);
+		// card 29: Shift+click selects whole blocks; capture so ProseMirror does not also extend the text selection
+		ed.view.dom.addEventListener('mousedown', onDocMouseDown, true);
+		// card 29: block drags belong to the gutter (capture: ProseMirror must not insert the dragged text)
+		const dragLeave = (e: DragEvent) => {
+			if (!wrap?.contains(e.relatedTarget as Node | null)) drop = null;
+		};
+		wrap?.addEventListener('dragover', dragOver, true);
+		wrap?.addEventListener('drop', dragDrop, true);
+		wrap?.addEventListener('dragleave', dragLeave);
 		// Ctrl+Z / Ctrl+Y on a page = this page's undo, even after a toolbar click took focus out of the text
 		// (the app-wide undo would otherwise undo the last planner action instead)
 		const keys = (e: KeyboardEvent) => {
@@ -348,8 +666,24 @@
 			(k === 'y' || e.shiftKey ? c.redo() : c.undo()).run();
 		};
 		addEventListener('keydown', keys, true);
+		// card 29: the block keys (selection, Alt/Shift arrows, Esc) and a click outside
+		addEventListener('keydown', blockKeys, true);
+		addEventListener('mousedown', outside, true);
+		const onScroll = () => measure();
+		const onResize = () => measure();
+		addEventListener('scroll', onScroll, true);
+		addEventListener('resize', onResize);
 		return () => {
 			removeEventListener('keydown', keys, true);
+			removeEventListener('keydown', blockKeys, true);
+			removeEventListener('mousedown', outside, true);
+			removeEventListener('scroll', onScroll, true);
+			removeEventListener('resize', onResize);
+			ed.view.dom.removeEventListener('mousedown', onDocMouseDown, true);
+			wrap?.removeEventListener('dragover', dragOver, true);
+			wrap?.removeEventListener('drop', dragDrop, true);
+			wrap?.removeEventListener('dragleave', dragLeave);
+			phoneMq.removeEventListener('change', onPhoneMq);
 			if (pending) void flush();
 			ed.destroy();
 			editor = null;
@@ -367,7 +701,7 @@
 			return showToast('Links must start with https://, http:// or mailto:', { kind: 'error' });
 		cmd((c) => c.extendMarkRange('link').setLink({ href }));
 	}
-	const op = (f: keyof typeof blockOps) => editor && (f === 'move' ? null : blockOps[f](editor.view));
+	const op = (f: 'duplicate' | 'remove') => editor && blockOps[f](editor.view);
 	// card 18 (D-V4-24): tone lives in today's block actions until card 29 moves it into the ⋮⋮ menu
 	const setTone = (v: string) => {
 		if (!editor || !editor.isEditable) return;
@@ -443,37 +777,8 @@
 	>
 	<button type="button" class="t" aria-pressed={marks.link} title="Link" onclick={setLink}>Link</button>
 	<span class="sep"></span>
+	<!-- card 29: desktop block actions live on the ⋮⋮ handle; the phone keeps its ⋯ sheet -->
 	<button type="button" class="t ph" aria-label="Block actions" onclick={() => (blockMenu = true)}>⋯</button>
-	<button
-		type="button"
-		class="t desk"
-		title="Move block up (Alt+↑)"
-		aria-label="Move block up"
-		onclick={() => editor && blockOps.move(editor.view, -1)}>↑</button
-	>
-	<button
-		type="button"
-		class="t desk"
-		title="Move block down (Alt+↓)"
-		aria-label="Move block down"
-		onclick={() => editor && blockOps.move(editor.view, 1)}>↓</button
-	>
-	<button type="button" class="t desk" title="Duplicate block" onclick={() => op('duplicate')}
-		>Duplicate</button
-	>
-	<button type="button" class="t desk" title="Delete block" onclick={() => op('remove')}>Delete block</button>
-	<!-- card 18 (D-V4-24): the callout tone, in today's desktop desk group (card 29 moves it to ⋮⋮) -->
-	{#if inCallout && canEdit}
-		<select
-			class="t desk"
-			aria-label="Colour"
-			title="Callout colour"
-			value={tone}
-			onchange={(e) => setTone(e.currentTarget.value)}
-		>
-			{#each CALLOUT_TONES as t (t.value)}<option value={t.value}>{t.label}</option>{/each}
-		</select>
-	{/if}
 	{#if inTable}
 		<span class="sep"></span>
 		<button type="button" class="t" onclick={() => cmd((c) => c.addRowAfter())}>+ Row</button>
@@ -484,7 +789,58 @@
 		<span class="hint desk">Type / for blocks</span>
 	{/if}
 </div>
-<div class="doc" bind:this={el}></div>
+<div class="docwrap" bind:this={wrap}>
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+	<div
+		class="doc"
+		bind:this={el}
+		onmousemove={hoverAt}
+		onmouseleave={leaveDoc}
+		onclick={phoneTap}
+		onpointerdown={pressDown}
+		onpointerup={pressUp}
+		onpointercancel={pressUp}
+	></div>
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	{#if canEdit && !phoneEnv && blocks.length}
+		<div class="gutter" onmouseleave={leaveGutter}>
+			{#each blocks as b (b.i)}
+				<button
+					type="button"
+					class="bh"
+					class:on={hover === b.i}
+					data-i={b.i}
+					style:top="{b.top}px"
+					aria-label="Move or edit {b.label}"
+					draggable={true}
+					ondragstart={(e) => dragStart(e, b.i)}
+					ondragend={dragEnd}
+					onmouseenter={() => (hover = b.i)}
+					onclick={(e) => openMenu(b.i, e)}>⋮⋮</button
+				>
+			{/each}
+		</div>
+	{/if}
+	{#if drop !== null}
+		<div class="bhdrop" style:top="{dropTop(drop)}px"></div>
+	{/if}
+	{#if sel && sel.indices.length && canEdit}
+		{@const n = sel.indices.length}
+		<div
+			class="bhbar card"
+			role="toolbar"
+			aria-label="{n} {n === 1 ? 'block' : 'blocks'} selected"
+			use:backCloses={clearSel}
+		>
+			<b>{n} {n === 1 ? 'block' : 'blocks'}</b>
+			<button type="button" class="btn sm" onclick={deleteSelection}>Delete</button>
+			<button type="button" class="btn sm" onclick={duplicateSelection}>Duplicate</button>
+			{#if !$finePointer}
+				<button type="button" class="btn sm" onclick={clearSel}>Done</button>
+			{/if}
+		</div>
+	{/if}
+</div>
 <input
 	class="sr-only"
 	type="file"
@@ -496,6 +852,57 @@
 		if (f) await upload(f).catch(showError);
 	}}
 />
+
+{#if menu && editor}
+	{@const m = menu}
+	{@const i = m.i}
+	<div
+		class="bhmenu card"
+		role="menu"
+		aria-label="Block actions"
+		tabindex="-1"
+		bind:this={menuEl}
+		style:left="{m.x}px"
+		style:top="{m.y}px"
+		onkeydown={menuKeys}
+		use:backCloses={() => closeMenu()}
+	>
+		<button role="menuitem" type="button" onclick={() => deleteBlock(i)}>Delete</button>
+		<button role="menuitem" type="button" onclick={() => duplicateBlock(i)}>Duplicate</button>
+		{#if !menuDatabase}
+			<button
+				role="menuitem"
+				type="button"
+				aria-haspopup="menu"
+				aria-expanded={m.sub === 'turn'}
+				onclick={() => setSub(m.sub === 'turn' ? null : 'turn')}>Turn into ▸</button
+			>
+			{#if m.sub === 'turn'}
+				<div class="bhsub" role="menu" aria-label="Turn into">
+					{#each TURN_KINDS as k (k.kind)}
+						<button role="menuitem" type="button" onclick={() => turn(i, k.kind)}>{k.label}</button>
+					{/each}
+				</div>
+			{/if}
+		{/if}
+		{#if menuCallout}
+			<button
+				role="menuitem"
+				type="button"
+				aria-haspopup="menu"
+				aria-expanded={m.sub === 'colour'}
+				onclick={() => setSub(m.sub === 'colour' ? null : 'colour')}>Colour ▸</button
+			>
+			{#if m.sub === 'colour'}
+				<div class="bhsub" role="menu" aria-label="Colour">
+					{#each CALLOUT_TONES as t (t.value)}
+						<button role="menuitem" type="button" onclick={() => colour(i, t.value)}>{t.label}</button>
+					{/each}
+				</div>
+			{/if}
+		{/if}
+	</div>
+{/if}
 
 {#if blockMenu && editor}
 	{@const run = (f: () => unknown) => () => (f(), editor?.commands.focus())}
@@ -534,6 +941,138 @@
 		padding: 4px;
 		border-radius: 10px;
 		background: var(--ground);
+	}
+	/* card 29 (DESIGN §2.8): the left gutter, the 2 px drop line, the block menu and the floating bar */
+	.docwrap {
+		position: relative;
+	}
+	.gutter {
+		position: absolute;
+		top: 0;
+		left: -30px;
+		width: 24px;
+		z-index: 4;
+	}
+	.bh {
+		position: absolute;
+		left: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		padding: 0;
+		border: 0;
+		border-radius: 6px;
+		background: transparent;
+		color: var(--faint);
+		font: inherit;
+		font-size: 13px;
+		line-height: 1;
+		letter-spacing: -1px;
+		cursor: grab;
+		opacity: 0;
+		transition: opacity 80ms;
+	}
+	.bh.on,
+	.bh:focus {
+		opacity: 1;
+	}
+	.bh:hover,
+	.bh:focus {
+		color: var(--ink);
+	}
+	.bh:hover {
+		background: var(--ground);
+	}
+	.bhdrop {
+		position: absolute;
+		left: 0;
+		right: 0;
+		height: 2px;
+		z-index: 6;
+		background: var(--accent);
+		border-radius: 1px;
+		pointer-events: none;
+	}
+	.doc :global(.pm > .bhsel) {
+		background: var(--pill-card);
+		border-radius: 4px;
+	}
+	.bhmenu {
+		position: fixed;
+		z-index: 90;
+		width: 210px;
+		padding: 4px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.bhmenu button {
+		font: inherit;
+		font-size: 13px;
+		text-align: left;
+		min-height: 24px;
+		padding: 2px 8px;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--ink);
+		cursor: pointer;
+	}
+	.bhmenu button:hover,
+	.bhmenu button:focus-visible {
+		background: var(--pill-card);
+		color: var(--pill-ink);
+	}
+	.bhsub {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		margin-left: 10px;
+		padding-left: 6px;
+		border-left: 1.5px solid var(--rule);
+	}
+	.bhbar {
+		/* card 29: sits at the editor's bottom (sticky in the page column), never floating over a short page */
+		position: sticky;
+		z-index: 85;
+		bottom: 24px;
+		width: max-content;
+		max-width: 100%;
+		margin: 8px auto 0;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 6px 10px;
+		border: 1.5px solid var(--ink);
+		box-shadow: -4px 4px 0 var(--accent);
+	}
+	.bhbar b {
+		font-size: 13px;
+		color: var(--ink);
+	}
+	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		.gutter,
+		.bhdrop,
+		.bhmenu {
+			display: none !important; /* never on phone: no handle, no drag, no menu */
+		}
+		.bhbar {
+			position: fixed;
+			left: 8px;
+			right: 8px;
+			bottom: calc(64px + env(safe-area-inset-bottom));
+			width: auto;
+			max-width: none;
+			margin: 0;
+			translate: none;
+			justify-content: space-between;
+			padding: 6px 8px;
+		}
+		.bhbar .btn {
+			min-height: 48px;
+		}
 	}
 	.t {
 		min-width: 28px;
@@ -669,8 +1208,8 @@
 		border-top: 1.5px solid var(--rule);
 		margin: 14px 0;
 	}
-	.doc :global(.pm p.is-empty:first-child::before),
-	.doc :global(.pm > p:only-child:empty::before) {
+	/* card 29 C11: the empty page prompt also matched the trailing-break <br> ProseMirror puts in an empty block */
+	.doc :global(.pm > p:only-child:is(:empty, :has(> br.ProseMirror-trailingBreak:only-child))::before) {
 		content: 'Type / to add a block';
 		color: var(--quiet);
 		pointer-events: none;
