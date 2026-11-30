@@ -1,6 +1,7 @@
 // Card 28 (D-V4-44, D-V4-49, D-V4-24, DESIGN §2.6): page -> Markdown. Read-only: the export builds the whole
 // file in memory and never writes a row, a journal entry, a toast, the revision, the search index or last_opened_at.
 import { asText } from '$lib/dbvalues';
+import { ApiFail } from './http';
 import * as dbs from './repo/databases';
 import * as pages from './repo/pages';
 import { level, needDb } from './repo/shares';
@@ -232,14 +233,16 @@ export function pageToMarkdown(page: PageDTO, dbOf: (dbId: string) => DatabaseDT
 	return blocks(page.doc.content as Node[], page, dbOf).join('\n\n');
 }
 
-/** the db lookup runs with the viewer's own database access, never the owner's (C6: no hidden content) */
+/** the db lookup runs with the viewer's own database access, never the owner's (C6: no hidden content).
+ *  Only a refused/absent database is skipped; a real failure stays a failure so the route's JSON error applies. */
 function dbReader(viewer: string): (dbId: string) => DatabaseDTO | null {
 	return (dbId) => {
 		try {
 			const owner = needDb(viewer, dbId);
 			return dbs.get(owner, dbId, { limit: 500 });
-		} catch {
-			return null;
+		} catch (e) {
+			if (e instanceof ApiFail && (e.status === 403 || e.status === 404)) return null;
+			throw e;
 		}
 	};
 }
@@ -250,7 +253,9 @@ export function exportPage(ownerId: string, id: string, viewer: string): ExportF
 	return { name: exportName(page.title), body: pageToMarkdown(page, dbReader(viewer)) };
 }
 
-/** the page + every descendant the viewer can open, one file, parent before child (C5) */
+/** the page + every descendant the viewer can open, one file. The source body comes before the first `#` (the file
+ *  name carries its title, D-V4-44), then one `#` section per accessible child, parent before child — so the file
+ *  imports back as the same root + children for one level (a deeper level flattens: card 27 makes every `#` a sibling). */
 export function exportSubtree(ownerId: string, id: string, viewer: string): ExportFile {
 	const dbOf = dbReader(viewer);
 	const section = (page: PageDTO) => {
@@ -258,10 +263,10 @@ export function exportSubtree(ownerId: string, id: string, viewer: string): Expo
 		return `# ${page.title || 'Untitled'}${body ? `\n\n${body}` : ''}`;
 	};
 	const root = pages.get(ownerId, id, false, viewer);
-	const parts = [section(root)];
+	const parts = [pageToMarkdown(root, dbOf)]; // no `# source title`: the file name carries it
 	for (const childId of pages.descendants(ownerId, id)) {
 		if (!level('page', viewer, childId)) continue; // a descendant the viewer cannot open is left out
 		parts.push(section(pages.get(ownerId, childId, false, viewer)));
 	}
-	return { name: exportName(root.title), body: `${parts.join('\n\n')}\n` };
+	return { name: exportName(root.title), body: `${parts.filter(Boolean).join('\n\n')}\n` };
 }

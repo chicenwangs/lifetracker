@@ -2,7 +2,7 @@
 // group before Import/Archive, a downloaded .md with the block mapping and no title line, the subtree file, and
 // the offline/error states.
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
@@ -68,6 +68,32 @@ async function download(page: Page, name: RegExp) {
 	return { name: dl.suggestedFilename(), body: readFileSync(path as string, 'utf8') };
 }
 
+/** a second account with the invite code flow (the same helper the other v4 specs use) */
+async function partner(browser: Browser, admin: Page) {
+	await admin.goto('/settings/users');
+	await admin.locator('input[name="open"][value="0"]').check();
+	await admin.getByRole('button', { name: 'Save' }).click();
+	await expect(admin.getByText('Saved.')).toBeVisible();
+	await admin.getByRole('button', { name: 'Make invite code' }).click();
+	await expect(admin.locator('[role="status"] code').first()).toBeVisible();
+	const code = (await admin.locator('[role="status"] code').first().innerText()).trim();
+	const username = `mdpartner${stamp()}`;
+	const ctx = await browser.newContext();
+	const p2 = await ctx.newPage();
+	await p2.goto('/signup');
+	await p2.fill('#code', code);
+	await p2.fill('#nu', username);
+	await p2.fill('#dn', 'Md Partner');
+	await p2.fill('#np', 'md partner phrase');
+	await p2.fill('#cp', 'md partner phrase');
+	await p2.getByRole('button', { name: 'Create account' }).click();
+	await p2.waitForURL((u) => u.pathname === '/');
+	const skip = p2.getByRole('button', { name: 'Skip tour' });
+	await skip.waitFor({ state: 'visible', timeout: 1000 }).catch(() => {});
+	if (await skip.isVisible().catch(() => false)) await skip.click();
+	return { ctx, p: p2, username };
+}
+
 test.beforeEach(async ({ page }) => {
 	await signIn(page);
 });
@@ -127,19 +153,50 @@ test('C1/C5 a page with a child reads Export with sub-pages (.md) and downloads 
 	await menu(page).click();
 	await expect(exportRow(page)).toHaveText('Export with sub-pages (.md)');
 	const file = await download(page, /^Export with sub-pages/);
-	expect(file.body.indexOf(`# ${title}`)).toBeGreaterThanOrEqual(0);
+	expect(file.body.startsWith('parent body')).toBe(true); // the source body is before the first #
+	expect(file.body).not.toContain(`# ${title}`); // the file name carries the source title
 	const childTitle = (await api(page, 'GET', `/api/pages/${child}`)).j as { page: { title: string } };
 	const grandTitle = (await api(page, 'GET', `/api/pages/${grand}`)).j as { page: { title: string } };
 	const order = [
-		file.body.indexOf(`# ${title}`),
 		file.body.indexOf(`# ${childTitle.page.title}`),
 		file.body.indexOf(`# ${grandTitle.page.title}`),
 	];
 	expect(order.every((i) => i >= 0)).toBe(true);
-	expect([...order].sort((a, b) => a - b)).toEqual(order); // parent before child before grandchild
+	expect(order[0]).toBeLessThan(order[1] ?? 0); // parent section before the grandchild section
 	expect(file.body).toContain('parent body');
 	expect(file.body).toContain('child body');
 	expect(file.body).toContain('grand body');
+});
+
+test('C1/C5 a sharee sees Export with sub-pages on a shared parent with an independently shared child', async ({
+	page,
+	browser,
+}) => {
+	const parentTitle = `Shared parent ${stamp()}`;
+	const childTitle = `Shared child ${stamp()}`;
+	const parent = await mkPage(page, parentTitle, [p('parent body')]);
+	const child = await mkPage(page, childTitle, [p('child body')], parent);
+	const them = await partner(browser, page);
+	try {
+		for (const id of [parent, child])
+			expect(
+				(await api(page, 'POST', `/api/shares/page/${id}`, { username: them.username, permission: 'view' }))
+					.s,
+			).toBe(200);
+		await them.p.goto(`/pages/${parent}`);
+		await them.p.getByText('Shared with you').waitFor();
+		await them.p.locator('.pagev .bar').getByRole('button', { name: 'Page menu' }).click();
+		const row = them.p.getByRole('menuitem', { name: /^Export with sub-pages/ });
+		await expect(row).toBeVisible();
+		const [dl] = await Promise.all([them.p.waitForEvent('download'), row.click()]);
+		const body = readFileSync((await dl.path()) as string, 'utf8');
+		expect(body).toContain('parent body');
+		expect(body).not.toContain(`# ${parentTitle}`); // the source body is before the first #
+		expect(body).toContain(`# ${childTitle}`);
+		expect(body).toContain('child body');
+	} finally {
+		await them.ctx.close();
+	}
 });
 
 test('C10 offline disables the row with the helper; an empty page still downloads', async ({ page }) => {

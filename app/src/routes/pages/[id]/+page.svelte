@@ -44,8 +44,9 @@
 	let menuBtn: HTMLButtonElement | undefined = $state();
 	const mine = $derived(pg.access === 'owner');
 	const canEdit = $derived(pg.access !== 'view');
-	// card 28 (D-V4-44): a page with children exports its subtree as one file
-	const hasChildren = $derived(tree.some((n) => n.parentId === pg.id));
+	// card 28 (D-V4-44): a page with accessible children exports its subtree as one file; the server counts them
+	// (a shared page's independently shared child and an archived/template subtree count too)
+	const hasChildren = $derived((data.exportChildren ?? 0) > 0);
 	onMount(() => {
 		const set = () => (online = navigator.onLine);
 		set();

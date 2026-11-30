@@ -258,16 +258,18 @@ describe('card 28 · Markdown export', () => {
 		pages.update(me, grand.id, { doc: doc(p('grand body')) });
 		const file = exportSubtree(me, root.id, me);
 		expect(file.name).toBe('Root.md');
-		const order = ['# Root', '# Child', '# Grand', '# Sibling'].map((h) => file.body.indexOf(h));
+		// the source body comes before the first # (the file name carries its title); children are # sections
+		expect(file.body.startsWith('root body')).toBe(true);
+		expect(file.body).not.toContain('# Root');
+		const order = ['# Child', '# Grand', '# Sibling'].map((h) => file.body.indexOf(h));
 		expect(order.every((i) => i >= 0)).toBe(true);
 		expect([...order].sort((a, b) => a - b)).toEqual(order);
-		expect(file.body).toContain('root body');
 		expect(file.body).toContain('## Child bit');
 		expect(file.body).toContain('grand body');
-		// someone shared only the root sees only the root section (children are not shared, D-01)
+		// someone shared only the root sees only the root body (children are not shared, D-01)
 		shares.put('page', me, root.id, { username: 'neina', permission: 'view' });
 		const theirs = exportSubtree(me, root.id, other).body;
-		expect(theirs).toContain('# Root');
+		expect(theirs.trim()).toBe('root body');
 		expect(theirs).not.toContain('# Child');
 		expect(theirs).not.toContain('# Grand');
 	});
@@ -313,9 +315,10 @@ describe('card 28 · Markdown export', () => {
 		expect(exportName('🎬 Watch list')).toBe('🎬 Watch list.md');
 	});
 
-	it('the export -> import round trip keeps the page tree and the block structure', () => {
+	it('the export -> import round trip keeps root + children for two levels (deeper # sections flatten to siblings)', () => {
 		const root = page('Plan');
 		const child = page('Week 1', root.id);
+		const grand = page('Deep', child.id); // a third level: card 27 makes every # a sibling
 		pages.update(me, root.id, {
 			doc: doc(
 				p('Intro text with **bold** and a [link](https://example.test).'),
@@ -336,19 +339,24 @@ describe('card 28 · Markdown export', () => {
 		pages.update(me, child.id, {
 			doc: doc({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Plan' }] }, p('child body')), // prettier-ignore
 		});
+		pages.update(me, grand.id, { doc: doc(p('deep body')) });
 		const file = exportSubtree(me, root.id, me);
 		const imported = importMarkdown(me, file.name, file.body, null);
-		expect(imported.pageIds).toHaveLength(3); // the file-name root + # Plan + # Week 1
+		// the source body comes before the first #, so the file-name root IS the source page
 		const rootPage = pages.get(me, imported.pageIds[0]!, false);
-		const plan = pages.get(me, imported.pageIds[1]!, false);
-		const week = pages.get(me, imported.pageIds[2]!, false);
-		expect(rootPage.title).toBe('Plan'); // the file name (no # Title line in the file itself)
-		expect(plan.title).toBe('Plan');
+		const week = pages.get(me, imported.pageIds[1]!, false);
+		const deep = pages.get(me, imported.pageIds[2]!, false);
+		expect(imported.pageIds).toHaveLength(3); // the file-name root + # Week 1 + # Deep
+		expect(rootPage.title).toBe('Plan'); // the file name carries the source title
+		expect(types(rootPage)).toEqual(types(pages.get(me, root.id, false)));
 		expect(week.title).toBe('Week 1');
-		expect(types(plan)).toEqual(types(pages.get(me, root.id, false)));
+		expect(week.parentId).toBe(rootPage.id);
 		expect(types(week)).toEqual(types(pages.get(me, child.id, false)));
+		// deeper than one level: import makes every # a sibling, so Deep is a child of the file-name root
+		expect(deep.title).toBe('Deep');
+		expect(deep.parentId).toBe(rootPage.id);
 		const allText = (nodes: N[]): string =>
 			nodes.map((n) => (n.type === 'text' ? (n.text ?? '') : allText(n.content ?? []))).join(' ');
-		expect(allText(content(plan.doc))).toContain('callout body'); // prettier-ignore
+		expect(allText(content(rootPage.doc))).toContain('callout body'); // prettier-ignore
 	});
 });

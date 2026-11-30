@@ -79,9 +79,10 @@ function subtree(ownerId: string, id: string): string[] {
 	).map((r) => r.id); // prettier-ignore
 }
 
-/** card 28 (Markdown export): live descendants of a page, depth-first in sibling position order (parent before child) */
+/** card 28 (Markdown export): live descendants of a page, depth-first in sibling position order (parent before child).
+ *  A database record page is not a page to export, so it is left out exactly like `tree` */
 export function descendants(ownerId: string, id: string): string[] {
-	const kids = db().prepare(`SELECT id FROM pages WHERE owner_id = ? AND parent_page_id = ? AND deleted_at IS NULL ORDER BY position`); // prettier-ignore
+	const kids = db().prepare(`SELECT id FROM pages WHERE owner_id = ? AND parent_page_id = ? AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM database_records r WHERE r.page_id = pages.id) ORDER BY position`); // prettier-ignore
 	const out: string[] = [];
 	const walk = (parent: string) => {
 		for (const r of kids.all(ownerId, parent) as { id: string }[]) {
@@ -91,6 +92,11 @@ export function descendants(ownerId: string, id: string): string[] {
 	};
 	walk(id);
 	return out;
+}
+
+/** card 28: the descendants the viewer can open (the export label asks whether there are any; D-V4-44) */
+export function exportDescendants(ownerId: string, id: string, viewer: string): string[] {
+	return descendants(ownerId, id).filter((p) => !!level('page', viewer, p));
 }
 
 // ---------- read ----------
