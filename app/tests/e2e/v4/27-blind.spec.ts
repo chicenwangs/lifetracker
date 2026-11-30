@@ -165,7 +165,9 @@ test('C1 desktop: page ⋯ has Import Markdown… as its own last group before A
 		.getByRole('menuitem')
 		.evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()));
 	expect(labels.slice(-3)).toEqual(['Import Markdown…', 'Archive', 'Delete…']);
-	expect(labels[labels.length - 4]).toBe('Copy link');
+	// card 28 puts Export Markdown in its own group between Copy link and Import Markdown
+	expect(labels[labels.length - 4]).toBe('Export Markdown');
+	expect(labels[labels.length - 5]).toBe('Copy link');
 	const row = menu.getByRole('menuitem', { name: 'Import Markdown…' });
 	expect(await row.evaluate((el) => el.previousElementSibling?.getAttribute('role'))).toBe('separator');
 

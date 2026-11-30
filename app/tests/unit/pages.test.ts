@@ -202,6 +202,16 @@ describe('Pages', () => {
 		expect(theirs.title).toBe('Alpha');
 	});
 
+	it('card 28: descendants are depth-first in sibling position order (the export order)', () => {
+		const a = page('A');
+		const b = page('B', a.id);
+		const c = page('C', a.id);
+		const d = page('D', b.id);
+		expect(pages.descendants(me, a.id)).toEqual([b.id, d.id, c.id]);
+		expect(pages.descendants(me, d.id)).toEqual([]);
+		expect(pages.descendants(me, b.id)).toEqual([d.id]);
+	});
+
 	it("PAGE-022b / KEEP-019: A can't find or open B's page or note (no title, no snippet)", () => {
 		const a = page('Secret plans');
 		pages.update(me, a.id, { doc: doc(p('launch codes')) });

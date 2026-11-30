@@ -79,6 +79,20 @@ function subtree(ownerId: string, id: string): string[] {
 	).map((r) => r.id); // prettier-ignore
 }
 
+/** card 28 (Markdown export): live descendants of a page, depth-first in sibling position order (parent before child) */
+export function descendants(ownerId: string, id: string): string[] {
+	const kids = db().prepare(`SELECT id FROM pages WHERE owner_id = ? AND parent_page_id = ? AND deleted_at IS NULL ORDER BY position`); // prettier-ignore
+	const out: string[] = [];
+	const walk = (parent: string) => {
+		for (const r of kids.all(ownerId, parent) as { id: string }[]) {
+			out.push(r.id);
+			walk(r.id);
+		}
+	};
+	walk(id);
+	return out;
+}
+
 // ---------- read ----------
 /** viewer = who is looking (default: the owner). A shared viewer only sees crumbs + link titles they could open. */
 export function get(ownerId: string, id: string, opened = true, viewer = ownerId): PageDTO {
