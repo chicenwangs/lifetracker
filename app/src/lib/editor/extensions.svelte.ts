@@ -2,14 +2,33 @@
 import { Extension, Node, type Editor } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { NodeSelection, Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
+import {
+	NodeSelection,
+	Plugin,
+	PluginKey,
+	TextSelection,
+	type EditorState,
+	type Transaction,
+} from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { Suggestion, exitSuggestion } from '@tiptap/suggestion';
 import { mount, unmount } from 'svelte';
 import SlashMenu from './SlashMenu.svelte';
 import LinkMenu from './LinkMenu.svelte';
+import {
+	duplicatePlan,
+	deletePlan,
+	dragPlan,
+	isCalloutTone,
+	movePlan,
+	turnPlan,
+	type TurnKind,
+} from './block-select';
 import DatabaseView from '$lib/database/DatabaseView.svelte';
 import IconPicker from '$lib/components/IconPicker.svelte';
+
+// card 29 keeps the tones beside the pure block rules; the editor still exports them for its tools
+export { CALLOUT_TONES } from './block-select';
 
 /** internal link by page id (PG-10): shows the page's CURRENT title + icon, or "unavailable". Titles come from storage. */
 export const PageLink = Node.create<{
@@ -86,13 +105,7 @@ export const DatabaseBlock = Node.create<{ access: 'owner' | 'edit' | 'view' }>(
 	},
 });
 
-/** card 18 (D-V4-24): the four callout tones, in DESIGN §2.3 order. Values are the only ones the UI writes. */
-export const CALLOUT_TONES = [
-	{ value: 'grey', label: 'Grey' },
-	{ value: 'blue', label: 'Blue' },
-	{ value: 'yellow', label: 'Yellow' },
-	{ value: 'red', label: 'Red' },
-] as const;
+/** card 18 (D-V4-24): the four callout tones now live in block-select.ts (card 29); the values are the only ones the UI writes */
 
 /** set one node's attrs from a node view or command; one dispatch, so it lands in the editor history */
 function setNodeAttrs(editor: Editor, pos: number, attrs: Record<string, unknown>) {
@@ -379,6 +392,73 @@ function current(state: EditorState) {
 }
 const selectAt = (tr: Transaction, pos: number) => tr.setSelection(NodeSelection.create(tr.doc, pos));
 
+/** the top-level blocks, in order */
+const topNodes = (doc: PMNode): PMNode[] => Array.from({ length: doc.childCount }, (_, i) => doc.child(i));
+const topStart = (doc: PMNode, index: number): number => {
+	let pos = 0;
+	for (let i = 0; i < index; i++) pos += doc.child(i).nodeSize;
+	return pos;
+};
+
+/** card 29 (D-V4-45): which blocks are selected, as top-level indices; one transaction sets or clears it */
+export type BlockSel = { anchor: number; indices: number[] };
+export const blockSelKey = new PluginKey<BlockSel | null>('blockSel');
+export const blockSelection = (state: EditorState): BlockSel | null => blockSelKey.getState(state) ?? null;
+export const setBlockSel = (view: EditorView, sel: BlockSel | null) =>
+	view.dispatch(view.state.tr.setMeta(blockSelKey, sel));
+
+/** card 29: the selected top-level blocks get the --pill-card background; a doc edit clears the selection */
+export const BlockSelection = Extension.create({
+	name: 'blockSelection',
+	addProseMirrorPlugins() {
+		return [
+			new Plugin<BlockSel | null>({
+				key: blockSelKey,
+				state: {
+					init: () => null,
+					apply(tr, prev) {
+						const meta = tr.getMeta(blockSelKey) as BlockSel | null | undefined;
+						if (meta !== undefined) return meta;
+						return tr.docChanged ? null : prev;
+					},
+				},
+				props: {
+					decorations(state) {
+						const sel = blockSelKey.getState(state);
+						if (!sel?.indices.length) return null;
+						const out: Decoration[] = [];
+						for (const i of sel.indices) {
+							if (i < 0 || i >= state.doc.childCount) continue;
+							const pos = topStart(state.doc, i);
+							out.push(Decoration.node(pos, pos + state.doc.child(i).nodeSize, { class: 'bhsel' }));
+						}
+						return DecorationSet.create(state.doc, out);
+					},
+				},
+			}),
+		];
+	},
+});
+
+/** replace the whole top-level content with the given source order (one history step) */
+function reorder(view: EditorView, order: number[], select?: number) {
+	const old = topNodes(view.state.doc);
+	const nodes = order.map((i) => old[i]).filter((n): n is PMNode => !!n);
+	if (!nodes.length) return;
+	const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nodes);
+	if (select !== undefined && tr.doc.childCount) {
+		const at = topStart(tr.doc, Math.max(0, Math.min(select, tr.doc.childCount - 1)));
+		tr.setSelection(TextSelection.near(tr.doc.resolve(at + 1)));
+	}
+	send(view, tr);
+}
+
+const paragraphOf = (doc: PMNode): PMNode => {
+	const para = doc.type.schema.nodes.paragraph;
+	if (!para) throw new Error('the editor has no paragraph node');
+	return para.create();
+};
+
 /** block select / move / duplicate / delete on top-level nodes (spike S-1 blocks.js) */
 export const blockOps = {
 	duplicate(view: EditorView) {
@@ -403,15 +483,114 @@ export const blockOps = {
 		const at = dir < 0 ? pos - doc.child(to).nodeSize : pos + doc.child(to).nodeSize;
 		send(view, selectAt(tr.insert(at, node), at));
 	},
+	/** card 29: copy every selected block, in document order, immediately after the selection */
+	duplicateSelection(view: EditorView, sel: number[]) {
+		const order = duplicatePlan(sel, view.state.doc.childCount);
+		reorder(view, order, Math.max(...sel) + 1);
+	},
+	/** card 29: delete every selected block; when all go, the doc keeps one empty paragraph */
+	deleteSelection(view: EditorView, sel: number[]) {
+		const plan = deletePlan(sel, view.state.doc.childCount);
+		if (plan.empty)
+			return send(
+				view,
+				view.state.tr.replaceWith(0, view.state.doc.content.size, paragraphOf(view.state.doc)),
+			);
+		const min = Math.min(...sel);
+		const order = plan.remaining;
+		reorder(view, order, Math.min(min, order.length - 1));
+	},
+	/** card 29 / D-V4-45: move the whole selection one place as one group (null plan = no-op at the edge) */
+	moveSelection(view: EditorView, sel: number[], dir: -1 | 1): boolean {
+		const order = movePlan(sel, view.state.doc.childCount, dir);
+		if (!order) return false;
+		reorder(view, order, order.indexOf(Math.min(...sel)));
+		return true;
+	},
+	/** card 29: drag one block to a gap (0..count); null = dropped where it already was */
+	moveTo(view: EditorView, from: number, gap: number) {
+		const order = dragPlan(from, gap, view.state.doc.childCount);
+		if (!order) return;
+		reorder(view, order, order.indexOf(from));
+	},
+	/** card 29: `Turn into ▸` builds the target node and keeps the block's text (D-V4-24 tones) */
+	turnInto(view: EditorView, index: number, kind: TurnKind) {
+		const doc = view.state.doc;
+		const node = doc.child(index);
+		if (!node) return;
+		const schema = view.state.schema;
+		const nodeType = (name: string) => {
+			const t = schema.nodes[name];
+			if (!t) throw new Error(`the editor has no ${name} node`);
+			return t;
+		};
+		const from = topStart(doc, index);
+		const to = from + node.nodeSize;
+		const plan = turnPlan(kind, node.textContent);
+		const para = (text: string) => nodeType('paragraph').create(null, text ? schema.text(text) : null);
+		if (plan.node === 'paragraph' || plan.node === 'heading') {
+			// a text block keeps its inline marks; anything else becomes a block of its own text
+			if (node.isTextblock) {
+				const tr = view.state.tr.setNodeMarkup(
+					from,
+					nodeType(plan.node),
+					plan.level ? { level: plan.level } : {},
+				);
+				tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(from + 1, tr.doc.content.size))));
+				return send(view, tr);
+			}
+			const built =
+				plan.node === 'paragraph'
+					? para(plan.text)
+					: nodeType('heading').create({ level: plan.level }, plan.text ? schema.text(plan.text) : null);
+			const tr = view.state.tr.replaceWith(from, to, built);
+			tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(from + 2, tr.doc.content.size))));
+			return send(view, tr);
+		}
+		const li = () => nodeType('listItem').create(null, para(plan.text));
+		let built: PMNode | undefined;
+		if (plan.node === 'bulletList') built = nodeType('bulletList').create(null, li());
+		else if (plan.node === 'orderedList') built = nodeType('orderedList').create(null, li());
+		else if (plan.node === 'taskList')
+			built = nodeType('taskList').create(null, nodeType('taskItem').create({ checked: false }, para(plan.text))); // prettier-ignore
+		else if (plan.node === 'blockquote') built = nodeType('blockquote').create(null, para(plan.text));
+		else if (plan.node === 'callout')
+			built = nodeType('callout').create({ tone: 'yellow', emoji: '💡' }, para(plan.text));
+		else if (plan.node === 'toggle')
+			built = nodeType('toggle').create({ open: false }, [para(plan.text), para('')]);
+		if (!built) return;
+		const tr = view.state.tr.replaceWith(from, to, built);
+		tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(from + 3, tr.doc.content.size))));
+		send(view, tr);
+	},
+	/** card 29 / D-V4-24: a callout's tone is one of card 18's four values */
+	setToneAt(view: EditorView, index: number, tone: string) {
+		if (!isCalloutTone(tone)) return;
+		const doc = view.state.doc;
+		const node = doc.child(index);
+		if (!node || node.type.name !== 'callout') return;
+		const tr = view.state.tr.setNodeMarkup(topStart(doc, index), undefined, { ...node.attrs, tone });
+		send(view, tr);
+	},
 };
 
-/** Alt+↑ / Alt+↓ move the current block (keyboard path for reorder) */
+/** Alt+↑ / Alt+↓ move the current block (or the whole selection) — the keyboard path for reorder */
 export const BlockKeys = Extension.create({
 	name: 'blockKeys',
 	addKeyboardShortcuts() {
 		return {
-			'Alt-ArrowUp': () => (blockOps.move(this.editor.view, -1), true),
-			'Alt-ArrowDown': () => (blockOps.move(this.editor.view, 1), true),
+			'Alt-ArrowUp': () => {
+				const sel = blockSelection(this.editor.state);
+				if (sel?.indices.length) blockOps.moveSelection(this.editor.view, sel.indices, -1);
+				else blockOps.move(this.editor.view, -1);
+				return true;
+			},
+			'Alt-ArrowDown': () => {
+				const sel = blockSelection(this.editor.state);
+				if (sel?.indices.length) blockOps.moveSelection(this.editor.view, sel.indices, 1);
+				else blockOps.move(this.editor.view, 1);
+				return true;
+			},
 		};
 	},
 });

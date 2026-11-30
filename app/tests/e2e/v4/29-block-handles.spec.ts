@@ -1,0 +1,477 @@
+// Card 29 (D-V4-45, DESIGN §2.8): top-level block handles — hover, the ⋮⋮ menu, drag + Alt+↑/↓ reorder,
+// Shift+click multi-select, multi delete/duplicate, Turn into and callout tones. Board D-P6.
+import { expect, test, type Browser, type Page } from '@playwright/test';
+
+const PW = 'good pass phrase';
+const PASSWORDS = [PW, 'reset pass phrase 1'];
+
+async function signIn(p: Page) {
+	await p.goto('/');
+	if (p.url().endsWith('/setup')) {
+		await p.fill('#tk', 'e2e-setup-token-long-enough');
+		await p.fill('#p', PW);
+		await p.fill('#cp', PW);
+		await p.click('button[type=submit]');
+	} else if (p.url().includes('/login')) {
+		for (const pw of PASSWORDS) {
+			await p.fill('#u', 'jeremy');
+			await p.fill('#p', pw);
+			await p.click('button[type=submit]');
+			await p.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
+			if (!p.url().includes('/login')) break;
+		}
+	}
+	await expect(p).not.toHaveURL(/\/(setup|login)/);
+	const skip = p.getByRole('button', { name: 'Skip tour' });
+	await skip.waitFor({ state: 'visible', timeout: 1000 }).catch(() => {});
+	if (await skip.isVisible().catch(() => false)) await skip.click();
+}
+
+const api = (p: Page, method: string, path: string, body?: unknown) =>
+	p.evaluate(
+		async ([m, u, b]) => {
+			const hasBody = b !== null && b !== undefined;
+			const r = await fetch(u as string, {
+				method: m as string,
+				headers: hasBody ? { 'content-type': 'application/json' } : undefined,
+				body: hasBody ? JSON.stringify(b) : undefined,
+			});
+			return { s: r.status, j: await r.json().catch(() => null) };
+		},
+		[method, path, body ?? null] as const,
+	);
+
+const stamp = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+async function mkPage(page: Page, title: string, content?: unknown[]) {
+	const r = await api(page, 'POST', '/api/pages', { parentId: null, title });
+	expect(r.s).toBe(201);
+	const id = (r.j as { page: { id: string } }).page.id;
+	if (content) {
+		const saved = await api(page, 'PATCH', `/api/pages/${id}`, { doc: { type: 'doc', content } });
+		expect(saved.s, JSON.stringify(saved.j)).toBe(200);
+	}
+	return id;
+}
+const blocks = (page: Page) => page.locator('.pm > *');
+const texts = (page: Page) => blocks(page).evaluateAll((ns) => ns.map((n) => (n.textContent ?? '').trim()));
+const handleAt = (page: Page, i: number) => page.locator(`.gutter .bh[data-i="${i}"]`);
+const blockMenu = (page: Page) => page.getByRole('menu', { name: 'Block actions' });
+
+/** the computed colour of a CSS custom property, resolved in the current theme */
+const cssVar = (page: Page, name: string) =>
+	page.evaluate((v) => {
+		const d = document.createElement('i');
+		d.style.color = `var(${v})`;
+		document.body.append(d);
+		const out = getComputedStyle(d).color;
+		d.remove();
+		return out;
+	}, name);
+
+/** the page save runs 600 ms after an edit: wait for its PATCH, then the state line */
+async function savedAfter(page: Page, act: () => Promise<unknown>) {
+	const req = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/api/pages/'));
+	await act();
+	await req;
+	await expect(page.locator('.pagev .state')).toContainText('Saved');
+}
+
+/** a second account, the way the e2e suite makes one: invite-only, one code, then /signup */
+async function partner(browser: Browser, admin: Page) {
+	await admin.goto('/settings/users');
+	await admin.locator('input[name="open"][value="0"]').check();
+	await admin.getByRole('button', { name: 'Save' }).click();
+	await expect(admin.getByText('Saved.')).toBeVisible();
+	await admin.getByRole('button', { name: 'Make invite code' }).click();
+	await expect(admin.locator('[role="status"] code').first()).toBeVisible();
+	const code = (await admin.locator('[role="status"] code').first().innerText()).trim();
+	const username = `bhviewer${stamp()}`;
+	const ctx = await browser.newContext();
+	const p2 = await ctx.newPage();
+	await p2.goto('/signup');
+	await p2.fill('#code', code);
+	await p2.fill('#nu', username);
+	await p2.fill('#dn', 'Handle Viewer');
+	await p2.fill('#np', 'handle viewer phrase');
+	await p2.fill('#cp', 'handle viewer phrase');
+	await p2.getByRole('button', { name: 'Create account' }).click();
+	await p2.waitForURL((u) => u.pathname === '/');
+	const skip = p2.getByRole('button', { name: 'Skip tour' });
+	await skip.waitFor({ state: 'visible', timeout: 1000 }).catch(() => {});
+	if (await skip.isVisible().catch(() => false)) await skip.click();
+	return { ctx, p: p2, username };
+}
+
+test.beforeEach(async ({ page }) => {
+	await signIn(page);
+});
+
+test('C1 C12 a top-level block gets a 24 px handle named for it, faint then ink on hover/focus, and no cell has one', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Handles c1 ${stamp()}`, [
+		p('Alpha block'),
+		{
+			type: 'table',
+			content: [
+				{
+					type: 'tableRow',
+					content: [
+						{ type: 'tableCell', content: [p('Cell one')] },
+						{ type: 'tableCell', content: [p('Cell two')] },
+					],
+				},
+			],
+		},
+	]);
+	await page.goto(`/pages/${id}`);
+	const body = page.locator('.pm > p').first();
+	const handle = handleAt(page, 0);
+	await expect(handle).toHaveCount(1);
+	await body.hover();
+	await expect(handle).toHaveAttribute('aria-label', 'Move or edit Alpha block');
+	const box = (await handle.boundingBox())!;
+	expect([Math.round(box.width), Math.round(box.height)]).toEqual([24, 24]);
+	// the handle sits in the left gutter of the block
+	const bb = (await body.boundingBox())!;
+	expect(box.x + box.width).toBeLessThanOrEqual(bb.x);
+	// faint while its block is hovered; ink once the handle itself is hovered or focused
+	for (const theme of ['light', 'dark'] as const) {
+		await page.locator('html').evaluate((n, t) => n.setAttribute('data-theme', t), theme);
+		await body.hover();
+		expect(await handle.evaluate((n) => getComputedStyle(n).color)).toBe(await cssVar(page, '--faint'));
+		await handle.focus();
+		expect(await handle.evaluate((n) => getComputedStyle(n).color)).toBe(await cssVar(page, '--ink'));
+		await handle.evaluate((n) => (n as HTMLElement).blur());
+	}
+	// only the two top-level blocks have one: nothing inside the table
+	await expect(page.locator('.gutter .bh')).toHaveCount(2);
+	await expect(page.locator('.pm table .bh')).toHaveCount(0);
+});
+
+test('C2 the ⋮⋮ menu has exactly Delete · Duplicate · Turn into; Colour only on a callout; Esc returns focus; arrows + Enter work', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Handles c2 ${stamp()}`, [
+		p('Plain block'),
+		{ type: 'callout', attrs: { emoji: '💡', tone: 'yellow' }, content: [p('Callout block')] },
+	]);
+	await page.goto(`/pages/${id}`);
+
+	await handleAt(page, 0).click();
+	const menu = blockMenu(page);
+	await expect(menu).toBeVisible();
+	expect((await menu.getByRole('menuitem').allInnerTexts()).map((t) => t.trim())).toEqual([
+		'Delete',
+		'Duplicate',
+		'Turn into ▸',
+	]);
+	for (const item of await menu.getByRole('menuitem').all()) {
+		const box = (await item.boundingBox())!;
+		expect(box.height).toBeGreaterThanOrEqual(24);
+	}
+	await expect(page.getByRole('menuitem', { name: 'Move to page' })).toHaveCount(0);
+
+	// Esc closes and returns focus to the handle
+	await page.keyboard.press('Escape');
+	await expect(menu).toHaveCount(0);
+	await expect(handleAt(page, 0)).toBeFocused();
+
+	// keyboard: Enter opens, arrows move, Enter picks
+	await page.keyboard.press('Enter');
+	await expect(menu).toBeVisible();
+	await expect(menu.getByRole('menuitem').first()).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(menu.getByRole('menuitem').nth(1)).toBeFocused();
+	await page.keyboard.press('ArrowUp');
+	await expect(menu.getByRole('menuitem').first()).toBeFocused();
+	await page.keyboard.press('Enter'); // Delete
+	await expect(page.locator('.pm > .callout')).toHaveCount(1);
+	await expect(page.locator('.pm > p', { hasText: 'Plain block' })).toHaveCount(0);
+	await page.keyboard.press('Control+z');
+	await expect(page.locator('.pm > p', { hasText: 'Plain block' })).toHaveCount(1);
+	await expect(page.locator('.pm > .callout')).toHaveCount(1);
+
+	// a callout adds Colour, and its four tones are exactly Grey/Blue/Yellow/Red
+	await handleAt(page, 1).click();
+	expect((await menu.getByRole('menuitem').allInnerTexts()).map((t) => t.trim())).toEqual([
+		'Delete',
+		'Duplicate',
+		'Turn into ▸',
+		'Colour ▸',
+	]);
+	await menu.getByRole('menuitem', { name: 'Colour' }).click();
+	const tones = page.getByRole('menu', { name: 'Colour' }).getByRole('menuitem');
+	expect((await tones.allInnerTexts()).map((t) => t.trim())).toEqual(['Grey', 'Blue', 'Yellow', 'Red']);
+	await tones.nth(1).click();
+	await expect(page.locator('.pm > .callout')).toHaveAttribute('data-tone', 'blue');
+});
+
+test('C3 dragging a handle shows a 2 px accent drop line, moves the block, and the order survives save + reload', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Handles c3 ${stamp()}`, [p('Alpha'), p('Beta'), p('Gamma')]);
+	await page.goto(`/pages/${id}`);
+	await expect(page.locator('.gutter .bh')).toHaveCount(3);
+
+	// a drag that ends without a drop (Esc) shows the line and changes nothing
+	const dt = await page.evaluateHandle(() => new DataTransfer());
+	const source = handleAt(page, 0);
+	const last = blocks(page).nth(2);
+	await source.dispatchEvent('dragstart', { dataTransfer: dt });
+	const lb = (await last.boundingBox())!;
+	await last.dispatchEvent('dragover', { dataTransfer: dt, clientY: lb.y + lb.height / 2 });
+	const line = page.locator('.bhdrop');
+	await expect(line).toBeVisible();
+	expect(await line.evaluate((n) => getComputedStyle(n).height)).toBe('2px');
+	expect(await line.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(
+		await cssVar(page, '--accent'),
+	);
+	await source.dispatchEvent('dragend', { dataTransfer: dt });
+	await expect(line).toHaveCount(0);
+	expect(await texts(page)).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+	// a real drop at the end moves Alpha after Gamma
+	await savedAfter(page, () => source.dragTo(last, { targetPosition: { x: 10, y: lb.height - 1 } }));
+	await expect.poll(() => texts(page)).toEqual(['Beta', 'Gamma', 'Alpha']);
+	await page.reload();
+	await expect(page.locator('.pm > *')).toHaveCount(3);
+	expect(await texts(page)).toEqual(['Beta', 'Gamma', 'Alpha']);
+});
+
+test('C4 C10 Alt+↑/↓ moves the focused block; edges are no-ops; typing and moving undo separately', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Handles c4 ${stamp()}`, [p('Alpha'), p('Beta'), p('Gamma')]);
+	await page.goto(`/pages/${id}`);
+	await expect(page.locator('.gutter .bh')).toHaveCount(3);
+
+	await blocks(page).first().click();
+	await page.keyboard.press('End');
+	await page.keyboard.press('Alt+ArrowUp'); // first block: no-op
+	expect(await texts(page)).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+	await page.keyboard.type('!');
+	await page.keyboard.press('Alt+ArrowDown');
+	await expect.poll(() => texts(page)).toEqual(['Beta', 'Alpha!', 'Gamma']);
+	await page.keyboard.press('Control+z'); // the move alone
+	await expect.poll(() => texts(page)).toEqual(['Alpha!', 'Beta', 'Gamma']);
+	await page.keyboard.press('Control+z'); // then the typing, in its own step
+	await expect.poll(() => texts(page)).toEqual(['Alpha', 'Beta', 'Gamma']);
+});
+
+test('C5 Shift+click selects the anchor-to-target range, Shift+↑/↓ extends, and Esc / a click outside clear it', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Handles c5 ${stamp()}`, [p('Alpha'), p('Beta'), p('Gamma'), p('Delta')]);
+	await page.goto(`/pages/${id}`);
+	await expect(page.locator('.gutter .bh')).toHaveCount(4);
+
+	// the caret's block anchors the first Shift+click
+	await blocks(page).nth(1).click();
+	await blocks(page)
+		.nth(2)
+		.click({ modifiers: ['Shift'] });
+	await expect(page.locator('.bhsel')).toHaveCount(2);
+	const bar = page.getByRole('toolbar', { name: '2 blocks selected' });
+	await expect(bar).toContainText('2 blocks');
+	expect(
+		await page
+			.locator('.pm > .bhsel')
+			.first()
+			.evaluate((n) => getComputedStyle(n).backgroundColor),
+	).toBe(await cssVar(page, '--pill-card'));
+
+	// Shift+↓ extends once, then stops at the last block
+	await page.keyboard.press('Shift+ArrowDown');
+	await expect(page.locator('.bhsel')).toHaveCount(3);
+	await page.keyboard.press('Shift+ArrowDown');
+	await expect(page.locator('.bhsel')).toHaveCount(3);
+
+	await page.keyboard.press('Escape');
+	await expect(page.locator('.bhsel')).toHaveCount(0);
+	await expect(bar).toHaveCount(0);
+
+	// a later Shift+click keeps the same anchor; a click outside clears
+	await blocks(page).nth(1).click();
+	await blocks(page)
+		.nth(3)
+		.click({ modifiers: ['Shift'] });
+	await expect(page.locator('.bhsel')).toHaveCount(3);
+	await page.getByRole('textbox', { name: 'Page title' }).click();
+	await expect(page.locator('.bhsel')).toHaveCount(0);
+
+	// with a selection, Alt+↑ moves the whole group as one block
+	await blocks(page).nth(1).click();
+	await blocks(page)
+		.nth(2)
+		.click({ modifiers: ['Shift'] });
+	await page.keyboard.press('Alt+ArrowUp');
+	await expect.poll(() => texts(page)).toEqual(['Beta', 'Gamma', 'Alpha', 'Delta']);
+});
+
+test('C6 selection Delete removes every selected block in one step (Ctrl+Z restores) and Duplicate keeps document order; never an empty doc', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Handles c6 ${stamp()}`, [
+		p('Alpha'),
+		p('Beta'),
+		p('Gamma'),
+		p('Delta'),
+		p('Epsilon'),
+	]);
+	await page.goto(`/pages/${id}`);
+	await expect(page.locator('.gutter .bh')).toHaveCount(5);
+
+	// Delete B..D, undo in one step, then duplicate B..C
+	await blocks(page).nth(1).click();
+	await blocks(page)
+		.nth(3)
+		.click({ modifiers: ['Shift'] });
+	await page
+		.getByRole('toolbar', { name: '3 blocks selected' })
+		.getByRole('button', { name: 'Delete' })
+		.click();
+	await expect.poll(() => texts(page)).toEqual(['Alpha', 'Epsilon']);
+	await page.keyboard.press('Control+z');
+	await expect.poll(() => texts(page)).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon']);
+
+	await blocks(page).nth(1).click();
+	await blocks(page)
+		.nth(2)
+		.click({ modifiers: ['Shift'] });
+	await savedAfter(page, () =>
+		page
+			.getByRole('toolbar', { name: '2 blocks selected' })
+			.getByRole('button', { name: 'Duplicate' })
+			.click(),
+	);
+	await expect
+		.poll(() => texts(page))
+		.toEqual(['Alpha', 'Beta', 'Gamma', 'Beta', 'Gamma', 'Delta', 'Epsilon']);
+	await expect(page.locator('.bhsel')).toHaveCount(0);
+	await expect(page.locator('.bhbar')).toHaveCount(0);
+	await page.reload();
+	expect(await texts(page)).toEqual(['Alpha', 'Beta', 'Gamma', 'Beta', 'Gamma', 'Delta', 'Epsilon']);
+
+	// deleting every block leaves one empty paragraph, not an empty editor
+	await blocks(page).first().click();
+	await blocks(page)
+		.last()
+		.click({ modifiers: ['Shift'] });
+	await page
+		.getByRole('toolbar', { name: '7 blocks selected' })
+		.getByRole('button', { name: 'Delete' })
+		.click();
+	await expect(page.locator('.pm > *')).toHaveCount(1);
+	await expect(page.locator('.pm > p')).toHaveText('');
+	await expect(page.locator('.gutter .bh')).toHaveCount(0);
+	await page.keyboard.press('Control+z');
+	await expect(page.locator('.pm > *')).toHaveCount(7);
+});
+
+test('C7 C12 Turn into converts in place keeping the text, and a callout tone survives save + reload', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Handles c7 ${stamp()}`, [p('Alpha text'), p('Beta text')]);
+	await page.goto(`/pages/${id}`);
+	await expect(page.locator('.gutter .bh')).toHaveCount(2);
+
+	await handleAt(page, 0).click();
+	await blockMenu(page).getByRole('menuitem', { name: 'Turn into' }).click();
+	const kinds = page.getByRole('menu', { name: 'Turn into' }).getByRole('menuitem');
+	expect((await kinds.allInnerTexts()).map((t) => t.trim())).toEqual([
+		'Text',
+		'H1',
+		'H2',
+		'H3',
+		'Bullet list',
+		'Numbered list',
+		'To-do list',
+		'Quote',
+		'Callout',
+		'Toggle',
+	]);
+	await kinds.filter({ hasText: /^H2$/ }).click();
+	await expect(page.locator('.pm > h2')).toHaveText('Alpha text');
+
+	await handleAt(page, 0).click();
+	await blockMenu(page).getByRole('menuitem', { name: 'Turn into' }).click();
+	await page.getByRole('menu', { name: 'Turn into' }).getByRole('menuitem', { name: 'Callout' }).click();
+	const callout = page.locator('.pm > .callout');
+	await expect(callout).toContainText('Alpha text');
+	await expect(callout).toHaveAttribute('data-tone', 'yellow');
+
+	await savedAfter(page, async () => {
+		await handleAt(page, 0).click();
+		await blockMenu(page).getByRole('menuitem', { name: 'Colour' }).click();
+		await page.getByRole('menu', { name: 'Colour' }).getByRole('menuitem', { name: 'Red' }).click();
+	});
+	await expect(callout).toHaveAttribute('data-tone', 'red');
+	await page.reload();
+	await expect(page.locator('.pm > .callout')).toHaveAttribute('data-tone', 'red');
+	await expect(page.locator('.pm > .callout')).toContainText('Alpha text');
+});
+
+test('C8 a database block is atomic: one handle for the block, none inside it, and it moves and deletes like a block', async ({
+	page,
+}) => {
+	const id = await mkPage(page, `Handles c8 ${stamp()}`, [p('Before db')]);
+	await page.goto(`/pages/${id}`);
+	await page.locator('.pm').click();
+	await page.keyboard.press('End');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('/database');
+	await expect(page.getByRole('listbox', { name: 'Insert block' })).toBeVisible();
+	await page.keyboard.press('Enter');
+	const db = page.locator('.pm section[data-db]');
+	await expect(db).toBeVisible();
+	await expect(page.locator('.gutter .bh')).toHaveCount(await blocks(page).count());
+	await expect(page.locator('.pm section[data-db] .bh')).toHaveCount(0);
+	const tags = () => blocks(page).evaluateAll((ns) => ns.map((n) => n.tagName));
+	expect(await tags()).toEqual(['P', 'DIV', 'P']); // the database block + StarterKit's trailing paragraph
+
+	// the atomic database moves like any block (drag its handle to the top)
+	await handleAt(page, 1).dragTo(blocks(page).first(), { targetPosition: { x: 10, y: 1 } });
+	await expect.poll(tags).toEqual(['DIV', 'P', 'P']);
+
+	// and its menu deletes it; the editor's own history brings it back
+	await handleAt(page, 0).click();
+	await blockMenu(page).getByRole('menuitem', { name: 'Delete' }).click();
+	await expect(db).toHaveCount(0);
+	await page.keyboard.press('Control+z');
+	await expect(page.locator('.pm section[data-db]')).toHaveCount(1);
+});
+
+test('C11 an empty page shows its prompt and no handle; a view-only page renders no handle, menu or selection', async ({
+	page,
+	browser,
+}) => {
+	const empty = await mkPage(page, `Handles empty ${stamp()}`);
+	await page.goto(`/pages/${empty}`);
+	await expect(page.locator('.pm > p')).toHaveCount(1);
+	expect(await page.locator('.pm > p').evaluate((n) => getComputedStyle(n, '::before').content)).toContain(
+		'Type / to add a block',
+	);
+	await expect(page.locator('.gutter .bh')).toHaveCount(0);
+
+	const id = await mkPage(page, `Handles view ${stamp()}`, [p('Shared alpha'), p('Shared beta')]);
+	const owner = await partner(browser, page);
+	try {
+		expect((await api(page, 'POST', `/api/shares/page/${id}`, { username: owner.username, permission: 'view' })).s).toBe(200); // prettier-ignore
+		await owner.p.goto(`/pages/${id}`);
+		await expect(owner.p.getByText('Shared with you \u00b7 view only')).toBeVisible();
+		await expect(owner.p.locator('.gutter .bh')).toHaveCount(0);
+		await owner.p
+			.locator('.pm > p')
+			.first()
+			.click({ modifiers: ['Shift'] });
+		await expect(owner.p.locator('.bhsel')).toHaveCount(0);
+		await owner.p.keyboard.press('Alt+ArrowDown');
+		expect(await texts(owner.p)).toEqual(['Shared alpha', 'Shared beta']);
+		await expect(owner.p.locator('.bhbar, .bhmenu')).toHaveCount(0);
+	} finally {
+		await owner.ctx.close();
+	}
+});

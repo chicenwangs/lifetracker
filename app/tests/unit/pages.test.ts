@@ -223,6 +223,22 @@ describe('Pages', () => {
 		expect(recordPage).toMatch(/^pg_/);
 	});
 
+	it('C7 the four callout tones the block menu writes all pass pages.check', () => {
+		for (const tone of ['grey', 'blue', 'yellow', 'red'])
+			expect(() =>
+				pages.checkDoc({
+					type: 'doc',
+					content: [{ type: 'callout', attrs: { tone }, content: [{ type: 'paragraph' }] }],
+				}),
+			).not.toThrow();
+		expect(() =>
+			pages.checkDoc({
+				type: 'doc',
+				content: [{ type: 'callout', attrs: { tone: 'pink' }, content: [{ type: 'paragraph' }] }],
+			}),
+		).toThrow(/bad callout/);
+	});
+
 	it("PAGE-022b / KEEP-019: A can't find or open B's page or note (no title, no snippet)", () => {
 		const a = page('Secret plans');
 		pages.update(me, a.id, { doc: doc(p('launch codes')) });

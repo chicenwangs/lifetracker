@@ -1655,12 +1655,19 @@ test('owner test pass 2026-11-16: chips, popups, Keep, Pages undo + dark, pins, 
 	await page.keyboard.press('Escape');
 	await expect(note).toHaveCount(0);
 
-	// Pages: Ctrl+Z after a toolbar click undoes in the page (#61); code block readable in dark (#78)
+	// Pages: Ctrl+Z after a block-menu click undoes in the page (#61); code block readable in dark (#78)
 	const pg = await api('POST', '/api/pages', { title: 'Undo page' });
 	await page.goto(`/pages/${pg.j.page.id}`);
 	await page.locator('.pm').click();
 	await page.keyboard.type('undo me');
-	await page.getByRole('toolbar').getByRole('button', { name: 'Duplicate' }).click();
+	const first = page.locator('.pm > p').first();
+	await first.hover();
+	const at = await first.evaluate((n) => Array.from(n.parentElement!.children).indexOf(n));
+	await page.locator(`.gutter .bh[data-i="${at}"]`).click();
+	await page
+		.getByRole('menu', { name: 'Block actions' })
+		.getByRole('menuitem', { name: 'Duplicate' })
+		.click();
 	await expect(page.locator('.pm p', { hasText: 'undo me' })).toHaveCount(2);
 	await page.keyboard.press('Control+z');
 	await expect(page.locator('.pm p', { hasText: 'undo me' })).toHaveCount(1);

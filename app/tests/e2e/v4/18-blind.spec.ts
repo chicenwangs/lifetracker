@@ -189,6 +189,16 @@ async function clickText(locator: Locator) {
 	await page.waitForTimeout(150);
 }
 
+/** card 29: the callout tone now lives in the block's ⋮⋮ menu, not the desk toolbar select */
+async function pickTone(name: string) {
+	const callout = page.locator('.pm > .callout').first();
+	await callout.hover();
+	const i = await callout.evaluate((n) => Array.from(n.parentElement!.children).indexOf(n));
+	await page.locator(`.gutter .bh[data-i="${i}"]`).click();
+	await page.getByRole('menu', { name: 'Block actions' }).getByRole('menuitem', { name: 'Colour' }).click();
+	await page.getByRole('menu', { name: 'Colour' }).getByRole('menuitem', { name, exact: true }).click();
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ browser: b }) => {
@@ -336,32 +346,35 @@ test('C2 desktop: Grey/Blue/Yellow/Red render the DESIGN light/dark pairs from n
 });
 
 // ---- C3 ----------------------------------------------------------------------------------------------------
-test('C3 desktop: the Colour select in the desk toolbar group offers exactly the four tones, saves, and the tone survives reload', async () => {
+test('C3 desktop: the callout block menu offers exactly the four tones, saves, and the tone survives reload', async () => {
 	const p = await makePage(PREFIX + 'C3');
 	await page.goto(`/pages/${p.id}`);
 	await editor().click();
 	await slash('callout');
 	await page.locator('.callout .cal-c > p').click();
 
-	const select = page.getByLabel('Colour');
-	await expect(select).toBeVisible();
-	await expect(select).toHaveValue('yellow');
-	const options = select.locator('option');
-	await expect(options).toHaveCount(4);
-	expect(await options.allInnerTexts()).toEqual(['Grey', 'Blue', 'Yellow', 'Red']);
-	expect(await options.evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value))).toEqual([
-		'grey',
-		'blue',
-		'yellow',
-		'red',
-	]);
-	// the desktop desk group: a visible control in the page toolbar
-	await expect(
-		page.getByRole('toolbar', { name: 'Formatting and block tools' }).getByLabel('Colour'),
-	).toBeVisible();
+	await page.locator('.pm > .callout').hover();
+	const i = await page
+		.locator('.pm > .callout')
+		.evaluate((n) => Array.from(n.parentElement!.children).indexOf(n));
+	const handle = page.locator(`.gutter .bh[data-i="${i}"]`);
+	await expect(handle).toBeVisible();
+	await handle.click();
+	const menu = page.getByRole('menu', { name: 'Block actions' });
+	await menu.getByRole('menuitem', { name: 'Colour' }).click();
+	const tones = page.getByRole('menu', { name: 'Colour' }).getByRole('menuitem');
+	await expect(tones).toHaveCount(4);
+	expect(await tones.allInnerTexts()).toEqual(['Grey', 'Blue', 'Yellow', 'Red']);
 
-	await select.selectOption('blue');
-	await expect(page.locator('.callout')).toHaveAttribute('data-tone', 'blue');
+	for (const name of ['Grey', 'Blue', 'Yellow', 'Red'] as const) {
+		if (name !== 'Grey') {
+			await handle.click();
+			await menu.getByRole('menuitem', { name: 'Colour' }).click();
+		}
+		await page.getByRole('menu', { name: 'Colour' }).getByRole('menuitem', { name, exact: true }).click();
+		await expect(page.locator('.callout')).toHaveAttribute('data-tone', name.toLowerCase());
+	}
+	await pickTone('Blue');
 	const content = await docWhere(p.id, (d) => d.find((n) => n.type === 'callout')?.attrs?.tone === 'blue');
 	expect(content.find((n) => n.type === 'callout')!.attrs).toMatchObject({
 		emoji: LIGHT,
@@ -370,8 +383,6 @@ test('C3 desktop: the Colour select in the desk toolbar group offers exactly the
 
 	await page.reload();
 	await expect(page.locator('.callout')).toHaveAttribute('data-tone', 'blue');
-	await page.locator('.callout .cal-c > p').click();
-	await expect(page.getByLabel('Colour')).toHaveValue('blue');
 	// only the four documented values are written
 	const tone = (await getPage(page, p.id)).doc.content.find((n) => n.type === 'callout')!.attrs!.tone;
 	expect(['grey', 'blue', 'yellow', 'red']).toContain(tone);
@@ -674,7 +685,7 @@ test('C12 desktop: callout + list, toggle with a body and TOC all survive save �
 	await page.locator('.callout button.cal-emoji').click();
 	await page.getByRole('dialog', { name: 'Icon' }).locator('.cell', { hasText: FIRE }).click();
 	await page.locator('.callout .cal-c > p').first().click();
-	await page.getByLabel('Colour').selectOption('red');
+	await pickTone('Red');
 
 	// toggle with a summary and a body, opened
 	await page.locator('.doc .pm > p', { hasText: 'para B' }).click();
@@ -903,6 +914,7 @@ test('C15 desktop: empty states, "Save failed · Retry" keeps the text, and a vi
 	await expect(partner.locator('.tog')).toHaveCount(1);
 	await expect(partner.locator('.toc')).toHaveCount(1);
 	await expect(partner.getByLabel('Colour')).toHaveCount(0); // no tone action
+	await expect(partner.locator('.gutter .bh')).toHaveCount(0); // and no block handle on a view-only page
 	await expect(partner.locator('.tog')).toHaveAttribute('data-open', 'false');
 	await partner.locator('.tog-chev').click();
 	await expect(partner.locator('.tog')).toHaveAttribute('data-open', 'true'); // expands for the viewer
