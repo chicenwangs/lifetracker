@@ -164,9 +164,10 @@ test('C1 desktop: page ⋯ has Import Markdown… as its own last group before A
 	const labels = await menu
 		.getByRole('menuitem')
 		.evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()));
-	// card 27's contract, not card 28's layout: Import Markdown… exists in its own separator-delimited group,
-	// above Archive/Delete. Export Markdown is present too and in its own group. No row's exact index is pinned,
-	// so a future menu change around it must not break card 27 (Copy link's group/position is not checked).
+	// card 27's contract: Import Markdown… is in the last group before Archive/Delete, and Export Markdown is
+	// present too in its own group. That last group stays pinned; the positions of the rows above it are not,
+	// so future menu changes around them must not break card 27 (Copy link's group/position is not checked).
+	expect(labels.slice(-3)).toEqual(['Import Markdown…', 'Archive', 'Delete…']); // the last group stays pinned
 	for (const name of ['Copy link', 'Export Markdown', 'Import Markdown…', 'Archive', 'Delete…'])
 		expect(labels, `the menu has ${name}`).toContain(name);
 	const at = (name: string) => labels.indexOf(name);

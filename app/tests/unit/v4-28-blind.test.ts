@@ -352,7 +352,9 @@ describe('card 28 Markdown export, blind', () => {
 		expect(two.parentId).toBe(root.id);
 	});
 
-	it('C5 export → import: the file imports back as the file-name root with every # section as its child', () => {
+	it('C5 export → import (a body without H1 headings): the file imports back as the file-name root with every # section under it', () => {
+		// card 27 turns every # into a page, so this round trip holds only while the source body has no H1;
+		// the H1 case is the next test.
 		const root = pageWith('Root Page', [para(text('root body'))]);
 		const one_ = pageWith('Child One', [para(text('child one body'))], root.id);
 		pageWith('Grand Child', [], one_.id);
@@ -373,6 +375,36 @@ describe('card 28 Markdown export, blind', () => {
 		expect(paragraphs(kids[0]!)).toEqual(['child one body']);
 		expect(paragraphs(kids[1]!)).toEqual([]);
 		expect(paragraphs(kids[2]!)).toEqual(['child two body']);
+	});
+
+	it('C5 export → import limitation: an H1 in the source body becomes an extra sibling child (card 27 turns every # into a page)', () => {
+		const root = pageWith('Root Page', [
+			para(text('intro text')),
+			{ type: 'heading', attrs: { level: 1 }, content: [text('Source Heading')] },
+			para(text('after heading')),
+		]);
+		const kid = pageWith('Child One', [para(text('child one body'))], root.id);
+		const file = exportSubtree(me, root.id, me);
+
+		// the source H1 is exported as a # line, exactly like a child section
+		expect(file.body).toBe(
+			`intro text\n\n# Source Heading\n\nafter heading\n\n# Child One\n\nchild one body\n`,
+		);
+
+		const r = importMarkdown(me, file.name, file.body, null);
+		// documented limit: the source body's H1 is an extra page, so the import is not the original tree
+		expect(r.count).toBe(3);
+		const [rootId, ...kidIds] = r.pageIds;
+		const importedRoot = pages.get(me, rootId!);
+		expect(importedRoot.title).toBe('Root Page');
+		expect(paragraphs(importedRoot)).toEqual(['intro text']);
+
+		const kids = kidIds.map((id) => pages.get(me, id));
+		expect(kids.map((p) => p.title)).toEqual(['Source Heading', 'Child One']);
+		expect(kids.every((p) => p.parentId === importedRoot.id)).toBe(true);
+		expect(paragraphs(kids[0]!)).toEqual(['after heading']);
+		expect(paragraphs(kids[1]!)).toEqual(['child one body']);
+		expect(kid.parentId).toBe(root.id);
 	});
 
 	it('C5/C6 subtree access: a viewer only gets the pages they can open — an inaccessible descendant is left out', () => {
