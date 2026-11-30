@@ -66,7 +66,7 @@ test('C9 phone: long pressing a block selects it with buzz(pickup), tapping furt
 
 	await longPress(page, p1, 650);
 	await expect(bar()).toBeVisible();
-	await expect(bar()).toHaveAttribute('aria-label', '1 blocks selected');
+	await expect(bar()).toHaveAttribute('aria-label', '1 block selected');
 	await expect(page.locator('.pm > .bhsel')).toHaveCount(1);
 	expect(await page.evaluate(() => (window as unknown as { __vibes: number[] }).__vibes)).toContain(15);
 
@@ -75,11 +75,11 @@ test('C9 phone: long pressing a block selects it with buzz(pickup), tapping furt
 	await expect(bar()).toHaveAttribute('aria-label', '2 blocks selected');
 	await expect(page.locator('.pm > .bhsel')).toHaveCount(2);
 	await p2.tap();
-	await expect(bar()).toHaveAttribute('aria-label', '1 blocks selected');
+	await expect(bar()).toHaveAttribute('aria-label', '1 block selected');
 	await expect(page.locator('.pm > .bhsel')).toHaveCount(1);
 
 	// the bar shows Delete · Duplicate · Done, each 48 dp
-	await expect(bar().locator('b')).toHaveText('1 blocks');
+	await expect(bar().locator('b')).toHaveText('1 block');
 	for (const name of ['Delete', 'Duplicate', 'Done']) {
 		const btn = bar().getByRole('button', { name });
 		await expect(btn).toBeVisible();
@@ -105,7 +105,7 @@ test('C9 phone: long pressing a block selects it with buzz(pickup), tapping furt
 
 	// the bar acts: Delete removes the selected block (C6 through the phone path)
 	await longPress(page, p1, 650);
-	await expect(bar()).toHaveAttribute('aria-label', '1 blocks selected');
+	await expect(bar()).toHaveAttribute('aria-label', '1 block selected');
 	await bar().getByRole('button', { name: 'Delete' }).tap();
 	await expect(page.locator('.pm p').filter({ hasText: 'Phone one' })).toHaveCount(0);
 	await expect(bar()).toHaveCount(0);

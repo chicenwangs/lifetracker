@@ -913,8 +913,9 @@ test('C15 desktop: empty states, "Save failed · Retry" keeps the text, and a vi
 	await expect(partner.getByRole('dialog', { name: 'Icon' })).toHaveCount(0);
 	await expect(partner.locator('.tog')).toHaveCount(1);
 	await expect(partner.locator('.toc')).toHaveCount(1);
-	await expect(partner.getByLabel('Colour')).toHaveCount(0); // no tone action
-	await expect(partner.locator('.gutter .bh')).toHaveCount(0); // and no block handle on a view-only page
+	// D-V4-24 moved the tone control into the ⋮⋮ menu: a view-only page has no handle/menu, so no tone row
+	await expect(partner.locator('.gutter .bh, .bhmenu')).toHaveCount(0);
+	await expect(partner.getByRole('menuitem', { name: 'Colour' })).toHaveCount(0);
 	await expect(partner.locator('.tog')).toHaveAttribute('data-open', 'false');
 	await partner.locator('.tog-chev').click();
 	await expect(partner.locator('.tog')).toHaveAttribute('data-open', 'true'); // expands for the viewer

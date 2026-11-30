@@ -469,11 +469,17 @@ test('C5 desktop: Shift+click extends from the caret block, every selected block
 	await expect(b.getByRole('button', { name: 'Delete' })).toBeVisible();
 	await expect(b.getByRole('button', { name: 'Duplicate' })).toBeVisible();
 	await expect(b.getByRole('button', { name: 'Done' })).toHaveCount(0);
-	// floating at the bottom of the editor
+	// at the editor's bottom, in the page column (not floating over a short page)
 	const bb = await b.boundingBox();
 	expect(bb).not.toBeNull();
-	const vh = await page.evaluate(() => innerHeight);
-	expect(Math.round(vh - (bb!.y + bb!.height))).toBe(24);
+	expect(await b.evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
+	const lb = await blocks().last().boundingBox();
+	expect(lb).not.toBeNull();
+	expect(bb!.y).toBeGreaterThanOrEqual(lb!.y + lb!.height);
+	const wrapBox = await page.locator('.docwrap').boundingBox();
+	expect(wrapBox).not.toBeNull();
+	expect(bb!.x).toBeGreaterThanOrEqual(wrapBox!.x);
+	expect(bb!.x + bb!.width).toBeLessThanOrEqual(wrapBox!.x + wrapBox!.width + 1);
 
 	// Shift+↓ extends only because a selection exists
 	await page.keyboard.press('Shift+ArrowDown');

@@ -121,7 +121,7 @@ Template pages: header shows a `--ground` pill "Template · edits don't change p
 
 ### 2.8 Block handles and multi-select (PR 29) · board D-P6 / M-P6
 - Desktop gutter (hover a top-level block): `+` and `⋮⋮`, 24 px each, `--faint`, `--ink` on hover.
-- Drag `⋮⋮` → blue 2 px drop line between blocks. Esc cancels.
+- Drag `⋮⋮` → 2 px `--accent` drop line between blocks. Esc cancels. (D-V4-58: the card wins over "blue".)
 - Click `⋮⋮` → menu: `Delete` · `Duplicate` · `Turn into ▸` (Text, H1–H3, Bullet, Number, To-do, Quote, Callout, Toggle) · `Colour ▸` (callouts only) · `Move to page…` (opens the `[[` picker in "move" mode).
 - Keyboard: Alt+↑ / Alt+↓ move the block. Shift+↑ / Shift+↓ extend the selection. Esc clears.
 - Selected blocks: `--pill-card` background. Floating bar at the bottom of the editor: "3 blocks · Delete · Duplicate · Move to page…".

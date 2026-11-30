@@ -1,6 +1,7 @@
 // Card 29 (D-V4-45, DESIGN §2.8): top-level block handles — hover, the ⋮⋮ menu, drag + Alt+↑/↓ reorder,
 // Shift+click multi-select, multi delete/duplicate, Turn into and callout tones. Board D-P6.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { longPress } from '../phone/helpers';
 
 const PW = 'good pass phrase';
 const PASSWORDS = [PW, 'reset pass phrase 1'];
@@ -173,6 +174,23 @@ test('C2 the ⋮⋮ menu has exactly Delete · Duplicate · Turn into; Colour on
 	}
 	await expect(page.getByRole('menuitem', { name: 'Move to page' })).toHaveCount(0);
 
+	// a focused row is readable in both themes: --pill-card fill, --pill-ink text and the global ring
+	for (const theme of ['light', 'dark'] as const) {
+		await page.locator('html').evaluate((n, t) => n.setAttribute('data-theme', t), theme);
+		await page.keyboard.press('ArrowDown');
+		await page.keyboard.press('ArrowUp');
+		const first = menu.getByRole('menuitem').first();
+		await expect(first).toBeFocused();
+		expect(await first.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(
+			await cssVar(page, '--pill-card'),
+		);
+		expect(await first.evaluate((n) => getComputedStyle(n).color)).toBe(await cssVar(page, '--pill-ink'));
+		expect(parseFloat(await first.evaluate((n) => getComputedStyle(n).outlineWidth))).toBeGreaterThanOrEqual(
+			2,
+		);
+	}
+	await page.locator('html').evaluate((n) => n.setAttribute('data-theme', 'light'));
+
 	// Esc closes and returns focus to the handle
 	await page.keyboard.press('Escape');
 	await expect(menu).toHaveCount(0);
@@ -208,6 +226,20 @@ test('C2 the ⋮⋮ menu has exactly Delete · Duplicate · Turn into; Colour on
 	await expect(page.locator('.pm > .callout')).toHaveAttribute('data-tone', 'blue');
 });
 
+test('C2 Back closes the ⋮⋮ menu before it leaves the page', async ({ page }) => {
+	const id = await mkPage(page, `Handles c2 back ${stamp()}`, [p('Alpha')]);
+	await page.goto('/pages');
+	await page.goto(`/pages/${id}`);
+	await handleAt(page, 0).click();
+	const menu = blockMenu(page);
+	await expect(menu).toBeVisible();
+	await page.waitForTimeout(200); // the layer pushes its history entry in a microtask
+	await page.goBack();
+	await expect(menu).toHaveCount(0);
+	expect(new URL(page.url()).pathname).toBe(`/pages/${id}`);
+	await expect(page.getByLabel('Page content')).toBeVisible();
+});
+
 test('C3 dragging a handle shows a 2 px accent drop line, moves the block, and the order survives save + reload', async ({
 	page,
 }) => {
@@ -215,7 +247,7 @@ test('C3 dragging a handle shows a 2 px accent drop line, moves the block, and t
 	await page.goto(`/pages/${id}`);
 	await expect(page.locator('.gutter .bh')).toHaveCount(3);
 
-	// a drag that ends without a drop (Esc) shows the line and changes nothing
+	// a cancelled drag shows the line and changes nothing: first a plain dragend, then Esc mid-drag
 	const dt = await page.evaluateHandle(() => new DataTransfer());
 	const source = handleAt(page, 0);
 	const last = blocks(page).nth(2);
@@ -230,6 +262,15 @@ test('C3 dragging a handle shows a 2 px accent drop line, moves the block, and t
 	);
 	await source.dispatchEvent('dragend', { dataTransfer: dt });
 	await expect(line).toHaveCount(0);
+	expect(await texts(page)).toEqual(['Alpha', 'Beta', 'Gamma']);
+
+	const dt2 = await page.evaluateHandle(() => new DataTransfer());
+	await source.dispatchEvent('dragstart', { dataTransfer: dt2 });
+	await last.dispatchEvent('dragover', { dataTransfer: dt2, clientY: lb.y + lb.height / 2 });
+	await expect(line).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(line).toHaveCount(0);
+	await source.dispatchEvent('dragend', { dataTransfer: dt2 });
 	expect(await texts(page)).toEqual(['Alpha', 'Beta', 'Gamma']);
 
 	// a real drop at the end moves Alpha after Gamma
@@ -276,6 +317,14 @@ test('C5 Shift+click selects the anchor-to-target range, Shift+↑/↓ extends, 
 	await expect(page.locator('.bhsel')).toHaveCount(2);
 	const bar = page.getByRole('toolbar', { name: '2 blocks selected' });
 	await expect(bar).toContainText('2 blocks');
+	// at the editor's bottom in the page column (sticky), not floating over a short page
+	expect(await bar.evaluate((n) => getComputedStyle(n).position)).toBe('sticky');
+	const lastBox = (await blocks(page).last().boundingBox())!;
+	const barBox = (await bar.boundingBox())!;
+	expect(barBox.y).toBeGreaterThanOrEqual(lastBox.y + lastBox.height);
+	const wrapBox = (await page.locator('.docwrap').boundingBox())!;
+	expect(barBox.x).toBeGreaterThanOrEqual(wrapBox.x);
+	expect(barBox.x + barBox.width).toBeLessThanOrEqual(wrapBox.x + wrapBox.width + 1);
 	expect(
 		await page
 			.locator('.pm > .bhsel')
@@ -353,7 +402,10 @@ test('C6 selection Delete removes every selected block in one step (Ctrl+Z resto
 	await expect(page.locator('.bhsel')).toHaveCount(0);
 	await expect(page.locator('.bhbar')).toHaveCount(0);
 	await page.reload();
-	expect(await texts(page)).toEqual(['Alpha', 'Beta', 'Gamma', 'Beta', 'Gamma', 'Delta', 'Epsilon']);
+	// the reloaded editor mounts after the SSR shell: wait for its blocks, not a bare DOM read
+	await expect
+		.poll(() => texts(page))
+		.toEqual(['Alpha', 'Beta', 'Gamma', 'Beta', 'Gamma', 'Delta', 'Epsilon']);
 
 	// deleting every block leaves one empty paragraph, not an empty editor
 	await blocks(page).first().click();
@@ -427,10 +479,20 @@ test('C8 a database block is atomic: one handle for the block, none inside it, a
 	await page.keyboard.press('Enter');
 	const db = page.locator('.pm section[data-db]');
 	await expect(db).toBeVisible();
-	await expect(page.locator('.gutter .bh')).toHaveCount(await blocks(page).count());
-	await expect(page.locator('.pm section[data-db] .bh')).toHaveCount(0);
 	const tags = () => blocks(page).evaluateAll((ns) => ns.map((n) => n.tagName));
 	expect(await tags()).toEqual(['P', 'DIV', 'P']); // the database block + StarterKit's trailing paragraph
+	// the trailing blank paragraph TrailingNode adds is not a movable block: two handles, none for index 2
+	await expect(page.locator('.gutter .bh')).toHaveCount(2);
+	await expect(handleAt(page, 2)).toHaveCount(0);
+	await expect(page.locator('.pm section[data-db] .bh')).toHaveCount(0);
+
+	// a database block keeps Delete · Duplicate only: Turn into would throw the records link away
+	await handleAt(page, 1).click();
+	expect((await blockMenu(page).getByRole('menuitem').allInnerTexts()).map((t) => t.trim())).toEqual([
+		'Delete',
+		'Duplicate',
+	]);
+	await page.keyboard.press('Escape');
 
 	// the atomic database moves like any block (drag its handle to the top)
 	await handleAt(page, 1).dragTo(blocks(page).first(), { targetPosition: { x: 10, y: 1 } });
@@ -473,5 +535,30 @@ test('C11 an empty page shows its prompt and no handle; a view-only page renders
 		await expect(owner.p.locator('.bhbar, .bhmenu')).toHaveCount(0);
 	} finally {
 		await owner.ctx.close();
+	}
+});
+
+test('C1 C5 C9 a coarse-pointer tablet at desktop width keeps its handles and touch selection', async ({
+	browser,
+}) => {
+	const ctx = await browser.newContext({
+		viewport: { width: 1024, height: 768 },
+		isMobile: true,
+		hasTouch: true,
+	});
+	const t = await ctx.newPage();
+	try {
+		await signIn(t);
+		const id = await mkPage(t, `Handles tablet ${stamp()}`, [p('Alpha'), p('Beta')]);
+		await t.goto(`/pages/${id}`);
+		await expect(t.locator('.gutter .bh')).toHaveCount(2);
+		await longPress(t, t.locator('.pm > p').first());
+		const bar = t.locator('.bhbar');
+		await expect(bar).toHaveAttribute('aria-label', '1 block selected');
+		await t.locator('.pm > p').nth(1).tap();
+		await expect(bar).toHaveAttribute('aria-label', '2 blocks selected');
+		await expect(bar.getByRole('button', { name: 'Done' })).toBeVisible();
+	} finally {
+		await ctx.close();
 	}
 });

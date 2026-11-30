@@ -4,7 +4,7 @@
 <script lang="ts">
 	import { askText } from '$lib/client/dialog.svelte';
 	import { invalidateAll } from '$lib/client/refresh';
-	import { finePointer, isPhone } from '$lib/client/phone';
+	import { finePointer, PHONE_MQ } from '$lib/client/phone';
 	import { backCloses } from '$lib/client/layers';
 	import { buzz } from '$lib/client/haptics';
 	import ActionSheet from '$lib/components/ActionSheet.svelte';
@@ -90,6 +90,8 @@
 			const n = doc.child(i);
 			const dom = editor.view.nodeDOM(pos);
 			pos += n.nodeSize;
+			// TrailingNode appends a blank paragraph after a non-paragraph last block: not a movable block
+			if (i === doc.childCount - 1 && n.type.name === 'paragraph' && n.content.size === 0) continue;
 			if (!(dom instanceof HTMLElement)) continue;
 			const r = dom.getBoundingClientRect();
 			const text = (n.textContent || '').trim().replace(/\s+/g, ' ');
@@ -107,6 +109,13 @@
 		if (!editor || !editor.isEditable) return;
 		const i = blockIndexAt(e.clientX, e.clientY);
 		if (i !== null && blocks.some((b) => b.i === i)) hover = i;
+	}
+	/** leaving the text keeps the handle while the pointer is on the gutter, and vice versa */
+	function leaveDoc(e: MouseEvent) {
+		if (!(e.relatedTarget as Element | null)?.closest?.('.gutter')) hover = null;
+	}
+	function leaveGutter(e: MouseEvent) {
+		if (!(e.relatedTarget as Element | null)?.closest?.('.doc')) hover = null;
 	}
 	function clearSel() {
 		if (editor) setBlockSel(editor.view, null);
@@ -168,6 +177,12 @@
 		const m = menu;
 		return !!e && !!m && e.state.doc.child(m.i)?.type.name === 'callout';
 	});
+	// Turn into would throw the records link away: a database block keeps Delete · Duplicate only
+	const menuDatabase = $derived.by(() => {
+		const e = editor;
+		const m = menu;
+		return !!e && !!m && e.state.doc.child(m.i)?.type.name === 'database';
+	});
 	function onDocMouseDown(e: MouseEvent) {
 		if (!editor || !editor.isEditable || !e.shiftKey) return;
 		const t = e.target as HTMLElement;
@@ -207,9 +222,10 @@
 		drop = gap;
 	}
 	function dragDrop(e: DragEvent) {
+		// only a gutter block drag is ours: every other drop (e.g. a board card) must reach its own handler
+		if (drag === null || drop === null || !editor) return;
 		e.preventDefault();
 		e.stopPropagation();
-		if (drag === null || drop === null || !editor) return dragEnd();
 		blockOps.moveTo(editor.view, drag, drop);
 		dragEnd();
 		requestAnimationFrame(measure);
@@ -244,7 +260,8 @@
 		if (Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10) swallowClick = true;
 	}
 	function phoneTap(e: MouseEvent) {
-		if (!phoneEnv || !editor || !editor.isEditable) return;
+		// touch-originated selections (phone, coarse tablet) take tap add/remove; a mouse keeps the caret
+		if ($finePointer || !editor || !editor.isEditable) return;
 		const s = blockSelection(editor.state);
 		if (!s) return;
 		const t = e.target as HTMLElement;
@@ -281,6 +298,11 @@
 		const t = e.target as HTMLElement;
 		if (t.closest?.('input, textarea, select')) return;
 		if (document.querySelector('[aria-modal="true"]')) return;
+		// a native block drag owns Esc: clear our state and let the browser cancel it, before any selection branch
+		if (e.key === 'Escape' && drag !== null) {
+			dragEnd();
+			return;
+		}
 		if (menuEl?.contains(t)) return; // the menu owns its own keys
 		if (e.key === 'Escape') {
 			if (menu) {
@@ -607,7 +629,19 @@
 			}
 		});
 		editor = ed;
-		phoneEnv = isPhone();
+		// card 29: the app's phone rule (width < 700 OR coarse + ≤ 500 tall), live, so a resize moves the
+		// gutter / long-press paths with the layout and a coarse desktop-width tablet still gets handles
+		const phoneMq = matchMedia(PHONE_MQ);
+		phoneEnv = phoneMq.matches;
+		const onPhoneMq = (e: MediaQueryListEvent) => {
+			phoneEnv = e.matches;
+			if (e.matches) {
+				hover = null;
+				clearSel();
+				closeMenu(false);
+			}
+		};
+		phoneMq.addEventListener('change', onPhoneMq);
 		requestAnimationFrame(measure);
 		// card 29: Shift+click selects whole blocks; capture so ProseMirror does not also extend the text selection
 		ed.view.dom.addEventListener('mousedown', onDocMouseDown, true);
@@ -649,6 +683,7 @@
 			wrap?.removeEventListener('dragover', dragOver, true);
 			wrap?.removeEventListener('drop', dragDrop, true);
 			wrap?.removeEventListener('dragleave', dragLeave);
+			phoneMq.removeEventListener('change', onPhoneMq);
 			if (pending) void flush();
 			ed.destroy();
 			editor = null;
@@ -760,13 +795,15 @@
 		class="doc"
 		bind:this={el}
 		onmousemove={hoverAt}
+		onmouseleave={leaveDoc}
 		onclick={phoneTap}
 		onpointerdown={pressDown}
 		onpointerup={pressUp}
 		onpointercancel={pressUp}
 	></div>
-	{#if canEdit && $finePointer && blocks.length}
-		<div class="gutter">
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	{#if canEdit && !phoneEnv && blocks.length}
+		<div class="gutter" onmouseleave={leaveGutter}>
 			{#each blocks as b (b.i)}
 				<button
 					type="button"
@@ -786,6 +823,22 @@
 	{/if}
 	{#if drop !== null}
 		<div class="bhdrop" style:top="{dropTop(drop)}px"></div>
+	{/if}
+	{#if sel && sel.indices.length && canEdit}
+		{@const n = sel.indices.length}
+		<div
+			class="bhbar card"
+			role="toolbar"
+			aria-label="{n} {n === 1 ? 'block' : 'blocks'} selected"
+			use:backCloses={clearSel}
+		>
+			<b>{n} {n === 1 ? 'block' : 'blocks'}</b>
+			<button type="button" class="btn sm" onclick={deleteSelection}>Delete</button>
+			<button type="button" class="btn sm" onclick={duplicateSelection}>Duplicate</button>
+			{#if !$finePointer}
+				<button type="button" class="btn sm" onclick={clearSel}>Done</button>
+			{/if}
+		</div>
 	{/if}
 </div>
 <input
@@ -812,22 +865,25 @@
 		style:left="{m.x}px"
 		style:top="{m.y}px"
 		onkeydown={menuKeys}
+		use:backCloses={() => closeMenu()}
 	>
 		<button role="menuitem" type="button" onclick={() => deleteBlock(i)}>Delete</button>
 		<button role="menuitem" type="button" onclick={() => duplicateBlock(i)}>Duplicate</button>
-		<button
-			role="menuitem"
-			type="button"
-			aria-haspopup="menu"
-			aria-expanded={m.sub === 'turn'}
-			onclick={() => setSub(m.sub === 'turn' ? null : 'turn')}>Turn into ▸</button
-		>
-		{#if m.sub === 'turn'}
-			<div class="bhsub" role="menu" aria-label="Turn into">
-				{#each TURN_KINDS as k (k.kind)}
-					<button role="menuitem" type="button" onclick={() => turn(i, k.kind)}>{k.label}</button>
-				{/each}
-			</div>
+		{#if !menuDatabase}
+			<button
+				role="menuitem"
+				type="button"
+				aria-haspopup="menu"
+				aria-expanded={m.sub === 'turn'}
+				onclick={() => setSub(m.sub === 'turn' ? null : 'turn')}>Turn into ▸</button
+			>
+			{#if m.sub === 'turn'}
+				<div class="bhsub" role="menu" aria-label="Turn into">
+					{#each TURN_KINDS as k (k.kind)}
+						<button role="menuitem" type="button" onclick={() => turn(i, k.kind)}>{k.label}</button>
+					{/each}
+				</div>
+			{/if}
 		{/if}
 		{#if menuCallout}
 			<button
@@ -844,22 +900,6 @@
 					{/each}
 				</div>
 			{/if}
-		{/if}
-	</div>
-{/if}
-
-{#if sel && sel.indices.length && canEdit}
-	<div
-		class="bhbar card"
-		role="toolbar"
-		aria-label="{sel.indices.length} blocks selected"
-		use:backCloses={clearSel}
-	>
-		<b>{sel.indices.length} blocks</b>
-		<button type="button" class="btn sm" onclick={deleteSelection}>Delete</button>
-		<button type="button" class="btn sm" onclick={duplicateSelection}>Duplicate</button>
-		{#if !$finePointer}
-			<button type="button" class="btn sm" onclick={clearSel}>Done</button>
 		{/if}
 	</div>
 {/if}
@@ -982,9 +1022,8 @@
 	}
 	.bhmenu button:hover,
 	.bhmenu button:focus-visible {
-		background: var(--pill);
+		background: var(--pill-card);
 		color: var(--pill-ink);
-		outline: none;
 	}
 	.bhsub {
 		display: flex;
@@ -995,11 +1034,13 @@
 		border-left: 1.5px solid var(--rule);
 	}
 	.bhbar {
-		position: fixed;
+		/* card 29: sits at the editor's bottom (sticky in the page column), never floating over a short page */
+		position: sticky;
 		z-index: 85;
-		left: 50%;
 		bottom: 24px;
-		translate: -50% 0;
+		width: max-content;
+		max-width: 100%;
+		margin: 8px auto 0;
 		display: flex;
 		align-items: center;
 		gap: 10px;
@@ -1018,9 +1059,13 @@
 			display: none !important; /* never on phone: no handle, no drag, no menu */
 		}
 		.bhbar {
+			position: fixed;
 			left: 8px;
 			right: 8px;
 			bottom: calc(64px + env(safe-area-inset-bottom));
+			width: auto;
+			max-width: none;
+			margin: 0;
 			translate: none;
 			justify-content: space-between;
 			padding: 6px 8px;

@@ -51,7 +51,7 @@ test('C9 long press selects a block, taps add/remove, the bar is 48 dp, and Dele
 	await longPress(page, blocks().first());
 	await expect(bar()).toBeVisible();
 	await expect(page.locator('.bhsel')).toHaveCount(1);
-	await expect(bar()).toContainText('1 blocks');
+	await expect(bar()).toContainText('1 block');
 
 	// tap adds, tap again removes
 	await blocks().nth(2).tap();
