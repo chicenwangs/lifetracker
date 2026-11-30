@@ -188,15 +188,17 @@ describe('Pages', () => {
 		const a = page('Alpha');
 		const lower = page('alpha');
 		const b = page('Beta');
-		expect(pages.idsByTitle(me, ['Alpha', 'alpha', 'Missing'])).toEqual({
-			Alpha: a.id,
-			alpha: lower.id,
-		});
+		const found = pages.idsByTitle(me, ['Alpha', 'alpha', 'Missing']);
+		expect([...found]).toEqual([
+			['Alpha', a.id],
+			['alpha', lower.id],
+		]);
+		expect(found.has('constructor')).toBe(false); // a Map, never Object.prototype
 		pages.trash(me, b.id);
-		expect(pages.idsByTitle(me, ['Beta'])).toEqual({});
+		expect(pages.idsByTitle(me, ['Beta']).size).toBe(0);
 		// another account's page with the same title is never a target
 		const theirs = pages.create(other, { parentId: null, title: 'Alpha' });
-		expect(pages.idsByTitle(me, ['Alpha'])).toEqual({ Alpha: a.id });
+		expect([...pages.idsByTitle(me, ['Alpha'])]).toEqual([['Alpha', a.id]]);
 		expect(theirs.title).toBe('Alpha');
 	});
 

@@ -1,7 +1,7 @@
 // Card 27 (D-V4-43, DESIGN §2.11, §0, board M-P9): Import Markdown on the phone — the Page ⋯ row, the full-screen
 // BottomSheet preview at 48 dp, Back closing the sheet before the page, and the offline state.
 import { expect, test, type Page } from '@playwright/test';
-import { expectTargets48, noDesktopHints, signIn } from './helpers';
+import { bottomBar, expectTargets48, noDesktopHints, signIn } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 let page: Page;
@@ -73,6 +73,16 @@ test('C11 Back closes the sheet before the page', async () => {
 	await page.goBack();
 	await expect(dialog()).toBeHidden();
 	expect(new URL(page.url()).pathname).toBe(`/pages/${host}`);
+});
+
+test('C10 the created pages are on All pages (the phone page screen draws no tree)', async () => {
+	const name = `phoneall${stamp()}`;
+	await openImport();
+	await choose(`${name}.md`, '# A\n');
+	await dialog().getByRole('button', { name: 'Import 2 pages' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Imported 2 pages' })).toBeVisible();
+	await bottomBar(page).getByRole('link', { name: 'Pages' }).click();
+	await expect(page.getByRole('tree').getByRole('link', { name: new RegExp(name) })).toBeVisible();
 });
 
 test('C12 offline disables the file input and Import with the helper, nothing is queued', async () => {

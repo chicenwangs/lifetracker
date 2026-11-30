@@ -478,13 +478,14 @@ export function findByTitle(ownerId: string, q: string, limit = 10) {
 }
 
 /** card 27 (Markdown import): exact-title lookup of my live (not trashed) pages for `[[Title]]`; the oldest row
- *  wins a duplicate title, and a trashed page is no target (the link would 404). */
-export function idsByTitle(ownerId: string, titles: string[]): Record<string, string> {
+ *  wins a duplicate title, and a trashed page is no target (the link would 404). A Map, not an object: a title
+ *  like `constructor` must never read Object.prototype. */
+export function idsByTitle(ownerId: string, titles: string[]): Map<string, string> {
 	const q = db().prepare(`SELECT id FROM pages WHERE owner_id = ? AND deleted_at IS NULL AND title = ? ORDER BY created_at, id LIMIT 1`); // prettier-ignore
-	const out: Record<string, string> = {};
+	const out = new Map<string, string>();
 	for (const t of new Set(titles)) {
 		const r = q.get(ownerId, t) as { id: string } | undefined;
-		if (r) out[t] = r.id;
+		if (r) out.set(t, r.id);
 	}
 	return out;
 }

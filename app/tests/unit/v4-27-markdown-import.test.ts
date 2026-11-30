@@ -300,4 +300,104 @@ describe('card 27 · Markdown import', () => {
 			.get(...r.pageIds) as { n: number };
 		expect(links.n).toBe(2);
 	});
+
+	it('C4 a contiguous <details> keeps its body (no blank line after the summary)', () => {
+		const src = [
+			'<details><summary>Sum</summary>',
+			'body text',
+			'# heading inside',
+			'</details>',
+			'after text',
+		].join('\n');
+		const doc = md.parseMarkdown('details.md', src).pages[0]!.doc;
+		const toggle = ofType(doc, 'toggle')[0]!;
+		expect(toggle.attrs).toEqual({ open: false });
+		const types = (toggle.content ?? []).map((n) => n.type);
+		expect(types).toContain('paragraph');
+		expect(JSON.stringify(toggle)).toContain('body text');
+		expect(ofType({ content: toggle.content ?? [] }, 'heading')).toHaveLength(1); // the # inside is a heading, not lost
+		// text after </details> stays outside the toggle
+		expect(JSON.stringify(toggle)).not.toContain('after text');
+		expect(JSON.stringify(content(doc))).toContain('after text');
+	});
+
+	it('C4 a [[title]] inside a code span stays code text, never a page link', () => {
+		const doc = md.parseMarkdown('code.md', 'Run `[[Code]]` now.\n').pages[0]!.doc;
+		expect(JSON.stringify(doc)).not.toContain('mdLink');
+		const inline = (content(doc)[0]?.content ?? []) as N[];
+		const codeText = inline.find((n) => n.type === 'text' && n.text === '[[Code]]');
+		expect(codeText?.marks?.[0]?.type).toBe('code');
+	});
+
+	it('SHOULD BOM: a leading UTF-8 BOM is ignored, so the first # still starts a page', () => {
+		const parsed = md.parseMarkdown('bom.md', '\uFEFF# First\nbody');
+		expect(parsed.count).toBe(2);
+		expect(parsed.pages[1]!.title).toBe('First');
+	});
+
+	it('SHOULD heading titles are plain text, not raw Markdown', () => {
+		const parsed = md.parseMarkdown('x.md', '# **Bold** & [[Link]]\n');
+		expect(parsed.pages[1]!.title).toBe('Bold & [[Link]]');
+	});
+
+	it('C5 prototype names stay unresolved text (no Object.prototype leak)', () => {
+		const src = '[[constructor]] [[toString]] [[__proto__]]';
+		const preview = md.previewMarkdown(me, 'Proto.md', src);
+		expect(preview.links.connect).toBe(0); // never a connection to Object.prototype
+		// marked reads __proto__ as emphasis, so only two wikis reach the marker; the three titles are still safe
+		expect(preview.links.text).toBe(2);
+		expect(pages.idsByTitle(me, ['__proto__', 'constructor', 'toString']).size).toBe(0);
+		const r = md.importMarkdown(me, 'Proto.md', src, null);
+		const doc = pages.get(me, r.pageIds[0]!, false).doc;
+		expect(JSON.stringify(doc)).toContain('[[constructor]]');
+		expect(JSON.stringify(doc)).toContain('[[toString]]');
+		expect(JSON.stringify(doc)).toContain('proto'); // __proto__ renders as bold "proto", never a link
+		expect(JSON.stringify(doc)).not.toContain('"type":"pageLink"');
+	});
+
+	it('C7/Undo the page count is capped at the Undo batch limit (500) with a plain message', () => {
+		expect(md.MAX_PAGES).toBe(500);
+		const atLimit = Array.from({ length: 499 }, (_, i) => `# P${i}`).join('\n');
+		expect(md.previewMarkdown(me, 'ok.md', atLimit).count).toBe(500); // root + 499
+		const over = Array.from({ length: 500 }, (_, i) => `# P${i}`).join('\n');
+		const fail = (() => {
+			try {
+				md.previewMarkdown(me, 'over.md', over);
+			} catch (e) {
+				return e as Error & { code?: string };
+			}
+		})();
+		expect(fail?.code).toBe('too_many_pages');
+		expect(fail?.message).toBe('This file would create 501 pages. The most you can import at once is 500.');
+		expect(() => md.importMarkdown(me, 'over.md', over, null)).toThrow(/most you can import/);
+		expect(count('pages')).toBe(0);
+		// exactly at the limit the import runs and one Undo batch trashes every created page
+		const r = md.importMarkdown(me, 'ok.md', atLimit, null);
+		expect(r.pageIds).toHaveLength(500);
+		expect(pages.trash(me, r.pageIds).count).toBe(500);
+		expect(() => pages.get(me, r.rootId)).toThrow(/Not found/);
+	});
+
+	it('C7 a write failure inside pages.update after the root row exists leaves no page, block or link', () => {
+		const marks = {
+			pages: count('pages'),
+			blocks: count('page_blocks'),
+			links: count('page_links'),
+			search: count('content_search'),
+		};
+		handle().sqlite.exec(
+			`CREATE TRIGGER b27_block BEFORE INSERT ON page_blocks BEGIN SELECT RAISE(ABORT, 'block boom'); END;`,
+		);
+		try {
+			expect(() => md.importMarkdown(me, 'Txn.md', '# A\n\ntext', null)).toThrow(/block boom/);
+		} finally {
+			handle().sqlite.exec('DROP TRIGGER b27_block');
+		}
+		expect({
+			pages: count('pages'),
+			blocks: count('page_blocks'),
+			links: count('page_links'),
+			search: count('content_search'),
+		}).toEqual(marks);
+	});
 });

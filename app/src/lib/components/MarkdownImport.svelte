@@ -68,11 +68,19 @@
 		return out;
 	});
 	const canImport = $derived(!!file && !!preview && !preview.empty && online && !busy);
+	// D-V4-43: a second import of the same root title makes a second tree; the preview says so
+	const again = $derived.by(() => {
+		const root = preview?.pages[0];
+		return !!root && tree.some((n) => n.title === root.title);
+	});
 
 	function chooseAnother() {
 		file = null;
 		preview = null;
 		error = '';
+		reading = false;
+		// a same-named file picked again must fire change: reset the input's value first
+		if (input) input.value = '';
 		input?.click();
 	}
 	async function send(mode: 'preview' | 'import'): Promise<Record<string, unknown>> {
@@ -201,6 +209,12 @@
 			<p class="note">
 				{preview.links.connect} links will connect to existing pages · {preview.links.text} stay as text
 			</p>
+			{#if again}
+				<p class="note">
+					A page called “{preview.pages[0]?.title || 'Untitled'}” exists already — this import makes a second
+					tree.
+				</p>
+			{/if}
 			<div class="row">
 				<button class="btn" type="button" onclick={onclose}>Cancel</button>
 				<button class="btn primary" type="button" disabled={!canImport} onclick={doImport}
@@ -265,7 +279,13 @@
 	.note {
 		margin: 0;
 		font-size: 12.5px;
+	}
+	.hint {
 		color: var(--quiet);
+	}
+	/* DESIGN §2.11 line 145: the notes are --faint */
+	.note {
+		color: var(--faint);
 	}
 	.big {
 		margin: 0;

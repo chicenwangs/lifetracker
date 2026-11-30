@@ -100,9 +100,12 @@ function inline(tokens: Token[] | undefined, marks: Mark[] = []): Node[] {
 			case 'del':
 				out.push(...inline((t as Tokens.Del).tokens, [...marks, { type: 'strike' }]));
 				break;
-			case 'codespan':
-				pushText(out, (t as Tokens.Codespan).text, [...marks, { type: 'code' }]);
+			case 'codespan': {
+				// a code span is code: a [[title]] inside it must never become a page link
+				const code = (t as Tokens.Codespan).text;
+				if (code) out.push(textNode(code, [...marks, { type: 'code' }]));
 				break;
+			}
 			case 'br':
 				out.push({ type: 'hardBreak' });
 				break;
@@ -222,15 +225,33 @@ function quoteNode(t: Tokens.Blockquote): Node {
 	return { type: 'blockquote', content: blocks(t.tokens) };
 }
 
-function detailsOpen(html: string): { open: boolean; summary: Node[] } | null {
+/** a `<details>` open token: its summary and the raw text up to the matching `</details>` (marked may put the
+ *  whole block in one HTML token when no blank line follows the summary — that body must not be lost) */
+function detailsParts(html: string): {
+	open: boolean;
+	summary: Node[];
+	inner: string;
+	tail: string;
+	closed: boolean;
+} | null {
 	const m = html.match(/<details\b([^>]*)>/i);
 	if (!m) return null;
-	const s = html.match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/i);
-	const summaryTokens = s ? (lexer(s[1] ?? '') as Token[]) : [];
+	const after = html.slice((m.index ?? 0) + m[0].length);
+	const s = after.match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/i);
+	const summaryRaw = s ? (s[1] ?? '') : '';
+	const rest = s ? after.slice((s.index ?? 0) + s[0].length) : after;
+	const close = rest.match(/<\/details\s*>/i);
+	const summaryTokens = summaryRaw ? (lexer(summaryRaw) as Token[]) : [];
 	const summary = summaryTokens.flatMap((t) =>
 		t.type === 'paragraph' ? inline((t as Tokens.Paragraph).tokens) : [],
 	);
-	return { open: /\bopen\b/i.test(m[1] ?? ''), summary: summary.length ? summary : [textNode('')] };
+	return {
+		open: /\bopen\b/i.test(m[1] ?? ''),
+		summary: summary.length ? summary : [textNode('')],
+		inner: close ? rest.slice(0, close.index ?? 0) : rest,
+		tail: close ? rest.slice((close.index ?? 0) + close[0].length) : '',
+		closed: !!close,
+	};
 }
 
 function blocks(tokens: Token[]): Node[] {
@@ -276,22 +297,32 @@ function blocks(tokens: Token[]): Node[] {
 				out.push(tableNode(t as Tokens.Table));
 				break;
 			case 'html': {
-				const open = detailsOpen((t as Tokens.HTML).text);
-				if (open) {
-					const inner: Token[] = [];
-					let j = i + 1;
-					for (; j < tokens.length; j++) {
-						const tk = tokens[j];
-						if (!tk) break;
-						if (tk.type === 'html' && /<\/details\s*>/i.test((tk as Tokens.HTML).text)) break;
-						inner.push(tk);
+				const parts = detailsParts((t as Tokens.HTML).text);
+				if (parts) {
+					const body: Token[] = [...(lexer(parts.inner) as Token[])];
+					let tail = parts.tail;
+					if (!parts.closed) {
+						let j = i + 1;
+						for (; j < tokens.length; j++) {
+							const tk = tokens[j];
+							if (!tk) break;
+							const text = tk.type === 'html' ? (tk as Tokens.HTML).text : '';
+							const close = text.match(/<\/details\s*>/i);
+							if (close) {
+								tail = text.slice((close.index ?? 0) + close[0].length);
+								break;
+							}
+							body.push(tk);
+						}
+						i = j < tokens.length ? j : tokens.length;
 					}
 					out.push({
 						type: 'toggle',
-						attrs: { open: open.open },
-						content: [{ type: 'paragraph', content: open.summary }, ...blocks(inner)],
+						attrs: { open: parts.open },
+						content: [{ type: 'paragraph', content: parts.summary }, ...blocks(body)],
 					});
-					i = j;
+					// content after </details> in the same HTML token (marked keeps the block together until a blank line)
+					if (tail.trim()) out.push(...blocks(lexer(tail) as Token[]));
 				} else {
 					const text = stripHtml((t as Tokens.HTML).text);
 					if (text) out.push(para(text));
@@ -307,6 +338,18 @@ function blocks(tokens: Token[]): Node[] {
 	return out;
 }
 
+/** the inline tokens' plain text: a heading title shows `Bold`, not `**Bold**` (decoration is not part of a title) */
+function plainInline(tokens: Token[] | undefined): string {
+	return (tokens ?? [])
+		.map((t) => {
+			const text = (t as { text?: string }).text;
+			if (typeof text === 'string') return text;
+			const nested = (t as { tokens?: Token[] }).tokens;
+			return nested ? plainInline(nested) : '';
+		})
+		.join('');
+}
+
 /** split the flat token list into the root body and one section per `#` heading (a `#` inside `<details>` stays inside) */
 function split(source: string): { root: Token[]; sections: { title: string; tokens: Token[] }[] } {
 	const tokens = lexer(source) as Token[];
@@ -319,7 +362,8 @@ function split(source: string): { root: Token[]; sections: { title: string; toke
 		const last = sections[sections.length - 1];
 		const bucket = last ? last.tokens : root;
 		if (!inDetails && t.type === 'heading' && (t as Tokens.Heading).depth === 1) {
-			sections.push({ title: cut((t as Tokens.Heading).text.trim()), tokens: [] });
+			const h = t as Tokens.Heading;
+			sections.push({ title: cut((plainInline(h.tokens) || h.text).trim()), tokens: [] });
 		} else bucket.push(t);
 		if (inDetails && /<\/details\s*>/i.test(html)) inDetails = false;
 	}
@@ -332,7 +376,7 @@ export function rootTitle(fileName: string): string {
 }
 
 export function parseMarkdown(fileName: string, source: string): Parsed {
-	const { root, sections } = split(source);
+	const { root, sections } = split(source.replace(/^\uFEFF/, '')); // Notepad/Word exports may start with a BOM
 	const title = rootTitle(fileName);
 	const list: [ImportPage, ...ImportPage[]] = [
 		{ title, depth: 0, doc: { type: 'doc', content: blocks(root) } },
@@ -404,14 +448,26 @@ function checkPage(p: ImportPage): void {
 	}
 }
 
+/** the Undo DELETE takes at most this many ids; a file that would create more pages is refused in the preview */
+export const MAX_PAGES = 500;
+
+function checkCount(parsed: Parsed): void {
+	if (parsed.count > MAX_PAGES)
+		bad(
+			`This file would create ${parsed.count} pages. The most you can import at once is ${MAX_PAGES}.`,
+			'too_many_pages',
+		);
+}
+
 function previewOf(ownerId: string, parsed: Parsed): Preview {
-	const planned = parsed.pages.map((p) => p.title);
-	const existing = pages.idsByTitle(ownerId, walkWiki(parsed.pages.map((p) => p.doc)));
-	const set = new Set(planned);
+	const docs = parsed.pages.map((p) => p.doc);
+	const titles = walkWiki(docs);
+	const planned = new Set(parsed.pages.map((p) => p.title));
+	const existing = pages.idsByTitle(ownerId, titles);
 	let connect = 0;
 	let text = 0;
-	for (const title of walkWiki(parsed.pages.map((p) => p.doc))) {
-		if (existing[title] || set.has(title)) connect++;
+	for (const title of titles) {
+		if (existing.has(title) || planned.has(title)) connect++;
 		else text++;
 	}
 	return {
@@ -425,16 +481,17 @@ function previewOf(ownerId: string, parsed: Parsed): Preview {
 export function previewMarkdown(ownerId: string, fileName: string, source: string): Preview {
 	const parsed = parseMarkdown(fileName, source);
 	if (parsed.empty) return { count: 0, empty: true, pages: [], links: { connect: 0, text: 0 } };
+	checkCount(parsed);
 	for (const p of parsed.pages) checkPage(p);
 	return previewOf(ownerId, parsed);
 }
 
-function resolve(nodes: unknown[], map: Record<string, string>): void {
+function resolve(nodes: unknown[], map: Map<string, string>): void {
 	for (let i = 0; i < nodes.length; i++) {
 		const n = nodes[i] as Wiki;
 		if (n?.type === 'mdLink') {
 			const title = String(n.attrs?.title ?? '');
-			const id = map[title];
+			const id = map.get(title);
 			const marks = n.marks?.length ? { marks: n.marks } : {};
 			nodes[i] = id
 				? { type: 'pageLink', attrs: { pageId: id }, ...marks }
@@ -454,6 +511,7 @@ export function importMarkdown(
 ): { pageIds: string[]; rootId: string; count: number } {
 	const parsed = parseMarkdown(fileName, source);
 	if (parsed.empty) bad('No pages found — nothing to import', 'empty');
+	checkCount(parsed);
 	for (const p of parsed.pages) checkPage(p);
 	// existing pages win title clashes (D-V4-43), so the lookup is taken before this import creates anything
 	const existing = pages.idsByTitle(ownerId, walkWiki(parsed.pages.map((p) => p.doc)));
@@ -467,10 +525,10 @@ export function importMarkdown(
 			pageIds.push(pg.id);
 			madeChildren.push({ id: pg.id, page: c });
 		}
-		const map: Record<string, string> = { ...existing };
+		const map = new Map(existing);
 		// the first page this import created with a title resolves the rest of that title's links
-		if (!map[root.title]) map[root.title] = rootPage.id;
-		for (const m of madeChildren) if (!map[m.page.title]) map[m.page.title] = m.id;
+		if (!map.has(root.title)) map.set(root.title, rootPage.id);
+		for (const m of madeChildren) if (!map.has(m.page.title)) map.set(m.page.title, m.id);
 		for (const p of parsed.pages) resolve(p.doc.content, map);
 		pages.update(ownerId, rootPage.id, { doc: root.doc });
 		for (const m of madeChildren) pages.update(ownerId, m.id, { doc: m.page.doc });

@@ -206,6 +206,24 @@ test('C9 the toast Imported N pages · Undo trashes every created page in one ba
 	expect((await api(page, 'GET', `/api/pages/${host}`)).s).toBe(200);
 });
 
+test('D-V4-43 a second import of the same root title says it makes a second tree', async ({ page }) => {
+	const host = await mkPage(page, `Again host ${stamp()}`);
+	const name = `again${stamp()}`;
+	await openImport(page, host);
+	await file(page, `${name}.md`, 'first tree');
+	await expect(dialog(page).getByText('Will create 1 pages')).toBeVisible();
+	await expect(dialog(page).getByText('makes a second tree', { exact: false })).toHaveCount(0);
+	await dialog(page).getByRole('button', { name: 'Import 1 pages' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Imported 1 pages' })).toBeVisible();
+	// wait for the refreshed sidebar tree, so the second dialog sees the page that now exists
+	await expect(page.getByRole('tree').getByRole('link', { name: new RegExp(name) })).toBeVisible();
+	// the page exists now: the next preview of the same file name says so
+	await menu(page).click();
+	await page.getByRole('menuitem', { name: 'Import Markdown…' }).click();
+	await file(page, `${name}.md`, 'second tree');
+	await expect(dialog(page).getByText('makes a second tree', { exact: false })).toBeVisible();
+});
+
 test.describe('states', () => {
 	test.use({ serviceWorkers: 'block' });
 
@@ -230,7 +248,12 @@ test.describe('states', () => {
 		await expect(dialog(page).getByRole('alert')).toContainText('Disk full');
 		await expect(dialog(page).getByRole('button', { name: 'Choose another file' })).toBeVisible();
 		await expect(page.getByRole('status').filter({ hasText: 'Disk full' })).toHaveCount(0);
+		// Choose another file clears the input so the same-named file can be picked again
+		await dialog(page).getByRole('button', { name: 'Choose another file' }).click();
+		await expect(dialog(page).getByLabel('Markdown file')).toHaveValue('');
 		await page.unroute('**/api/pages/import');
+		await file(page, 'broken.md', '# A\n');
+		await expect(dialog(page).getByText('Will create 2 pages')).toBeVisible();
 	});
 
 	test('C12 offline disables the file input, Put under and Import with the helper', async ({ page }) => {
