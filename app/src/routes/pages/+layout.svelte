@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import { post } from '$lib/client/api';
 	import { createPage } from '$lib/client/newPage';
+	import { treeReveal } from '$lib/client/tree.svelte';
 	import NewPageMenu from '$lib/components/NewPageMenu.svelte';
 	import { showError } from '$lib/client/toast.svelte';
 	import type { PageNode } from '$lib/types';
@@ -25,6 +26,10 @@
 			open[p] = true;
 			p = nodes.find((n) => n.id === p)?.parentId ?? null;
 		}
+	});
+	// card 27: the Markdown import reveals the tree it just created (never closes a node)
+	$effect(() => {
+		for (const id of treeReveal.ids) open[id] = true;
 	});
 	async function create(parentId: string | null) {
 		if (parentId) open[parentId] = true;

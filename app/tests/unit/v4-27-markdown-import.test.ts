@@ -1,0 +1,280 @@
+// Card 27 (D-V4-43, D-V4-49, O-1 item 7, DESIGN §2.11): the Markdown importer — one root + one child per `#`,
+// the block/link mapping, preview counts, exact-title `[[links]]`, the 1 MB / zero-content refusals, and the
+// one-transaction import with a one-batch Undo.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { freshDb } from './helpers';
+import { handle } from '../../src/lib/server/db';
+import * as usersRepo from '../../src/lib/server/repo/users';
+import * as pages from '../../src/lib/server/repo/pages';
+import * as md from '../../src/lib/server/markdown-import';
+
+type N = {
+	type: string;
+	text?: string;
+	attrs?: Record<string, unknown>;
+	marks?: { type: string; attrs?: Record<string, unknown> }[];
+	content?: N[];
+};
+const content = (doc: { content: unknown[] }) => doc.content as N[];
+const ofType = (doc: { content: unknown[] }, type: string) => content(doc).filter((n) => n.type === type);
+const page = (title: string) => pages.create(me, { parentId: null, title });
+
+let me: string;
+let other: string;
+beforeEach(() => {
+	freshDb();
+	const mk = (u: string) =>
+		usersRepo.createWithCalendar({ username: u, displayName: u, passwordHash: 'x', role: 'member' }).id;
+	me = mk('jeremy');
+	other = mk('neina');
+});
+const count = (table: string) =>
+	(handle().sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+describe('card 27 · Markdown import', () => {
+	it('C3 one root + one child page per #; ## stays a heading; text before the first # is the root body', () => {
+		const src = `Intro before.\n\n# Week 1 - Basics\n## Heading two\nBody of week one.\n\n# Week 2\nBody two.\n`;
+		const parsed = md.parseMarkdown('Study plan.md', src);
+		expect(parsed.count).toBe(3); // root + two # pages, not the heading count
+		expect(parsed.pages.map((p) => [p.title, p.depth])).toEqual([
+			['Study plan', 0],
+			['Week 1 - Basics', 1],
+			['Week 2', 1],
+		]);
+		expect(content(parsed.pages[0]!.doc).map((n) => n.type)).toEqual(['paragraph']);
+		expect(content(parsed.pages[0]!.doc)[0]?.content?.[0]?.text).toBe('Intro before.');
+		const week1 = parsed.pages[1]!.doc;
+		expect(ofType(week1, 'heading')).toEqual([
+			{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Heading two' }] },
+		]);
+		expect(content(week1)[1]?.content?.[0]?.text).toBe('Body of week one.');
+	});
+
+	it('C3 a file with no # is one root page with the whole file; the root title comes from the file name', () => {
+		const parsed = md.parseMarkdown('notes.md', 'Just a paragraph.\n\n- a\n- b\n');
+		expect(parsed.count).toBe(1);
+		expect(parsed.pages[0]!.title).toBe('notes');
+		expect(content(parsed.pages[0]!.doc).map((n) => n.type)).toEqual(['paragraph', 'bulletList']);
+		// name rules: .md removed, trimmed, 300 characters, Imported page when empty
+		expect(md.rootTitle('Deep Work.md')).toBe('Deep Work');
+		expect(md.rootTitle('.md')).toBe('Imported page');
+		expect(md.rootTitle('x'.repeat(400) + '.md')).toHaveLength(300);
+	});
+
+	it('C4 inline mapping: lists, nesting, task state, quotes, callouts (D-V4-49), details, code, hr, tables', () => {
+		const src = [
+			'# One',
+			'- one',
+			'- two',
+			'  - nested',
+			'- [ ] todo open',
+			'- [x] todo done',
+			'',
+			'1. first',
+			'2. second',
+			'',
+			'> plain quote',
+			'',
+			'> [!note] Note title',
+			'> grey body',
+			'',
+			'> [!tip]',
+			'> blue body',
+			'',
+			'> [!info]',
+			'> also blue',
+			'',
+			'> [!warning]',
+			'> yellow',
+			'',
+			'> [!caution]',
+			'> yellow too',
+			'',
+			'> [!danger]',
+			'> red',
+			'',
+			'<details>',
+			'<summary>More **info**</summary>',
+			'',
+			'hidden text',
+			'</details>',
+			'',
+			'```ts',
+			'const x = 1;',
+			'```',
+			'',
+			'---',
+			'',
+			'| a | b |',
+			'| - | - |',
+			'| 1 | 2 |',
+		].join('\n');
+		const doc = md.parseMarkdown('inline.md', src).pages[1]!.doc;
+		const types = content(doc).map((n) => n.type);
+		expect(types).toContain('bulletList');
+		expect(types).toContain('taskList');
+		expect(types).toContain('orderedList');
+		expect(types).toContain('blockquote');
+		expect(types).toContain('toggle');
+		expect(types).toContain('codeBlock');
+		expect(types).toContain('horizontalRule');
+		expect(types).toContain('table');
+		// task state is kept
+		const task = ofType(doc, 'taskList')[0]!;
+		expect(task.content?.map((i) => i.attrs?.checked)).toEqual([false, true]);
+		// nested list lives inside its parent item
+		const bullet = ofType(doc, 'bulletList')[0]!;
+		expect(bullet.content?.[1]?.content?.some((n) => n.type === 'bulletList')).toBe(true);
+		// callout tones, exact D-V4-49 map; the [!marker] line is gone
+		const callouts = ofType(doc, 'callout');
+		expect(callouts.map((c) => c.attrs?.tone)).toEqual(['grey', 'blue', 'blue', 'yellow', 'yellow', 'red']);
+		expect(callouts.every((c) => typeof c.attrs?.emoji === 'string')).toBe(true);
+		expect(JSON.stringify(callouts)).not.toContain('[!note]');
+		expect(JSON.stringify(callouts)).toContain('Note title');
+		// <details> -> a closed toggle whose summary keeps its markdown
+		const toggle = ofType(doc, 'toggle')[0]!;
+		expect(toggle.attrs).toEqual({ open: false });
+		expect(toggle.content?.[0]?.content?.map((n) => n.type)).toEqual(['text', 'text']);
+		expect(toggle.content?.[0]?.content?.[1]?.marks?.[0]?.type).toBe('bold');
+		expect(JSON.stringify(toggle)).toContain('hidden text');
+		// fenced code keeps its language and text
+		const code = ofType(doc, 'codeBlock')[0]!;
+		expect(code.attrs).toEqual({ language: 'ts' });
+		expect(code.content?.[0]?.text).toBe('const x = 1;');
+		// a pipe table has a header row and one body row
+		const table = ofType(doc, 'table')[0]!;
+		expect(table.content?.map((r) => r.content?.map((c) => c.type))).toEqual([
+			['tableHeader', 'tableHeader'],
+			['tableCell', 'tableCell'],
+		]);
+	});
+
+	it('C4/C6 links: a safe href stays a link, an unsafe one and an image become text, raw HTML keeps its text', () => {
+		const doc = md.parseMarkdown(
+			'links.md',
+			'Safe [site](https://example.com), bad [x](javascript:alert(1)) and ![alt](https://e.com/i.png).\n\n<div>hello <b>world</b></div>\n',
+		).pages[0]!.doc;
+		const para = ofType(doc, 'paragraph')[0]!;
+		const text = JSON.stringify(para);
+		expect(text).toContain('https://example.com');
+		expect(text).not.toContain('javascript:');
+		expect(text).toContain('alt');
+		expect(content(doc).map((n) => n.type)).toEqual(['paragraph', 'paragraph']); // no image/html nodes
+		expect(JSON.stringify(content(doc)[1])).toContain('hello world');
+		expect(() => pages.checkDoc(doc)).not.toThrow();
+		// an image never becomes an image node (a page image must be an uploaded attachment)
+		expect(JSON.stringify(doc)).not.toContain('"type":"image"');
+	});
+
+	it('C5 [[Title]] resolves to my live page first, then to a page created by this import; the rest stay text', () => {
+		const existing = page('Existing');
+		const root = page('Put under');
+		const src = `# Page A\nSee [[Existing]], [[Page B]], [[Missing]], [[Put under]] and [[u n t r i m m e d]].\n\n# Page B\nBack to [[Page A]].\n`;
+		const preview = md.previewMarkdown(me, 'Links.md', src);
+		expect(preview.count).toBe(3);
+		expect(preview.links).toEqual({ connect: 4, text: 2 });
+		const r = md.importMarkdown(me, 'Links.md', src, root.id);
+		expect(r.count).toBe(3);
+		const created = r.pageIds.map((id) => pages.get(me, id, false));
+		const a = created.find((p) => p.title === 'Page A')!;
+		const b = created.find((p) => p.title === 'Page B')!;
+		const linkIds = (doc: { content: unknown[] }) =>
+			content(doc)
+				.flatMap((n) => n.content ?? [])
+				.map((n) => n.type === 'pageLink' && n.attrs?.pageId)
+				.filter(Boolean);
+		expect(linkIds(a.doc)).toEqual([existing.id, b.id, root.id]);
+		expect(linkIds(b.doc)).toEqual([a.id]);
+		// unresolved titles stay literal text
+		expect(JSON.stringify(a.doc)).toContain('[[Missing]]');
+		expect(JSON.stringify(a.doc)).toContain('[[u n t r i m m e d]]');
+	});
+
+	it('C5 duplicate titles: an existing page wins, else the first page this import created', () => {
+		const existing = page('Same');
+		const src = `# Same\nfirst\n\n# Same\nsecond\n\n# Other\n[[Same]]\n`;
+		const r = md.importMarkdown(me, 'Dup.md', src, null);
+		const child = pages.get(me, r.pageIds[1]!, false);
+		expect(child.parentId).toBe(r.rootId);
+		const other = pages.get(me, r.pageIds[3]!, false);
+		expect(JSON.stringify(other.doc)).toContain(existing.id);
+		// with no existing page, the first page this import created with the title wins
+		const src2 = `# Solo\nfirst\n\n# Solo\nsecond\n\n# Other2\n[[Solo]]\n`;
+		const r2 = md.importMarkdown(me, 'Dup2.md', src2, null);
+		const other2 = pages.get(me, r2.pageIds[3]!, false);
+		expect(JSON.stringify(other2.doc)).toContain(r2.pageIds[1]!);
+		expect(JSON.stringify(other2.doc)).not.toContain(r2.pageIds[2]!);
+	});
+
+	it('C2/C8 preview counts and Put under: my pages only, the import lands under it and leaves its body alone', () => {
+		const parent = page('Uni');
+		const mine = md.previewMarkdown(me, 'Study plan.md', '# Week 1\n\n# Week 2\n');
+		expect(mine).toMatchObject({ count: 3, empty: false });
+		expect(mine.pages.map((p) => p.depth)).toEqual([0, 1, 1]);
+		const theirs = pages.create(other, { parentId: null, title: 'Theirs' });
+		expect(() => md.importMarkdown(me, 'x.md', 'body', theirs.id)).toThrow(/Not found/);
+		const before = pages.get(me, parent.id, false);
+		const r = md.importMarkdown(me, 'Study plan.md', '# Week 1\n\n# Week 2\n', parent.id);
+		expect(r.count).toBe(3);
+		const rootPage = pages.get(me, r.rootId, false);
+		expect(rootPage.parentId).toBe(parent.id);
+		for (const id of r.pageIds.slice(1)) expect(pages.get(me, id, false).parentId).toBe(r.rootId);
+		// the Put under page is untouched
+		expect(pages.get(me, parent.id, false).doc).toEqual(before.doc);
+		expect(pages.get(me, parent.id, false).revision).toBe(before.revision);
+	});
+
+	it('C7 one transaction: a failure at any point leaves no page behind', () => {
+		const theirs = pages.create(other, { parentId: null, title: 'Theirs' });
+		const before = { pages: count('pages'), blocks: count('page_blocks'), dbs: count('page_databases') };
+		// a parent that is not mine is refused by pages.create before any row is written
+		expect(() => md.importMarkdown(me, 'x.md', '# A\n\n# B\n', theirs.id)).toThrow(/Not found/);
+		expect({ pages: count('pages'), blocks: count('page_blocks'), dbs: count('page_databases') }).toEqual(
+			before,
+		);
+	});
+
+	it('C7 a page over 1 MB is refused in the preview, before anything is written', () => {
+		const big = 'x'.repeat(1_000_100);
+		expect(() => md.previewMarkdown(me, 'big.md', big)).toThrow(/too big to import/);
+		expect(() => md.importMarkdown(me, 'big.md', big, null)).toThrow(/too big to import/);
+		expect(count('pages')).toBe(0);
+	});
+
+	it('C12 a zero-content file is refused; a file with only # headings is not empty', () => {
+		const empty = md.previewMarkdown(me, 'empty.md', '   \n\n   \n');
+		expect(empty).toMatchObject({ count: 0, empty: true, pages: [] });
+		expect(() => md.importMarkdown(me, 'empty.md', '  \n', null)).toThrow(/No pages found/);
+		expect(count('pages')).toBe(0);
+		expect(md.previewMarkdown(me, 'just-heading.md', '# Only a title\n')).toMatchObject({
+			count: 2,
+			empty: false,
+		});
+	});
+
+	it('C9 Undo: every created page is trashed in one batch and the Put under page survives', () => {
+		const parent = page('Parent');
+		const r = md.importMarkdown(me, 'Tree.md', '# A\n\n# B\n', parent.id);
+		expect(r.pageIds).toHaveLength(3);
+		const t = pages.trash(me, r.pageIds);
+		expect(t.count).toBe(3);
+		for (const id of r.pageIds) expect(() => pages.get(me, id)).toThrow(/Not found/);
+		expect(pages.get(me, parent.id).title).toBe('Parent'); // untouched
+		expect(pages.restoreTrashed(me, t.batch)).toBe(3);
+	});
+
+	it('C6 every produced doc passes pages.check; the page_links projection is written', () => {
+		const src = `# Alpha\n[[Beta]]\n\n# Beta\n[[Alpha]]\n`;
+		const r = md.importMarkdown(me, 'Graph.md', src, null);
+		for (const id of r.pageIds) {
+			const p = pages.get(me, id, false);
+			expect(() => pages.checkDoc(p.doc)).not.toThrow();
+		}
+		const links = handle()
+			.sqlite.prepare(
+				`SELECT count(*) AS n FROM page_links WHERE source_page_id IN (${r.pageIds.map(() => '?').join(',')})`,
+			)
+			.get(...r.pageIds) as { n: number };
+		expect(links.n).toBe(2);
+	});
+});

@@ -12,6 +12,7 @@
 	import ShareDialog from '$lib/components/ShareDialog.svelte';
 	import IconPicker from '$lib/components/IconPicker.svelte';
 	import LocalGraph from '$lib/components/LocalGraph.svelte';
+	import MarkdownImport from '$lib/components/MarkdownImport.svelte';
 	import BottomSheet from '$lib/components/BottomSheet.svelte';
 	import { isPhone } from '$lib/client/phone';
 	import type { PageDTO, PageNode, BacklinkDTO, UndoRef } from '$lib/types';
@@ -32,6 +33,7 @@
 	let sharing = $state(false);
 	let iconOpen = $state(false);
 	let localOpen = $state(false);
+	let importing = $state(false);
 	let duping = $state(false);
 	let templating = $state(false);
 	let iconBtn: HTMLButtonElement | undefined = $state();
@@ -399,6 +401,13 @@
 						showToast('Link copied')
 					)}>Copy link</button
 				>
+				{#if mine && !rec}
+					<!-- card 27 (DESIGN §2.6 line 109): its own last group, before the archive/trash rows -->
+					<div class="rule" role="separator"></div>
+					<button role="menuitem" type="button" onclick={() => ((importing = true), (menu = false))}
+						>Import Markdown…</button
+					>
+				{/if}
 				{#if mine}
 					{#if !pg.archived}<button role="menuitem" type="button" onclick={archive}>Archive</button>{/if}
 					<button role="menuitem" type="button" class="danger" onclick={trash}>Delete…</button>
@@ -461,6 +470,9 @@
 		{#if sharing}<ShareDialog kind="page" id={pg.id} name={pg.title} onclose={() => (sharing = false)} />{/if}
 		{#if localOpen}
 			<LocalGraph id={pg.id} {title} icon={pg.icon} onclose={closeLocal} />
+		{/if}
+		{#if importing}
+			<MarkdownImport {tree} currentId={pg.id} onclose={() => (importing = false)} />
 		{/if}
 		{#if moving}
 			<div class="moveto">

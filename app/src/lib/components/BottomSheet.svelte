@@ -13,6 +13,7 @@
 		origin,
 		intro = 'rise',
 		back = true,
+		initialFull = false,
 		children,
 	}: {
 		onclose: () => void;
@@ -22,13 +23,16 @@
 		intro?: 'rise' | 'grow';
 		/** false = the caller has its own history entry (item peek: /item/<id>) */
 		back?: boolean;
+		/** card 27: the Markdown preview opens full screen (default: the usual half sheet) */
+		initialFull?: boolean;
 		children: Snippet;
 	} = $props();
 
 	let panel: HTMLDivElement | undefined = $state();
 	// svelte-ignore state_referenced_locally
 	const layer = back ? backCloses : () => {};
-	let height = $state<'half' | 'full'>('half');
+	// svelte-ignore state_referenced_locally
+	let height = $state<'half' | 'full'>(initialFull ? 'full' : 'half');
 	let dragging = $state(false);
 	let dragY = $state(0);
 	let startY = 0;
