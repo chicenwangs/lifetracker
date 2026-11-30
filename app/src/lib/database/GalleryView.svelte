@@ -27,6 +27,8 @@
 		cardProps.map((id) => db.props.find((p) => p.id === id)).filter(Boolean) as DbProp[],
 	);
 	const text = (p: DbProp, r: DbRow) => asText(p.type, r.values[p.id] ?? null, p.config);
+	// a 404/403 cover hides its image so the --ground + icon/glyph fallback shows (no broken-image glyph)
+	let broken = $state<Record<string, true>>({});
 </script>
 
 {#if !db.rows.length}
@@ -42,8 +44,13 @@
 				onclick={() => onopen(r)}
 			>
 				<span class="cover" aria-hidden="true">
-					{#if r.coverId}
-						<img src="/api/attachments/{r.coverId}" alt="" />
+					{#if r.coverId && !broken[r.coverId]}
+						<img
+							src="/api/attachments/{r.coverId}"
+							alt=""
+							loading="lazy"
+							onerror={() => (broken[r.coverId as string] = true)}
+						/>
 					{:else if r.icon}
 						<span class="ico">{r.icon}</span>
 					{:else}

@@ -183,6 +183,33 @@ test('C1 Gallery in the + picker; view_type round trips; ⚙ has exactly Card si
 	await expect(cards(page).first()).toHaveJSProperty('offsetWidth', 320);
 });
 
+test('C1 Card size still saves when a saved Card shows property was deleted', async ({ page }) => {
+	const f = await mkDb(page, [['Stale', 'o0', 'kept']]);
+	const extra = await addProp(page, f.dbId, 'Extra', 'text');
+	await mkGallery(page, f, { cardProps: [extra] }); // the only shown property
+	// the property is deleted: its id stays in the stored config until the next config save
+	expect((await api(page, 'DELETE', `/api/database-properties/${extra}?confirm=1`)).s).toBe(200);
+	await page.goto(`/pages/${f.pageId}`);
+	await tab(page, 'Gallery').click();
+	await expect(cards(page)).toHaveCount(1); // the dead pick is ignored, the view renders
+	await page.getByRole('button', { name: 'View settings' }).click();
+	const saved = page.waitForResponse(
+		(r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname.startsWith('/api/database-views/'),
+	);
+	await page.getByLabel('Card size').selectOption('l');
+	expect((await saved).status()).toBe(200); // sanitised with the size, so no "unknown card property" 400
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(cards(page).first()).toHaveJSProperty('offsetWidth', 320);
+	const cfg = (await viewsOf(page, f.dbId)).find((v) => v.type === 'gallery')?.config;
+	expect(cfg?.cardSize).toBe('l');
+	expect(cfg?.cardProps).toEqual([]); // the dead id is written out of the config
+	await page.reload();
+	await tab(page, '▧ Gallery').click();
+	await page.getByRole('button', { name: 'View settings' }).click();
+	await expect(page.getByLabel('Card size')).toHaveValue('l');
+	await expect(cards(page).first()).toHaveJSProperty('offsetWidth', 320);
+});
+
 test('C2 cards are 180 / 240 / 320 px wide with a 16:9 cover and the grid has no visible scrollbar', async ({
 	page,
 }) => {
@@ -336,20 +363,30 @@ test('C5 the view filter and sort decide the cards', async ({ page }) => {
 test('C7 empty: No records yet. + the toolbar New record; a filtered-empty view keeps its filter pills', async ({
 	page,
 }) => {
-	const f = await mkDb(page, []);
+	// a real record first, so "filtered-empty" is a filter doing it, not an empty database
+	const f = await mkDb(page, [['Will hide', 'o0', '']]);
 	await mkGallery(page, f, {});
 	await page.goto(`/pages/${f.pageId}`);
 	await tab(page, 'Gallery').click();
-	await expect(page.getByText('No records yet.')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
-	await expect(cards(page)).toHaveCount(0);
-	// a filter that excludes every record: same copy, and the pill can still be removed
+	await expect(cards(page)).toHaveCount(1);
+	// a filter that excludes the only record: the card goes, same copy, and the pill can still be removed
 	await page.getByRole('button', { name: '+ Filter' }).click();
 	await page.getByLabel('Filter column').selectOption({ label: 'Name' });
 	await page.getByLabel('Filter rule').selectOption('is_empty');
 	await page.getByRole('button', { name: 'Add filter' }).click();
+	await expect(cards(page)).toHaveCount(0);
 	await expect(page.getByText('No records yet.')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Remove filter: Name is empty' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Remove filter: Name is empty' }).click();
+	await expect(cards(page)).toHaveCount(1); // the pill really was removable
+	// an empty database says the same line and keeps the toolbar action
+	const empty = await mkDb(page, []);
+	await mkGallery(page, empty, {});
+	await page.goto(`/pages/${empty.pageId}`);
+	await tab(page, 'Gallery').click();
+	await expect(page.getByText('No records yet.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
+	await expect(cards(page)).toHaveCount(0);
 });
 
 test('C9 offline: New record is disabled with the helper and the gallery still renders', async ({ page }) => {
@@ -457,6 +494,55 @@ test.describe('route-mocked states', () => {
 		await expect(cards(page)).toHaveCount(3);
 		expect(saw500).toBe(true);
 		await expect(page.getByText('Showing 3 of 103')).toBeVisible();
+	});
+
+	test('C3 a cover image comes from /api/attachments/<id>; a 404 cover falls back to the icon', async ({
+		page,
+	}) => {
+		const f = await mkDb(page, [['With cover', 'o0', '']]);
+		const rec = (await api(page, 'POST', `/api/database-records/${f.ids[0]}/page`)).j as {
+			pageId: string;
+		};
+		expect((await api(page, 'PATCH', `/api/pages/${rec.pageId}`, { icon: '🍿' })).s).toBe(200);
+		await mkGallery(page, f, {});
+		const cover = 'att_2222222222222222';
+		// card 31 sets pages.cover_attachment_id; this card only draws it, so inject it into the DTO
+		await page.route(
+			(url) => url.pathname === `/api/databases/${f.dbId}`,
+			async (route) => {
+				const res = await route.fetch();
+				const body = (await res.json()) as { database?: { rows: { coverId: string | null }[] } };
+				if (body.database?.rows[0]) body.database.rows[0].coverId = cover;
+				await route.fulfill({ response: res, json: body });
+			},
+		);
+		const coverPath = (url: URL) => url.pathname === `/api/attachments/${cover}`;
+		const png = Buffer.from(
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+			'base64',
+		);
+		await page.route(coverPath, (route) =>
+			route.fulfill({ status: 200, contentType: 'image/png', body: png }),
+		);
+		await page.goto(`/pages/${f.pageId}`);
+		await tab(page, 'Gallery').click();
+		const img = cards(page).first().locator('img');
+		await expect(img).toHaveAttribute('src', `/api/attachments/${cover}`);
+		await expect(img).toHaveAttribute('loading', 'lazy');
+		await expect(img).toBeVisible();
+		// the same card with a refused cover: no broken image, the --ground + page icon fallback shows
+		await page.unroute(coverPath);
+		await page.route(coverPath, (route) =>
+			route.fulfill({
+				status: 404,
+				contentType: 'application/json',
+				body: '{"error":{"code":"not_found","message":"Not found"}}',
+			}),
+		);
+		await page.reload();
+		await tab(page, 'Gallery').click();
+		await expect(cards(page).first().locator('img')).toHaveCount(0);
+		await expect(cards(page).first().locator('.ico')).toHaveText('🍿');
 	});
 
 	test('C9 loading says Loading database…, a missing database is unavailable, other failures toast', async ({

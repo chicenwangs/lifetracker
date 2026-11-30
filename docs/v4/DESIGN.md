@@ -117,7 +117,7 @@ Template pages: header shows a `--ground` pill "Template · edits don't change p
   - Phone (M-DB1): one column at a time; column chips row on top (`Backlog 4 · Doing 2 · …`), swipe left/right moves between columns (peers). Long press card = pick up; card ⋯ → Move to.
   - No select property → empty state "Board groups cards by a select property." + `Add a select property`.
 - **Calendar**: month grid (MonthCalendar look). Record = chip with title. Click empty day → new record dated that day. Right rail 220 px "No date (n)". Phone: grid with dots, tap day → list under the grid; "No date" as a chip at the bottom.
-- **Gallery**: grid, card width S 180 / M 240 / L 320 px. Cover 16:9 (image property, else page cover, else `--ground` with the record icon). Phone: 2 columns (S/M) or 1 (L).
+- **Gallery**: grid, card width S 180 / M 240 / L 320 px. Cover 16:9, D-V4-41 stack: the record page's cover image, else `--ground` + the record page's icon, else a neutral glyph (no image property type). Phone: `min(configured, (viewport − padding − gap) / 2)` → exactly 2 columns at every card size (S, M and L).
 
 ### 2.8 Block handles and multi-select (PR 29) · board D-P6 / M-P6
 - Desktop gutter (hover a top-level block): `+` and `⋮⋮`, 24 px each, `--faint`, `--ink` on hover.
