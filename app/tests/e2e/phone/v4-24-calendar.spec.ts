@@ -72,6 +72,10 @@ test.afterAll(() => page.context().close());
 
 const cell = (d: string) => page.locator(`.cal .cell[data-day="${d}"]`);
 
+const rowCount = async () =>
+	((await api(page, 'GET', `/api/databases/${dbId}?limit=500`)).j as { database: { rows: unknown[] } })
+		.database.rows.length;
+
 async function openCalendar() {
 	await page.goto(`/pages/${dbPage}`);
 	await page.getByRole('tab', { name: 'Calendar' }).click();
@@ -101,6 +105,18 @@ test('C10 dots on the day, a day tap lists its records under the grid, the No da
 	await expect(list).toContainText(undated);
 	await expect(page.locator('.cal .rail')).toBeHidden();
 	await noDesktopHints(page);
+});
+
+test('C10 an out-of-month cell opens no day list and creates nothing', async () => {
+	await openCalendar();
+	const out = page.locator('.cal .cell.out').first();
+	await expect(out).toBeVisible();
+	await expect(out.locator('.sel')).toHaveCount(0); // tapping another month's day does nothing
+	const before = await rowCount();
+	await out.click();
+	await expect(page.locator('.cal .daylist')).toHaveCount(0);
+	await expect(page.locator('.cal .newrow')).toHaveCount(0);
+	expect(await rowCount()).toBe(before);
 });
 
 test('C10 day cells, day rows and the No date chip are at least 48 dp', async () => {

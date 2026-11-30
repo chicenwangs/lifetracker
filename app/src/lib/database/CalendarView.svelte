@@ -158,13 +158,15 @@
 								onclick={() => create(day)}
 							></button>
 						{/if}
-						<button
-							type="button"
-							class="sel"
-							aria-label="Show records on {prettyDate(day)}"
-							disabled={!online}
-							onclick={() => (sel = { kind: 'day', day })}
-						></button>
+						{#if day.startsWith(`${monthKey}-`)}
+							<button
+								type="button"
+								class="sel"
+								aria-label="Show records on {prettyDate(day)}"
+								disabled={!online}
+								onclick={() => (sel = { kind: 'day', day })}
+							></button>
+						{/if}
 						<span class="num" aria-hidden="true">{Number(day.slice(8))}</span>
 						{#if recordsOn(day).length}
 							<span class="dots" aria-hidden="true">
@@ -202,7 +204,7 @@
 						<p class="hint">No records.</p>
 					{/each}
 				{/if}
-				{#if sel.kind === 'day' && canWrite}
+				{#if sel.kind === 'day' && canWrite && sel.day.startsWith(`${monthKey}-`)}
 					{@const d = sel.day}
 					<button type="button" class="newrow" disabled={!online} onclick={() => create(d)}
 						>+ New record on {prettyDate(d)}</button
