@@ -164,12 +164,20 @@ test('C1 desktop: page ⋯ has Import Markdown… as its own last group before A
 	const labels = await menu
 		.getByRole('menuitem')
 		.evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()));
-	expect(labels.slice(-3)).toEqual(['Import Markdown…', 'Archive', 'Delete…']);
-	// card 28 puts Export Markdown in its own group between Copy link and Import Markdown
-	expect(labels[labels.length - 4]).toBe('Export Markdown');
-	expect(labels[labels.length - 5]).toBe('Copy link');
+	// card 27's contract, not card 28's layout: Import Markdown… exists in its own separator-delimited group,
+	// above Archive/Delete. Export Markdown is present too and in its own group. No row's exact index is pinned,
+	// so a future menu change around it must not break card 27 (Copy link's group/position is not checked).
+	for (const name of ['Copy link', 'Export Markdown', 'Import Markdown…', 'Archive', 'Delete…'])
+		expect(labels, `the menu has ${name}`).toContain(name);
+	const at = (name: string) => labels.indexOf(name);
+	expect(at('Export Markdown')).toBeLessThan(at('Archive'));
+	expect(at('Import Markdown…')).toBeLessThan(at('Archive'));
+	expect(at('Archive')).toBeLessThan(at('Delete…'));
+	for (const name of ['Export Markdown', 'Import Markdown…']) {
+		const r = menu.getByRole('menuitem', { name });
+		expect(await r.evaluate((el) => el.previousElementSibling?.getAttribute('role'))).toBe('separator');
+	}
 	const row = menu.getByRole('menuitem', { name: 'Import Markdown…' });
-	expect(await row.evaluate((el) => el.previousElementSibling?.getAttribute('role'))).toBe('separator');
 
 	await row.click();
 	const dialog = page.getByRole('dialog', { name: 'Import Markdown' });

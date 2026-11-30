@@ -243,6 +243,15 @@ test('C1 desktop: Export Markdown is its own third menu group after Duplicate/te
 	await expect(m4.getByRole('menuitem', { name: 'Export Markdown' })).toBeEnabled();
 	await closeMenu(viewer);
 
+	// the sub-pages label counts the descendants the viewer can open (server side): share one and it appears
+	const sharedKid = await createPage(`Blind28 shared kid ${stamp}`, shared);
+	await setDoc(sharedKid, [para(text('shared kid body'))]);
+	await sharePage(sharedKid, `blind28p${stamp}`, 'view');
+	await viewer.goto(`/pages/${shared}`);
+	const m5 = await menu(viewer);
+	await expect(m5.getByRole('menuitem', { name: 'Export with sub-pages (.md)' })).toBeVisible();
+	await closeMenu(viewer);
+
 	// an id I cannot open is a 404 page
 	await page.goto('/pages/pg_0123456789abcdef');
 	await expect(page.getByRole('heading', { name: 'Not found' })).toBeVisible();
@@ -463,12 +472,19 @@ test('C5 desktop: a page with children exports its subtree as one .md, the sourc
 	expect(file.name).toBe(`Blind28 sub root ${stamp}.md`);
 	expect(file.name.endsWith('.md')).toBe(true);
 	expect(file.name.endsWith('.zip')).toBe(false);
-	expect(file.body.startsWith(`# Blind28 sub root ${stamp}`)).toBe(true);
+	// the file name carries the source title: its body comes before the first #, with no # source section
+	expect(file.body.startsWith('root body')).toBe(true);
+	expect(file.body).not.toContain(`# Blind28 sub root ${stamp}`);
+	const firstHash = file.body.indexOf('#');
+	expect(firstHash).toBeGreaterThan(file.body.indexOf('root body'));
 	const at = (t: string) => file.body.indexOf(`# ${t}`);
-	expect(at(`Blind28 sub root ${stamp}`)).toBe(0);
-	expect(at(`Blind28 sub kid ${stamp}`)).toBeGreaterThan(0);
+	expect(at(`Blind28 sub kid ${stamp}`)).toBe(firstHash); // the first # opens the first child's section
 	expect(at(`Blind28 sub grand ${stamp}`)).toBeGreaterThan(at(`Blind28 sub kid ${stamp}`));
 	expect(at(`Blind28 sub sibling ${stamp}`)).toBeGreaterThan(at(`Blind28 sub grand ${stamp}`));
+	// every child section carries its own body
+	expect(file.body).toContain(`# Blind28 sub kid ${stamp}\n\nkid body`);
+	expect(file.body).toContain(`# Blind28 sub grand ${stamp}\n\ngrand body`);
+	expect(file.body).toContain(`# Blind28 sub sibling ${stamp}\n\nsibling body`);
 	for (const t of ['root body', 'kid body', 'grand body', 'sibling body']) expect(file.body).toContain(t);
 });
 
@@ -507,16 +523,19 @@ test('C6 desktop: a shared page exports its own content plus only the linked/chi
 	expect(body).toContain('Unavailable page');
 	expect(body).not.toContain(`Blind28 share SECRET ${stamp}`);
 
-	// the unshared child is left out of a subtree export for the viewer...
+	// the unshared child is left out of a subtree export for the viewer: the source body is the whole file...
 	const first = await exportFetch(viewer, a, '?tree=1');
 	expect(first.status).toBe(200);
-	expect(first.body).toContain(`# Blind28 share A ${stamp}`);
+	expect(first.body.startsWith('A body')).toBe(true);
+	expect(first.body).not.toContain('#');
+	expect(first.body).not.toContain(`# Blind28 share A ${stamp}`);
 	expect(first.body).not.toContain(`Blind28 share child ${stamp}`);
-	// ...and an independently shared child is included
+	// ...and an independently shared child is a # section after the source body
 	await sharePage(child, `blind28p${stamp}`, 'view');
 	const second = await exportFetch(viewer, a, '?tree=1');
-	expect(second.body).toContain(`# Blind28 share child ${stamp}`);
-	expect(second.body).toContain('child body');
+	expect(second.body.startsWith('A body')).toBe(true);
+	expect(second.body.indexOf('A body')).toBeLessThan(second.body.indexOf('#'));
+	expect(second.body).toContain(`# Blind28 share child ${stamp}\n\nchild body`);
 	expect(second.body).not.toContain(`Blind28 share SECRET ${stamp}`);
 });
 

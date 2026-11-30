@@ -8,6 +8,7 @@ import * as pages from '../../src/lib/server/repo/pages';
 import * as dbs from '../../src/lib/server/repo/databases';
 import * as shares from '../../src/lib/server/repo/shares';
 import { exportName, exportPage, exportSubtree, pageToMarkdown } from '../../src/lib/server/markdown-export';
+import { importMarkdown } from '../../src/lib/server/markdown-import';
 import { GET as exportGet } from '../../src/routes/api/pages/[id]/export/+server';
 import { freshDb } from './helpers';
 import type { PageDTO } from '../../src/lib/types';
@@ -53,6 +54,11 @@ const one = <T>(q: string, ...a: unknown[]) =>
 		.sqlite.prepare(q)
 		.get(...a) as T;
 const count = (table: string) => one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`).n;
+/** top-level paragraph text of a page (enough for the round-trip body check) */
+const paragraphs = (p: PageDTO): string[] =>
+	(p.doc.content as N[])
+		.filter((n) => n.type === 'paragraph')
+		.map((n) => (n.content ?? []).map((c) => c.text ?? '').join(''));
 
 /** create a page and store a document on it (the same PATCH path the editor uses validates it) */
 function pageWith(title: string, content: N[], parentId: string | null = null): PageDTO {
@@ -321,7 +327,7 @@ describe('card 28 Markdown export, blind', () => {
 		expect(rows).toHaveLength(500);
 	});
 
-	it('C5 subtree: one file, the source page first, then every descendant in parent-before-child (depth-first) order', () => {
+	it('C5 subtree: one file; the source body comes before the first #, then every accessible descendant as its own # section in parent-before-child (depth-first) order', () => {
 		const root = pageWith('Root Page', [para(text('root body'))]);
 		const one_ = pageWith('Child One', [para(text('child one body'))], root.id);
 		const grand = pageWith('Grand Child', [], one_.id);
@@ -329,19 +335,44 @@ describe('card 28 Markdown export, blind', () => {
 
 		const file = exportSubtree(me, root.id, me);
 		expect(file.name).toBe('Root Page.md');
-		expect(file.body.startsWith('# Root Page')).toBe(true);
+		// the file name carries the source title: its body comes before the first #, with no # source section
+		expect(file.body.startsWith('root body')).toBe(true);
+		expect(file.body).not.toContain('# Root Page');
+		const firstHash = file.body.indexOf('#');
+		expect(firstHash).toBeGreaterThan(file.body.indexOf('root body'));
 		const at = (t: string) => file.body.indexOf(`# ${t}`);
-		expect(at('Root Page')).toBe(0);
-		expect(at('Child One')).toBeGreaterThan(at('Root Page'));
+		expect(at('Child One')).toBe(firstHash); // the first # opens the first child's section
 		expect(at('Grand Child')).toBeGreaterThan(at('Child One'));
 		expect(at('Child Two')).toBeGreaterThan(at('Grand Child'));
-		expect(file.body).toContain('root body');
-		expect(file.body).toContain('child one body');
-		// every live page is its own # section
-		for (const t of ['Root Page', 'Child One', 'Grand Child', 'Child Two'])
-			expect(file.body.split('\n')).toContain(`# ${t}`);
+		// each child section carries its own body; an empty child is just its heading
+		expect(file.body).toContain('# Child One\n\nchild one body');
+		expect(file.body).toContain('# Grand Child\n\n# Child Two');
+		expect(file.body).toContain('# Child Two\n\nchild two body');
 		expect(grand.archived).toBe(false);
 		expect(two.parentId).toBe(root.id);
+	});
+
+	it('C5 export → import: the file imports back as the file-name root with every # section as its child', () => {
+		const root = pageWith('Root Page', [para(text('root body'))]);
+		const one_ = pageWith('Child One', [para(text('child one body'))], root.id);
+		pageWith('Grand Child', [], one_.id);
+		pageWith('Child Two', [para(text('child two body'))], root.id);
+		const file = exportSubtree(me, root.id, me);
+
+		const r = importMarkdown(me, file.name, file.body, null);
+		expect(r.count).toBe(4);
+		const [rootId, ...kidIds] = r.pageIds;
+		const importedRoot = pages.get(me, rootId!);
+		expect(importedRoot.title).toBe('Root Page'); // the file name, not a # line
+		expect(importedRoot.parentId).toBe(null);
+		expect(paragraphs(importedRoot)).toEqual(['root body']);
+
+		const kids = kidIds.map((id) => pages.get(me, id));
+		expect(kids.map((p) => p.title)).toEqual(['Child One', 'Grand Child', 'Child Two']);
+		expect(kids.every((p) => p.parentId === importedRoot.id)).toBe(true);
+		expect(paragraphs(kids[0]!)).toEqual(['child one body']);
+		expect(paragraphs(kids[1]!)).toEqual([]);
+		expect(paragraphs(kids[2]!)).toEqual(['child two body']);
 	});
 
 	it('C5/C6 subtree access: a viewer only gets the pages they can open — an inaccessible descendant is left out', () => {
@@ -351,16 +382,20 @@ describe('card 28 Markdown export, blind', () => {
 		const other = pageWith('Hidden Sibling', [para(text('sibling body'))], root.id);
 		shares.put('page', me, root.id, { username: 'partner', permission: 'view' });
 
+		// only the source is open: its body is the whole file, with no # section at all
 		let body = exportSubtree(me, root.id, partner).body;
-		expect(body).toContain('# Shared Root');
+		expect(body).toContain('root body');
+		expect(body).not.toContain('#');
+		expect(body).not.toContain('# Shared Root');
 		expect(body).not.toContain('Shared Kid');
 		expect(body).not.toContain('Hidden Grand');
 		expect(body).not.toContain('Hidden Sibling');
 
-		// independently shared child: included; its own unshared child still out
+		// independently shared child: a # section after the source body; its own unshared child still out
 		shares.put('page', me, kid.id, { username: 'partner', permission: 'view' });
 		body = exportSubtree(me, root.id, partner).body;
-		expect(body).toContain('# Shared Kid');
+		expect(body.indexOf('root body')).toBeLessThan(body.indexOf('#'));
+		expect(body).toContain('# Shared Kid\n\nkid body');
 		expect(body).not.toContain('Hidden Grand');
 		expect(body).not.toContain('Hidden Sibling');
 		expect(grand.parentId).toBe(kid.id);
