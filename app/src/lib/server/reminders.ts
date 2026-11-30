@@ -19,7 +19,7 @@ import {
 } from '$lib/time';
 import type { ReminderDTO } from '$lib/types';
 import * as itemsRepo from './repo/items';
-import { undoable } from './undo';
+import { undoable, type UndoRef } from './undo';
 
 export type Source = 'planner_item' | 'planner_block' | 'keep_note' | 'database_record' | 'page_todo';
 const db = () => handle().sqlite;
@@ -46,9 +46,59 @@ export interface SourceInfo {
 	kind: 'planner' | 'keep' | 'pages';
 }
 
+/** D-V4-46: a page to-do is `<pageId>:<block id>`; block ids are 8 lowercase base36 chars */
+export const TODO_NODE_ID = /^[a-z0-9]{8}$/;
+export const todoSourceId = (pageId: string, nodeId: string) => `${pageId}:${nodeId}`;
+
+/** walk a stored block JSON for a task item's id; null = the to-do is gone */
+function findTodo(n: unknown, id: string): { text: string; checked: boolean } | null {
+	if (!n || typeof n !== 'object') return null;
+	const node = n as {
+		type?: string;
+		attrs?: { id?: unknown; checked?: unknown };
+		text?: string;
+		content?: unknown[];
+	};
+	if (node.type === 'taskItem' && node.attrs?.id === id)
+		return { text: plainText(n).trim(), checked: !!node.attrs.checked };
+	for (const c of node.content ?? []) {
+		const hit = findTodo(c, id);
+		if (hit) return hit;
+	}
+	return null;
+}
+const plainText = (n: unknown): string => {
+	const node = n as { text?: string; content?: unknown[] };
+	return (node.text ?? '') + (node.content ?? []).map(plainText).join('');
+};
+
 /** what a source is right now, if it belongs to ownerId; undefined = not mine / never existed */
 export function sourceInfo(ownerId: string, type: Source, rawId: string): SourceInfo | undefined {
 	const id = type === 'planner_item' ? baseItemId(rawId) : rawId;
+	if (type === 'page_todo') {
+		const cut = id.indexOf(':');
+		if (cut <= 0) return undefined;
+		const pageId = id.slice(0, cut);
+		const nodeId = id.slice(cut + 1);
+		if (!TODO_NODE_ID.test(nodeId)) return undefined;
+		const p = db().prepare(`SELECT deleted_at FROM pages WHERE id = ? AND owner_id = ?`).get(pageId, ownerId) as { deleted_at: string | null } | undefined; // prettier-ignore
+		if (!p) return undefined;
+		const blocks = db().prepare(`SELECT content_json FROM page_blocks WHERE page_id = ?`).all(pageId) as { content_json: string }[]; // prettier-ignore
+		let hit: { text: string; checked: boolean } | null = null;
+		for (const b of blocks) {
+			hit = findTodo(JSON.parse(b.content_json), nodeId);
+			if (hit) break;
+		}
+		// a deleted block is gone for reminders; a ticked one is cancelled by the save diff, not by its source
+		if (!hit && !p.deleted_at) return undefined;
+		return {
+			title: hit?.text || 'To-do',
+			ref: null,
+			live: !p.deleted_at,
+			route: `/pages/${pageId}`,
+			kind: 'pages',
+		};
+	}
 	const tz = (db().prepare(`SELECT timezone FROM users WHERE id = ?`).get(ownerId) as { timezone: string } | undefined)?.timezone ?? 'Asia/Kuala_Lumpur'; // prettier-ignore
 	if (type === 'planner_item') {
 		const r = db().prepare(`SELECT i.title, i.date, i.time, i.rrule, i.exdates, i.repeat_from_completion, i.deleted_at FROM items i JOIN calendars c ON c.id = i.calendar_id WHERE i.id = ? AND c.owner_id = ?`).get(id, ownerId) as { title: string; date: string | null; time: string | null; rrule: string | null; exdates: string | null; repeat_from_completion: number; deleted_at: string | null } | undefined; // prettier-ignore
@@ -139,6 +189,67 @@ const dueOf = (
 };
 
 const toDTO = (r: Row): ReminderDTO => ({ id: r.id, kind: r.rule_kind, offset: r.rel_value && r.rel_unit ? `${r.rel_value} ${r.rel_unit}` : null, dueAt: r.due_at, status: r.status as ReminderDTO['status'] }); // prettier-ignore
+
+/** card 30: the page's open to-do reminders, keyed by to-do node id (the chip map in the page load) */
+export function pageTodoReminders(ownerId: string, pageId: string): Record<string, ReminderDTO[]> {
+	const prefix = `${pageId}:`;
+	const rows = db()
+		.prepare(
+			`SELECT * FROM reminders WHERE owner_id = ? AND source_type = 'page_todo' AND status <> 'cancelled' AND substr(source_id, 1, ?) = ? ORDER BY due_at`,
+		)
+		.all(ownerId, prefix.length, prefix) as Row[];
+	const out: Record<string, ReminderDTO[]> = {};
+	for (const r of rows) (out[r.source_id.slice(prefix.length)] ??= []).push(toDTO(r));
+	return out;
+}
+
+/**
+ * Card 30 C4/C5: after a page save, cancel the page's open to-do reminders whose block is gone or ticked.
+ * A tick is one undo entry (the toast Undo restores the same rules as scheduled); a deleted block is not
+ * undoable beyond the editor's own page undo. Runs inside the page save transaction.
+ */
+export function syncPageTodos(
+	ownerId: string,
+	pageId: string,
+	todos: Map<string, boolean>,
+	before: Map<string, boolean>,
+	actor: string,
+): { cancelled: string[]; undo?: UndoRef } {
+	const prefix = `${pageId}:`;
+	const rows = db()
+		.prepare(
+			`SELECT id, source_id FROM reminders WHERE owner_id = ? AND source_type = 'page_todo' AND status IN ('scheduled','processing') AND substr(source_id, 1, ?) = ?`,
+		)
+		.all(ownerId, prefix.length, prefix) as { id: string; source_id: string }[];
+	const gone: string[] = [];
+	const ticked: string[] = [];
+	const cancelled: string[] = [];
+	for (const r of rows) {
+		const nodeId = r.source_id.slice(prefix.length);
+		if (!todos.has(nodeId)) {
+			gone.push(r.id);
+			cancelled.push(nodeId);
+		} else if (todos.get(nodeId) && !before.get(nodeId)) {
+			// only the tick itself cancels: a save after the toast Undo (still checked) must not cancel again
+			ticked.push(r.id);
+			cancelled.push(nodeId);
+		}
+	}
+	if (gone.length) cancelIds(ownerId, gone);
+	let undo: UndoRef | undefined;
+	if (ticked.length) {
+		if (actor === ownerId) {
+			// the reminders table is not in the page journal: this is the one new undo entry of card 30
+			undo = undoable(
+				ownerId,
+				'Reminder cancelled',
+				ticked.map((id) => ({ t: 'reminders' as const, id })),
+				() => ({ result: cancelIds(ownerId, ticked) }),
+			).undo;
+		} else cancelIds(ownerId, ticked);
+	}
+	return { cancelled: [...new Set(cancelled)], undo };
+}
 
 export const addSchema = z
 	.object({

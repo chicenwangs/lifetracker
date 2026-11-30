@@ -2,7 +2,7 @@
      remove one. Errors say what's wrong; nothing is guessed. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { del, get, post } from '$lib/client/api';
+	import { ApiError, del, get, post } from '$lib/client/api';
 	import { showError } from '$lib/client/toast.svelte';
 	import { OFFSET_LABEL, OFFSETS } from '$lib/remind';
 	import { addDays } from '$lib/time';
@@ -15,7 +15,17 @@
 		relative = true,
 		quick = false,
 		repeating = false,
-	}: { source: 'planner_item' | 'planner_block' | 'keep_note' | 'database_record'; sourceId: string; tz: string; relative?: boolean; quick?: boolean; repeating?: boolean } = $props(); // prettier-ignore
+		onchange,
+	}: {
+		source: 'planner_item' | 'planner_block' | 'keep_note' | 'database_record' | 'page_todo';
+		sourceId: string;
+		tz: string;
+		relative?: boolean;
+		quick?: boolean;
+		repeating?: boolean;
+		/** card 30: the picker's owner redraws a to-do chip after an add/remove without a page reload */
+		onchange?: (list: ReminderDTO[]) => void;
+	} = $props();
 	// svelte-ignore state_referenced_locally
 	let picking = $state(!quick); // starts open unless the quick picks show
 	let list = $state<ReminderDTO[]>([]);
@@ -32,14 +42,18 @@
 			await post('/api/reminders', { source, sourceId, ...body });
 			at = '';
 			await load();
+			onchange?.(list);
 		} catch (e) {
-			err = e instanceof Error ? e.message : 'Could not add the reminder.';
+			// offline has no server message: the usual toast; a refused reminder keeps its inline reason
+			if (e instanceof ApiError && e.status === 0) showError(e);
+			else err = e instanceof Error ? e.message : 'Could not add the reminder.';
 		}
 	}
 	async function remove(id: string) {
 		try {
 			await del(`/api/reminders/${id}`);
 			await load();
+			onchange?.(list);
 		} catch (e) {
 			showError(e);
 		}
@@ -126,5 +140,16 @@
 		background: transparent;
 		color: inherit;
 		cursor: pointer;
+	}
+	/* card 30 C10: the shared picker's rows are 48 dp on phone */
+	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		.mini {
+			min-width: 48px;
+			min-height: 48px;
+		}
+		.row .btn,
+		.row input {
+			min-height: 48px;
+		}
 	}
 </style>

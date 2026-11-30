@@ -469,21 +469,33 @@ test('C7 C12 Turn into converts in place keeping the text, and a callout tone su
 test('C8 a database block is atomic: one handle for the block, none inside it, and it moves and deletes like a block', async ({
 	page,
 }) => {
-	const id = await mkPage(page, `Handles c8 ${stamp()}`, [p('Before db')]);
+	const id = await mkPage(page, `Handles c8 ${stamp()}`);
+	const madeDb = await api(page, 'POST', '/api/databases', { pageId: id, title: `C8 db ${stamp()}` });
+	expect(madeDb.s).toBe(201);
+	const databaseId = (madeDb.j as { database: { id: string } }).database.id;
+	const para = (text: string, nid: string) => ({
+		type: 'paragraph',
+		attrs: { id: nid },
+		content: [{ type: 'text', text }],
+	});
+	const seeded = await api(page, 'PATCH', `/api/pages/${id}`, {
+		doc: {
+			type: 'doc',
+			content: [
+				para('Before db', 'p0000001'),
+				{ type: 'database', attrs: { id: 'dbblock1', databaseId } },
+				para('After db', 'p0000002'),
+			],
+		},
+	});
+	expect(seeded.s, JSON.stringify(seeded.j)).toBe(200);
 	await page.goto(`/pages/${id}`);
-	await page.locator('.pm').click();
-	await page.keyboard.press('End');
-	await page.keyboard.press('Enter');
-	await page.keyboard.type('/database');
-	await expect(page.getByRole('listbox', { name: 'Insert block' })).toBeVisible();
-	await page.keyboard.press('Enter');
 	const db = page.locator('.pm section[data-db]');
 	await expect(db).toBeVisible();
 	const tags = () => blocks(page).evaluateAll((ns) => ns.map((n) => n.tagName));
-	expect(await tags()).toEqual(['P', 'DIV', 'P']); // the database block + StarterKit's trailing paragraph
-	// the trailing blank paragraph TrailingNode adds is not a movable block: two handles, none for index 2
-	await expect(page.locator('.gutter .bh')).toHaveCount(2);
-	await expect(handleAt(page, 2)).toHaveCount(0);
+	expect(await tags()).toEqual(['P', 'DIV', 'P']);
+	// one handle for the whole atomic block, and none inside it
+	await expect(page.locator('.gutter .bh')).toHaveCount(3);
 	await expect(page.locator('.pm section[data-db] .bh')).toHaveCount(0);
 
 	// a database block keeps Delete · Duplicate only: Turn into would throw the records link away

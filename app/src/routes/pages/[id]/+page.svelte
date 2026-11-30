@@ -592,6 +592,8 @@
 			<PageEditor
 				bind:this={editor}
 				page={pg}
+				todoReminders={data.todoReminders}
+				tz={data.user?.timezone ?? 'Asia/Kuala_Lumpur'}
 				onstate={(s) => (saveState = s)}
 				onsaved={() => void refresh()}
 			/>

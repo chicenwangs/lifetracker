@@ -8,6 +8,8 @@ import { ApiFail, bad, notFound } from '../http';
 import * as fts from '../search';
 import * as attachments from '../attachments';
 import { accessOf, level } from './shares';
+import { recalcOwner, syncPageTodos } from '../reminders';
+import type { UndoRef } from '../undo';
 import { nowUtcIso } from '$lib/time';
 import type { PageDTO, PageNode, BacklinkDTO } from '$lib/types';
 
@@ -187,6 +189,11 @@ function check(n: unknown, depth: number): void {
 	const allowed = typeof node.type === 'string' ? NODES[node.type] : undefined;
 	if (!allowed) bad(`unknown block type: ${String(node.type).slice(0, 30)}`);
 	for (const [k, v] of Object.entries(node.attrs ?? {})) {
+		// card 30 (D-V4-46): a compact block id on any block (top-level and task items); page TODO ids fit max 40
+		if (k === 'id') {
+			if (v !== null && (typeof v !== 'string' || !/^[a-z0-9]{8}$/.test(v))) bad('bad block id');
+			continue;
+		}
 		if (!allowed?.includes(k)) bad(`unknown attribute ${k}`);
 		if (v !== null && !['string', 'number', 'boolean'].includes(typeof v) && !(k === 'colwidth' && Array.isArray(v))) bad('bad attribute');
 	}
@@ -285,13 +292,30 @@ export function create(ownerId: string, p: z.infer<typeof createSchema>): PageDT
 	});
 }
 
+/** card 30: the task items in a saved doc, keyed by block id -> checked */
+function todoState(doc: { content?: unknown[] }): Map<string, boolean> {
+	const out = new Map<string, boolean>();
+	const walk = (n: unknown) => {
+		if (!n || typeof n !== 'object') return;
+		const node = n as { type?: string; attrs?: { id?: unknown; checked?: unknown }; content?: unknown[] };
+		if (node.type === 'taskItem' && typeof node.attrs?.id === 'string')
+			out.set(node.attrs.id, !!node.attrs.checked);
+		for (const c of node.content ?? []) walk(c);
+	};
+	walk(doc);
+	return out;
+}
+
+/** card 30: the saved top-level blocks as a doc, for the old tick state */
+function savedTodoState(id: string): Map<string, boolean> {
+	const rows = db().prepare(`SELECT content_json FROM page_blocks WHERE page_id = ? ORDER BY position`).all(id) as { content_json: string }[]; // prettier-ignore
+	return todoState({ content: rows.map((r) => JSON.parse(r.content_json)) });
+}
+
+type SaveResult = { page: PageDTO; undo?: UndoRef; todoCancelled?: string[] };
+
 /** actor = who saves (owner, or someone with an edit share) */
-export function update(
-	ownerId: string,
-	id: string,
-	p: z.infer<typeof patchSchema>,
-	actor = ownerId,
-): PageDTO {
+function save(ownerId: string, id: string, p: z.infer<typeof patchSchema>, actor = ownerId): SaveResult {
 	if (p.doc) {
 		if (JSON.stringify(p.doc).length > MAX_DOC_BYTES)
 			bad('This page is too big to save (1 MB max). Split it.', 'too_large');
@@ -306,6 +330,8 @@ export function update(
 				'This page changed somewhere else. Your text is kept: copy it, then reload.',
 			);
 		const now = nowUtcIso();
+		// card 30 C4: only a real tick (unchecked -> checked) cancels, so a save after the toast Undo keeps the rule
+		const todoBefore = p.doc ? savedTodoState(id) : new Map<string, boolean>();
 		if (p.doc) {
 			db().prepare(`DELETE FROM page_blocks WHERE page_id = ?`).run(id);
 			db().prepare(`DELETE FROM page_links WHERE source_page_id = ?`).run(id);
@@ -333,8 +359,33 @@ export function update(
 		if (p.icon !== undefined) set.push('icon = @icon');
 		db().prepare(`UPDATE pages SET ${set.join(', ')} WHERE id = @id`).run({ now, me: actor, title: p.title ?? null, icon: p.icon ?? null, id }); // prettier-ignore
 		reindex(ownerId, id);
-		return get(ownerId, id, false);
+		// card 30 C4/C5: the saved doc decides which page to-do reminders survive
+		const todo = p.doc ? syncPageTodos(ownerId, id, todoState(p.doc), todoBefore, actor) : { cancelled: [] };
+		return {
+			page: get(ownerId, id, false),
+			undo: todo.undo,
+			todoCancelled: todo.cancelled.length ? todo.cancelled : undefined,
+		};
 	});
+}
+
+export function update(
+	ownerId: string,
+	id: string,
+	p: z.infer<typeof patchSchema>,
+	actor = ownerId,
+): PageDTO {
+	return save(ownerId, id, p, actor).page;
+}
+
+/** card 30: a page save that also settles the page's to-do reminders (tick undo + chips) */
+export function updateWithTodoReminders(
+	ownerId: string,
+	id: string,
+	p: z.infer<typeof patchSchema>,
+	actor = ownerId,
+): SaveResult {
+	return save(ownerId, id, p, actor);
 }
 
 /** move under a new parent (null = root), placed above `before` or at the end. No self-parent, no move under a descendant. */
@@ -443,6 +494,8 @@ export function trash(ownerId: string, root: string | string[]): { batch: string
 			.prepare(`DELETE FROM page_shortcuts WHERE page_id IN (${q})`)
 			.run(...ids);
 		for (const p of ids) fts.unindex('page', p);
+		// card 30 C6: page_todo reminders follow sourceInfo(...).live (trashed = cancelled, archived keeps firing)
+		recalcOwner(ownerId);
 		return { batch, count: ids.length };
 	});
 }
@@ -458,6 +511,8 @@ export function restoreTrashed(ownerId: string, batch: string): number {
 			if (p.parent_page_id && (!par || par.deleted_at || (par.archived_at && !batchIds.has(par.id)))) db().prepare(`UPDATE pages SET parent_page_id = NULL WHERE id = ?`).run(p.id);
 		}
 		for (const p of ids) reindex(ownerId, p.id);
+		// card 30: a restored page's to-do reminders that are still ahead come back on
+		recalcOwner(ownerId);
 		return ids.length;
 	});
 } // prettier-ignore

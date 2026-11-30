@@ -20,8 +20,14 @@ export const PATCH = api(async (e) => {
 	const p = await body(e, pages.patchSchema);
 	let page: PageDTO;
 	let undo: UndoRef | undefined;
-	if (p.icon === undefined) page = pages.update(owner, id, p, u.id);
-	else {
+	let todoCancelled: string[] | undefined;
+	if (p.icon === undefined) {
+		// card 30: the save settles the page's to-do reminders (ticked = one undo entry, deleted = cancelled)
+		const saved = pages.updateWithTodoReminders(owner, id, p, u.id);
+		page = saved.page;
+		undo = saved.undo;
+		todoCancelled = saved.todoCancelled;
+	} else {
 		// card 16 (D-V4-22): an icon change is one undo entry over the pages row; undo keeps `revision`
 		const title = pages.get(owner, id, false).title || 'Untitled';
 		const r = undoable(u.id, `Icon "${title}"`, [{ t: 'pages', id }], () => ({
@@ -31,6 +37,6 @@ export const PATCH = api(async (e) => {
 		undo = r.undo;
 	}
 	if (p.title !== undefined) syncTitleFromPage(page.id, p.title); // record page: the title value follows
-	return json(undo ? { page, undo } : { page });
+	return json({ page, ...(undo ? { undo } : {}), ...(todoCancelled ? { todoCancelled } : {}) });
 });
 export const DELETE = api((e) => json(pages.trash(me(e).id, e.params.id ?? '')));

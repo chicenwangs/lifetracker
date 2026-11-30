@@ -1,14 +1,17 @@
 // GET ?source=&id= reminders on one thing · POST {source, sourceId, offset | at}
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
-import { api, bad, body, me } from '$lib/server/http';
+import { api, bad, body, me, notFound } from '$lib/server/http';
 import * as rem from '$lib/server/reminders';
 
-const SOURCES = ['planner_item', 'planner_block', 'keep_note', 'database_record'] as const;
+const SOURCES = ['planner_item', 'planner_block', 'keep_note', 'database_record', 'page_todo'] as const;
 export const GET = api((e) => {
 	const s = e.url.searchParams.get('source');
 	if (!SOURCES.includes(s as never)) bad('unknown source');
-	return json({ reminders: rem.list(me(e).id, s as rem.Source, e.url.searchParams.get('id') ?? '') });
+	const id = e.url.searchParams.get('id') ?? '';
+	// card 30 C8: a page to-do belongs to its page owner (a foreign page id is not found)
+	if (s === 'page_todo' && !rem.sourceInfo(me(e).id, 'page_todo', id)) notFound();
+	return json({ reminders: rem.list(me(e).id, s as rem.Source, id) });
 });
 const schema = z
 	.object({ source: z.enum(SOURCES), sourceId: z.string().max(40), offset: z.string().max(10).optional(), at: z.string().max(25).optional() })
