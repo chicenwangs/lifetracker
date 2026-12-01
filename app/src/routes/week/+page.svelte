@@ -18,7 +18,7 @@
 	import WeekMap from '$lib/components/WeekMap.svelte';
 	import OverlapToggle from '$lib/components/OverlapToggle.svelte';
 	import { del } from '$lib/client/api';
-	import { removeBlock, removeItem } from '$lib/client/remove';
+	import { blockScope, removeBlock, removeItem } from '$lib/client/remove';
 	import type { QAParse } from '$lib/quickadd';
 	import { patch, post } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
@@ -69,6 +69,15 @@
 	const noYear = (d: string) => prettyDate(d).split(' ').slice(1, 3).join(' ');
 	const weekLabel = (from: string) => `${noYear(from)} – ${noYear(addDays(from, 6))}`;
 	const go = (w: string) => goto(`/week?w=${w}`, { keepFocus: true, noScroll: true, replaceState: true });
+	/** a repeating block's date asks which dates move (owner timetable); Cancel leaves it where it was */
+	async function moveBlock(id: string, startAt: string, endAt: string) {
+		const label = data.cal.blocks.find((b) => b.id === id)?.label ?? '';
+		const scope = await blockScope(id, `Move repeating block "${label}"?`, 'Move');
+		if (scope === null) return void (await refresh());
+		await wrap(() =>
+			patch(`/api/blocks/${encodeURIComponent(id)}`, { startAt, endAt, ...(scope ? { scope } : {}) }),
+		);
+	}
 	const wrap = async (fn: () => Promise<unknown>) => {
 		try {
 			await fn();
@@ -280,8 +289,11 @@
 				>
 				{#if menu}
 					<div use:backCloses={() => (menu = false)} class="menu card" role="menu">
-						<button role="menuitem" type="button" onclick={() => ((menu = false), window.print())}
-							>Print week</button
+						<!-- owner review: pick a date range; hours crop to the first and last entry -->
+						<a
+							role="menuitem"
+							href="/print?from={data.from}&to={addDays(data.to, -1)}"
+							onclick={() => (menu = false)}>Print…</a
 						>
 					</div>
 				{/if}
@@ -303,7 +315,7 @@
 				}}
 				oncycleblock={(id) => wrap(() => post(`/api/blocks/${id}/cycle`)).catch(() => {})}
 				onmoveitem={moveItem}
-				onmoveblock={(id, s, e) => wrap(() => patch(`/api/blocks/${id}`, { startAt: s, endAt: e }))}
+				onmoveblock={moveBlock}
 				oncreateblock={createBlock}
 				ondropitem={dropItem}
 				onopen={openItem}
@@ -312,10 +324,7 @@
 				ondragging={(k) => (dragging = k)}
 			/>
 		{/if}
-		<div class="foot">
-			Drag on empty time, then type a title (/type, /calendar work too) · drag blocks to move, edges to resize
-			· drag items from the right onto a day
-		</div>
+		<div class="foot">Drag on empty time to add · drag blocks to move</div>
 	</section>
 
 	<aside class="side" aria-label="To schedule" bind:this={side}>
@@ -336,8 +345,8 @@
 		>
 			<h2>Not scheduled <span class="n">{data.notBlocked.length}</span></h2>
 			<span class="hint">
-				{#if dragging === 'block'}Drop here to take it off the timeline{:else}All-day items this week with no
-					time blocked. Drag onto the grid to block time; drag a block here to put it back.{/if}
+				{#if dragging === 'block'}Drop here to take it off the timeline{:else}Items with a date but no time
+					slot. Drag one onto the grid to give it a time.{/if}
 			</span>
 			{#each data.notBlocked as i (i.id)}
 				{@const c = colorsFor(i.type)}
@@ -544,7 +553,10 @@
 		display: flex;
 		flex-direction: column;
 	}
-	.menu button {
+	.menu a {
+		display: flex;
+		align-items: center;
+		text-decoration: none;
 		text-align: left;
 		min-height: 32px;
 		padding: 0 10px;
@@ -556,7 +568,7 @@
 		font-size: 13px;
 		cursor: pointer;
 	}
-	.menu button:hover {
+	.menu a:hover {
 		background: var(--pill);
 		color: var(--pill-ink);
 	}

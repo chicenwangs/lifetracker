@@ -11,11 +11,18 @@
 	let ih = $state(innerHeight); // shrinks with the on-screen keyboard (#282)
 	const below = $derived(ih - s.y - 64); // 64 = docked toolbar
 	const up = $derived(below < 200 && s.top > below);
+	let box: HTMLDivElement | undefined = $state();
+	// arrow keys move the highlight; keep it inside the scrolled list (owner: choices below the fold were unreachable)
+	$effect(() => {
+		void s.index;
+		box?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+	});
 </script>
 
 <svelte:window bind:innerHeight={ih} />
 
 <div
+	bind:this={box}
 	class="slash"
 	role="listbox"
 	aria-label="Insert block"
@@ -36,12 +43,19 @@
 			<b>{item.title}</b>{#if item.hint}<span>{item.hint}</span>{/if}
 		</div>
 	{:else}
-		<div class="none">No results</div>
+		<div class="none">
+			No block matches<span class="desk">. Keep typing, or press Esc to type / as text.</span>
+		</div>
 	{/each}
 	<div class="keys" aria-hidden="true">↑↓ move · Enter insert · Esc cancel</div>
 </div>
 
 <style>
+	@media (max-width: 699px) {
+		.desk {
+			display: none;
+		}
+	}
 	.slash {
 		position: fixed;
 		z-index: 95;
@@ -58,7 +72,9 @@
 	}
 	[role='option'] {
 		display: flex;
-		flex-direction: column;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
 		padding: 7px 8px;
 		border-radius: 8px;
 		cursor: pointer;

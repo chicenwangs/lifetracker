@@ -11,9 +11,9 @@
 
 <section class="card panel">
 	<h1>Shared with me</h1>
+	<p class="hint">Pages other people shared with you.</p>
 	<p class="hint">
-		Pages other people shared with you. Only these open for you, not the rest of their pages. Notes shared
-		with you are in <a href="/keep?scope=shared">Keep › Shared with me</a>{data.notes
+		Notes shared with you are in <a href="/keep?scope=shared">Keep › Shared with me</a>{data.notes
 			? ` (${data.notes})`
 			: ''}.
 	</p>

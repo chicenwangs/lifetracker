@@ -1,6 +1,6 @@
 // Tiptap pieces for Pages (ADR-002): internal page link node, "/" menu, block operations.
 import { Extension, Node, type Editor } from '@tiptap/core';
-import { closeHistory } from '@tiptap/pm/history';
+import { closeHistory, isHistoryTransaction } from '@tiptap/pm/history';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import {
 	NodeSelection,
@@ -79,13 +79,42 @@ export const PageLink = Node.create<{
 /** database block (PG-DB): the doc holds only the id; rows live in their own tables (DESIGN §7).
  *  `access` is the page's level (D-V4-35): a database block knows more than "editable" — only the page owner
  *  may change its schema, properties or views; an edit share may write records; a view share writes nothing. */
-export const DatabaseBlock = Node.create<{ access: 'owner' | 'edit' | 'view' }>({
+/** a transaction carrying this meta may remove a database block (block menu Delete, multi-select Delete) */
+export const DB_DELETE = 'dbDelete';
+function dbIds(doc: PMNode): string[] {
+	const out: string[] = [];
+	doc.descendants((n) => {
+		if (n.type.name === 'database') out.push(String(n.attrs.databaseId));
+		return n.isBlock; // inline content holds no database
+	});
+	return out;
+}
+export const DatabaseBlock = Node.create<{ access: 'owner' | 'edit' | 'view'; onBlocked: () => void }>({
 	name: 'database',
 	group: 'block',
 	atom: true,
-	selectable: true,
+	// owner bug: a click inside the table node-selected the block and the next key (Backspace, a letter) replaced it
+	selectable: false,
 	draggable: false,
-	addOptions: () => ({ access: 'view' }),
+	addOptions: () => ({ access: 'view', onBlocked: () => {} }),
+	addProseMirrorPlugins() {
+		const onBlocked = this.options.onBlocked;
+		return [
+			new Plugin({
+				key: new PluginKey('dbGuard'),
+				// a database leaves the doc only on purpose: block menu / selection Delete, or undo/redo
+				filterTransaction: (tr, state) => {
+					if (!tr.docChanged || tr.getMeta(DB_DELETE) || isHistoryTransaction(tr)) return true;
+					const before = dbIds(state.doc);
+					if (!before.length) return true;
+					const after = dbIds(tr.doc);
+					if (before.every((id) => after.includes(id))) return true;
+					onBlocked();
+					return false;
+				},
+			}),
+		];
+	},
 	addAttributes: () => ({ databaseId: { default: null } }),
 	parseHTML: () => [
 		{ tag: 'div[data-database]', getAttrs: (el) => ({ databaseId: (el as HTMLElement).dataset.database }) },
@@ -612,11 +641,12 @@ function todoChip(
 }
 
 /** replace the whole top-level content with the given source order (one history step) */
-function reorder(view: EditorView, order: number[], select?: number) {
+function reorder(view: EditorView, order: number[], select?: number, deleting = false) {
 	const old = topNodes(view.state.doc);
 	const nodes = order.map((i) => old[i]).filter((n): n is PMNode => !!n);
 	if (!nodes.length) return;
 	const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, nodes);
+	if (deleting) tr.setMeta(DB_DELETE, true);
 	if (select !== undefined && tr.doc.childCount) {
 		const at = topStart(tr.doc, Math.max(0, Math.min(select, tr.doc.childCount - 1)));
 		tr.setSelection(TextSelection.near(tr.doc.resolve(at + 1)));
@@ -641,8 +671,11 @@ export const blockOps = {
 		const para = view.state.schema.nodes.paragraph;
 		// last block: leave an empty paragraph, never an empty doc
 		if (view.state.doc.childCount === 1 && para)
-			return send(view, view.state.tr.replaceWith(pos, pos + node.nodeSize, para.create()));
-		send(view, view.state.tr.delete(pos, pos + node.nodeSize));
+			return send(
+				view,
+				view.state.tr.replaceWith(pos, pos + node.nodeSize, para.create()).setMeta(DB_DELETE, true),
+			);
+		send(view, view.state.tr.delete(pos, pos + node.nodeSize).setMeta(DB_DELETE, true));
 	},
 	/** -1 up, +1 down; no-op at the edges */
 	move(view: EditorView, dir: -1 | 1) {
@@ -665,11 +698,13 @@ export const blockOps = {
 		if (plan.empty)
 			return send(
 				view,
-				view.state.tr.replaceWith(0, view.state.doc.content.size, paragraphOf(view.state.doc)),
+				view.state.tr
+					.replaceWith(0, view.state.doc.content.size, paragraphOf(view.state.doc))
+					.setMeta(DB_DELETE, true),
 			);
 		const min = Math.min(...sel);
 		const order = plan.remaining;
-		reorder(view, order, Math.min(min, order.length - 1));
+		reorder(view, order, Math.min(min, order.length - 1), true);
 	},
 	/** card 29 / D-V4-45: move the whole selection one place as one group (null plan = no-op at the edge) */
 	moveSelection(view: EditorView, sel: number[], dir: -1 | 1): boolean {

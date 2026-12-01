@@ -2,6 +2,7 @@
 // C7 is the phone strip; C8 the landscape collapse on Home and /today; C9 the toast lift over an open
 // BottomSheet (O-10). No builder test was opened.
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import { HINTS, expectTargets48, noDesktopHints, setHints, swipe } from './helpers';
 
 const PW = 'good pass phrase';
@@ -22,15 +23,7 @@ async function signIn(p: Page) {
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
 		// a desktop reset must not block this file
-		for (const pw of [RESET_PW, PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [RESET_PW, PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

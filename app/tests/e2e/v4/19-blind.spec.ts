@@ -8,6 +8,7 @@
 // save, no journal row, toast Undo trashes the new page and drops the node, view page has neither),
 // C12 (loading, empty, error, offline). No builder test was opened.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import Database from 'better-sqlite3';
 import { join } from 'node:path';
 
@@ -30,15 +31,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -144,7 +137,7 @@ const picker = () => page.locator('[data-page-mention] [role="listbox"]');
 const options = () => page.locator('[data-page-mention] [role="option"]');
 const header = () => page.locator('[data-page-mention] .h');
 const none = () => page.locator('[data-page-mention] .none');
-const createRow = () => options().filter({ hasText: '+ Create page' });
+const createRow = () => options().filter({ hasText: 'Create new page' });
 const chip = (l: Locator = editor()) => l.locator('a.pl');
 const toast = () => page.locator('.toast');
 
@@ -402,8 +395,8 @@ test('C4 desktop: no match = one line "No page called that" plus the create row'
 	await expect(none()).toHaveCount(1);
 	await expect(options().filter({ hasText: PREFIX })).toHaveCount(0);
 	await expect(createRow()).toHaveCount(1);
-	await expect(createRow().locator('.tt')).toHaveText('+ Create page "zzzz no such page"');
-	await expect(options().last()).toHaveText('+ Create page "zzzz no such page"');
+	await expect(createRow().locator('.tt')).toHaveText('Create new page "zzzz no such page"');
+	await expect(options().last()).toHaveText('Create new page "zzzz no such page"');
 	await closePicker();
 });
 
@@ -416,7 +409,7 @@ test('C5 desktop: the create row (hidden while the query is empty) makes a trimm
 	// leading and trailing spaces are trimmed off the new title
 	await page.keyboard.type(' [[  Blind19 Spaced child  ', { delay: 20 });
 	await expect(picker()).toBeVisible();
-	await expect(createRow().locator('.tt')).toHaveText('+ Create page "Blind19 Spaced child"');
+	await expect(createRow().locator('.tt')).toHaveText('Create new page "Blind19 Spaced child"');
 
 	await createRow().click();
 	await expect(toast()).toContainText('Created "Blind19 Spaced child"');

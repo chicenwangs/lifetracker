@@ -122,7 +122,7 @@
 				db.rows.push(out.row);
 				db.total++;
 			}
-			showToast('New record', {
+			showToast('Item added', {
 				undo: async () => {
 					try {
 						await del(`/api/database-records/${out.row.id}`);
@@ -243,7 +243,10 @@
 
 <div class="board">
 	{#if picked}
-		<p class="hint" role="status">Moving "{title(picked)}". Tap a column.</p>
+		<div class="movebar">
+			<p class="hint" role="status">Moving "{title(picked)}". Tap a column.</p>
+			<button type="button" class="cancel" onclick={() => (picked = null)}>Cancel</button>
+		</div>
 	{:else if !online}
 		<p class="hint" role="status">You're offline</p>
 	{/if}
@@ -362,6 +365,13 @@
 						{/if}
 					</article>
 				{/each}
+				{#if !c.rows.length}
+					<p class="emptycol" class:over={over === i}>
+						<span class="desk">Drop a card here, or + New</span><span class="ph"
+							>No cards here. Tap + New.</span
+						>
+					</p>
+				{/if}
 				{#if canWrite}
 					<button type="button" class="new" disabled={!online} onclick={() => add(c)}>+ New</button>
 				{/if}
@@ -438,7 +448,43 @@
 		color: var(--muted);
 		font-weight: 500;
 	}
+	.movebar {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 8px;
+	}
+	.movebar .hint {
+		margin: 0;
+	}
+	.cancel {
+		font: inherit;
+		font-size: 12.5px;
+		color: var(--ink);
+		background: var(--card);
+		border: 1.5px solid var(--rule);
+		border-radius: 8px;
+		min-height: 28px;
+		padding: 0 10px;
+		cursor: pointer;
+	}
+	.emptycol {
+		margin: 0;
+		padding: 14px 8px;
+		text-align: center;
+		font-size: 12.5px;
+		color: var(--muted);
+		border: 1.5px dashed var(--rule);
+		border-radius: 8px;
+	}
+	.emptycol.over {
+		border-color: var(--ink);
+	}
+	.emptycol .ph {
+		display: none;
+	}
 	.card {
+		animation: lt-fade 140ms var(--ease) both; /* opacity only: no scale, so 48 dp checks never catch it small */
 		position: relative;
 		background: var(--card);
 		border: 1.5px solid var(--card-edge);
@@ -578,8 +624,15 @@
 		}
 		.ct,
 		.new,
-		.more {
+		.more,
+		.cancel {
 			min-height: 48px;
+		}
+		.emptycol .desk {
+			display: none;
+		}
+		.emptycol .ph {
+			display: inline;
 		}
 		.more {
 			min-width: 48px;

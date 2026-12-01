@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { closeToast, toast } from '$lib/client/toast.svelte';
+	import { closeToast, pauseToast, resumeToast, toast } from '$lib/client/toast.svelte';
 	import { undid } from '$lib/client/undo.svelte';
+	import { lookState } from '$lib/client/prefs.svelte';
+	import Duck from './Duck.svelte';
 	const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 	// swipe sideways to dismiss (#111, M3 snackbar); × stays the tap path
@@ -41,61 +43,86 @@
 	{/if}
 </div>
 
+<svelte:document onvisibilitychange={() => (document.hidden ? pauseToast() : resumeToast())} />
+
 <div class="wrap" aria-live="polite">
 	{#if toast.current}
 		{@const t = toast.current}
-		<div
-			class="toast"
-			class:error={t.kind === 'error'}
-			class:moving={x0 !== null}
-			role={t.kind === 'error' ? 'alert' : 'status'}
-			style:translate={dx ? `${dx}px 0` : null}
-			style:opacity={dx ? Math.max(0.2, 1 - Math.abs(dx) / 200) : null}
-			onpointerdown={down}
-			onpointermove={move}
-			onpointerup={up}
-			onpointercancel={up}
-		>
-			{#if t.onclick}
-				<button
-					class="open"
-					type="button"
-					onclick={async () => {
-						const fn = t.onclick;
-						closeToast();
-						await fn?.();
-					}}>{t.text}</button
-				>
-			{:else}
-				<span>{t.text}</span>
-			{/if}
-			{#if t.actions?.length}
-				<div class="acts">
-					{#each t.actions as a (a.label)}
-						<button
-							class="undo"
-							type="button"
-							onclick={async () => {
-								closeToast();
-								await a.run();
-							}}>{a.label}</button
-						>
-					{/each}
-				</div>
-			{/if}
-			{#if t.undo}
-				<button
-					class="undo"
-					type="button"
-					onclick={async () => {
-						const u = t.undo;
-						closeToast();
-						await u?.();
-					}}>Undo</button
-				>
-			{/if}
-			<button class="x" type="button" aria-label="Close" onclick={closeToast}>×</button>
-		</div>
+		{#key t.id}
+			<div
+				onpointerenter={pauseToast}
+				onpointerleave={resumeToast}
+				onfocusin={pauseToast}
+				onfocusout={resumeToast}
+				class="toast"
+				class:error={t.kind === 'error'}
+				class:moving={x0 !== null}
+				role={t.kind === 'error' ? 'alert' : 'status'}
+				style:translate={dx ? `${dx}px 0` : null}
+				style:opacity={dx ? Math.max(0.2, 1 - Math.abs(dx) / 200) : null}
+				onpointerdown={down}
+				onpointermove={move}
+				onpointerup={up}
+				onpointercancel={up}
+			>
+				{#if t.kind === 'error'}
+					<svg
+						class="eic"
+						width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2.5"
+						aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.5" /></svg
+					>
+				{/if}
+				{#if lookState.value === 'duck'}<Duck
+						size={30}
+						mood={t.kind === 'error' ? 'worried' : 'happy'}
+					/>{/if}
+				{#if t.onclick}
+					<button
+						class="open"
+						type="button"
+						onclick={async () => {
+							const fn = t.onclick;
+							closeToast();
+							await fn?.();
+						}}>{t.text}</button
+					>
+				{:else}
+					<span>{t.text}</span>
+				{/if}
+				{#if t.actions?.length}
+					<div class="acts">
+						{#each t.actions as a (a.label)}
+							<button
+								class="undo"
+								type="button"
+								onclick={async () => {
+									closeToast();
+									await a.run();
+								}}>{a.label}</button
+							>
+						{/each}
+					</div>
+				{/if}
+				{#if t.undo}
+					<button
+						class="undo"
+						type="button"
+						onclick={async () => {
+							const u = t.undo;
+							closeToast();
+							await u?.();
+						}}>Undo</button
+					>
+				{/if}
+				<button class="x" type="button" aria-label="Close" onclick={closeToast}>×</button>
+				<i class="bar" class:paused={toast.paused} style:animation-duration="{t.ms}ms"></i>
+			</div>
+		{/key}
 	{/if}
 </div>
 
@@ -122,6 +149,33 @@
 	.toast.error {
 		background: var(--exam-bg);
 		color: var(--exam-ink);
+		border-left: 5px solid var(--danger);
+	}
+	.eic {
+		flex: none;
+	}
+	.toast {
+		position: relative;
+		overflow: hidden;
+	}
+	.bar {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 2px;
+		background: currentColor;
+		opacity: 0.4;
+		transform-origin: left;
+		animation: lt-bar linear both;
+	}
+	.bar.paused {
+		animation-play-state: paused;
+	}
+	@keyframes lt-bar {
+		to {
+			transform: scaleX(0);
+		}
 	}
 	.undo {
 		padding: 4px 10px;
@@ -154,7 +208,9 @@
 		font-size: 18px;
 		cursor: pointer;
 		line-height: 1;
-		padding: 0 2px;
+		padding: 0 6px;
+		min-width: 24px;
+		min-height: 24px;
 		color: inherit;
 	}
 

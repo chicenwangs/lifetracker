@@ -4,11 +4,13 @@
 	import { post } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	let { data } = $props();
-	async function restore(batch: string) {
+	const daysLeft = (iso: string) =>
+		Math.max(0, 30 - Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
+	async function restore(batch: string, title: string) {
 		try {
 			await post(`/api/pages/trash/${batch}/restore`);
 			await invalidateAll();
-			showToast('Restored');
+			showToast(`Restored "${title || 'Untitled'}"`);
 		} catch (e) {
 			showError(e);
 		}
@@ -29,10 +31,12 @@
 				><b>{t.title || 'Untitled'}</b>{#if t.count > 1}
 					<span class="hint">+ {t.count - 1} subpages</span>{/if}</span
 			>
-			<span class="hint">{new Date(t.deletedAt).toLocaleDateString()}</span>
-			<button class="btn sm" type="button" onclick={() => restore(t.batch)}>Restore</button>
+			<span class="hint"
+				>{new Date(t.deletedAt).toLocaleDateString()} · {daysLeft(t.deletedAt)} days left</span
+			>
+			<button class="btn sm" type="button" onclick={() => restore(t.batch, t.title)}>Restore</button>
 		</div>
-	{:else}<p class="hint">Trash is empty.</p>{/each}
+	{:else}<p class="hint">Trash is empty. Deleted pages wait here for 30 days.</p>{/each}
 </div>
 
 <style>

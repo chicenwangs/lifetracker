@@ -5,6 +5,7 @@ Caveman doc. Read `AGENTS.md` first (one page), then this. Repo `github.com/chic
 ## Now
 
 - **Latest release = v4.0.0** (dated 2026-11-26 per D-V4-38; one release: planner + Keep + Pages overhaul; migrations 0011 + 0012). `app/package.json` = 4.0.0. **Owner tags `v4.0.0` and deploys; agents never tag, release or deploy.** Android APK `life-tracker-4.0.0.apk` ships on that release; installed phones self-update.
+- Owner review fixes (2026-12-01) on top: DB-block delete guard, repeating planner blocks (timetable), deletable built-in types, 5 general starters, DB toolbar, `/print` range, editor fixes. See BUILD-NOTES v4.0.0 top. No migration.
 - Live = `https://planner.jeremyjosh.org` (homelab Docker Compose + Cloudflare Tunnel). Last verified 2026-11-19: `/healthz` → `version":"3.0.0"`, `jobs:true`; v4.0.0 is **not deployed**. Owner deploys; agents never deploy and never touch live data.
 - **944 unit** · **desktop e2e 510** · **phone e2e 332 + 318 landscape (14 skipped)** on the v4.0.0 release-prep site gate (lint, check, unit, desktop, phone, migrations, Android build, 3 production smokes). The gate result file is the only source.
 - v4 sprint S3 verify loop: cards 00–31 + F-378/F-379 merged; release prep = R1. `READY for v4.0.0` only when SPRINT §3 says so.

@@ -255,10 +255,11 @@ test('C7 states: a failed cycle shows the error toast and leaves every row at it
 test('C8 other callers: a Home tick still commits once', async () => {
 	const title = uniq('F379 home');
 	const id = await make(title, '10:00', DAY_HOME);
-	await page.goto(`/?desktop&m=${DAY_HOME.slice(0, 7)}&d=${DAY_HOME}`);
+	// #496: the month grid paints and then re-renders the chip: settle the shell before the square is read
+	await page.goto(`/?desktop&m=${DAY_HOME.slice(0, 7)}&d=${DAY_HOME}`, { waitUntil: 'networkidle' });
 	const sq = page.locator('.lt-chip', { hasText: title }).locator('.lt-sq');
 	await expect(sq).toHaveCount(1); // the Home chip settles to one square before its label is read
-	await expect(sq).toHaveAttribute('aria-label', /Not started/);
+	await expect(sq).toHaveAttribute('aria-label', `${title}: Not started. Activate to start`);
 	await sq.evaluate((n) => n.scrollIntoView({ block: 'center' })); // landscape: the cell may be below the fold
 	const req = watch();
 	try {
@@ -267,7 +268,8 @@ test('C8 other callers: a Home tick still commits once', async () => {
 		else await sq.click();
 		await expect.poll(() => itemStatus(id)).toBe('doing');
 		await page.waitForTimeout(300);
-		expect(await itemStatus(id)).toBe('doing'); // one transition, not done
+		// one transition, not done: the shield held for the whole burst, and a slow read cannot land on 'done'
+		await expect.poll(() => itemStatus(id)).toBe('doing');
 		expect(req.cycles).toEqual([`/api/items/${id}/cycle`]);
 	} finally {
 		req.off();

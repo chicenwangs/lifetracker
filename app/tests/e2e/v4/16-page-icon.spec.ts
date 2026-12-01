@@ -2,6 +2,7 @@
 // the 320 px 8 × 5 popover with arrows / Enter / Esc and focus return, PATCH + reload, the sidebar icon,
 // Remove, the undo toast (revision kept), view-only pages, and the failed-PATCH state.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
@@ -15,13 +16,7 @@ async function signIn(page: Page) {
 		await page.fill('#cp', PW);
 		await page.click('button[type=submit]');
 	} else if (page.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await page.fill('#u', 'jeremy');
-			await page.fill('#p', pw);
-			await page.click('button[type=submit]');
-			await page.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!page.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	const skip = page.getByRole('button', { name: 'Skip tour' });
@@ -92,11 +87,11 @@ test('C1 the icon button sits left of the title, shows "Add icon" when empty and
 	const box = (await add.boundingBox())!;
 	expect(box.width).toBeGreaterThanOrEqual(24);
 	expect(box.height).toBeGreaterThanOrEqual(24);
-	// left of the title input, on the same row
+	// owner review 2026-12-01: above the title input, lined up with its left edge
 	const at = await page.evaluate(() => {
 		const b = document.querySelector('.pagev .head .iconbtn')!.getBoundingClientRect();
 		const t = document.querySelector('.pagev .head input.title')!.getBoundingClientRect();
-		return b.right <= t.left + 1 && Math.abs(b.top + b.height / 2 - (t.top + t.height / 2)) < 60;
+		return b.bottom <= t.top + 1 && Math.abs(b.left - t.left) < 12;
 	});
 	expect(at).toBe(true);
 });

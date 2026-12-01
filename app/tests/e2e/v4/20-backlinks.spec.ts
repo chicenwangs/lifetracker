@@ -3,6 +3,7 @@
 // and closed above, archived marked, trashed gone, viewer-filtered, painted with the page load and refreshed
 // on autosave, no mutation.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
@@ -16,13 +17,7 @@ async function signIn(page: Page) {
 		await page.fill('#cp', PW);
 		await page.click('button[type=submit]');
 	} else if (page.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await page.fill('#u', 'jeremy');
-			await page.fill('#p', pw);
-			await page.click('button[type=submit]');
-			await page.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!page.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	const skip = page.getByRole('button', { name: 'Skip tour' });

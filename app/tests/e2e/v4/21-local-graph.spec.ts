@@ -1,6 +1,7 @@
 // Card 21 (FEATURES PG-GRAPH, DESIGN §2.10, D-V4-33): page ⋯ → Local graph. A read-only 900 × 640 dialog of the
 // pages around this one (server-filtered), depth 1 | 2, tapping a node opens it, no sigma console error.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import { nodePoints } from '../graph-dots';
 
 const PW = 'good pass phrase';
@@ -15,13 +16,7 @@ async function signIn(page: Page) {
 		await page.fill('#cp', PW);
 		await page.click('button[type=submit]');
 	} else if (page.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await page.fill('#u', 'jeremy');
-			await page.fill('#p', pw);
-			await page.click('button[type=submit]');
-			await page.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!page.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	const skip = page.getByRole('button', { name: 'Skip tour' });
@@ -87,7 +82,7 @@ async function partner(browser: Browser, admin: Page) {
 
 async function openLocal(page: Page) {
 	await page.getByRole('button', { name: 'Page menu' }).click();
-	await page.getByRole('menuitem', { name: 'Local graph' }).click();
+	await page.getByRole('menuitem', { name: 'Show links around this page' }).click();
 	return page.getByRole('dialog', { name: /^Links around/ });
 }
 /** the text twin of the canvas, inside the dialog: one row per drawn node */
@@ -242,7 +237,9 @@ test('C8 empty, error with Retry, and offline states', async ({ page }) => {
 	const empty = await mkPage(page, `Local empty ${tag}`);
 	await page.goto(`/pages/${empty}`);
 	const dlg = await openLocal(page);
-	await expect(dlg).toContainText('No links yet. Link this page from another page with [[]].');
+	await expect(dlg).toContainText(
+		'No links yet. In another page, type [[ and pick this page to link it here.',
+	);
 	await page.getByRole('button', { name: 'Close' }).click();
 	// error: the inline .alert with the server message and Retry (the card's line 163)
 	const target = await mkPage(page, `Local error ${tag}`);

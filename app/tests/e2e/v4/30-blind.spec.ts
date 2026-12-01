@@ -15,6 +15,7 @@ import {
 	type Request,
 	type Route,
 } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1';
@@ -98,15 +99,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -446,7 +439,7 @@ test('C6 desktop: trashing the page cancels its to-do reminders, archiving it ke
 	await page.goto(`/pages/${id}`);
 	await expect(chip()).toHaveCount(1);
 	await page.getByRole('button', { name: 'Page menu' }).click();
-	await page.getByRole('menuitem', { name: /^Delete/ }).click();
+	await page.getByRole('menuitem', { name: /^Move to Trash/ }).click();
 	await expect(page).toHaveURL(/\/pages$/);
 	await expect.poll(() => reminderRows(sid(id, n))[0]?.status).toBe('cancelled');
 

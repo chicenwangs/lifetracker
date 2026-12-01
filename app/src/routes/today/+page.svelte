@@ -370,8 +370,9 @@
 					{/each}
 				</div>
 			{:else}
-				<div class="empty">
+				<div class="empty lt-enter">
 					<p>Nothing planned.</p>
+					<p class="hint">Add a task, or block off some time.</p>
 					<button class="btn primary" type="button" onclick={() => openAdd('', 'plan', { day: data.day })}
 						>+ Add something</button
 					>

@@ -4,6 +4,7 @@
 // C11 (inline panel, re-posted File), C12 (loading / empty / error / offline). No builder test was
 // opened. Parser edge cases (C3-C6) and C13 are unit-tested.
 import { expect, test, type Page, type Request } from '@playwright/test';
+import { tryLogin } from '../signin';
 import Database from 'better-sqlite3';
 import { join } from 'node:path';
 
@@ -23,15 +24,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -417,6 +410,9 @@ test('C10 the import is one undo entry and the toast Undo removes every inserted
 	await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/settings/import'), importBtn(3).click()]); // prettier-ignore
 	const toast = page.locator('.toast');
 	await expect(toast).toContainText('Imported 3 events');
+	// one button, by role and exact name: the message must never carry the action word too
+	const undo = toast.getByRole('button', { name: 'Undo', exact: true });
+	await expect(undo).toBeVisible();
 	expect(journalTotal()).toBe(totalBefore + 1); // one entry for the whole import
 	expect(journalLive()).toBe(liveBefore + 1);
 	expect(
@@ -426,7 +422,7 @@ test('C10 the import is one undo entry and the toast Undo removes every inserted
 
 	await Promise.all([
 		page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/undo')),
-		toast.getByRole('button', { name: 'Undo' }).click(),
+		undo.click(),
 	]);
 	expect(rowByUid(uid('undo-new1'))).toBeUndefined(); // every inserted row is gone
 	expect(rowByUid(uid('undo-new2'))).toBeUndefined();

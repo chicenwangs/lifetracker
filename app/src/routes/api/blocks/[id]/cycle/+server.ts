@@ -7,8 +7,10 @@ export const POST = api((e) => {
 	const u = me(e);
 	const id = e.params.id ?? '';
 	const cur = blocks.mustOwn(u.id, id);
-	const r = undoable(u.id, `Status "${cur.label}"`, [{ t: 'blocks', id }], () => ({
-		result: blocks.cycle(u.id, id),
-	}));
+	// a repeating block's date ticks on its own: it detaches as a single block, journaled with the series
+	const r = undoable(u.id, `Status "${cur.label}"`, [{ t: 'blocks', id: cur.id }], () => {
+		const result = blocks.cycle(u.id, id);
+		return { result, created: result.id !== cur.id ? [{ t: 'blocks' as const, id: result.id }] : [] };
+	});
 	return json({ block: blocks.toDTO(r.result, blocks.itemTypeOf(r.result)), undo: r.undo });
 });

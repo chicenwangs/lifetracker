@@ -289,9 +289,6 @@
 	let cInterval = $state(1);
 	let cDays = $state<WdCode[]>(['MO']);
 	let cMonthKind = $state<'day' | 'nth'>('day');
-	let cEndKind = $state<'never' | 'until' | 'count'>('never');
-	let cUntil = $state('');
-	let cCount = $state(5);
 	/** card 09 C2: the radio group's own value, synced from the saved row on every load, so a failed save
 	 *  puts it back (a bound `checked` alone would keep the tap when the stored value does not move) */
 	// svelte-ignore state_referenced_locally
@@ -305,9 +302,6 @@
 		const defWd = WD_CODES[weekdayOf(it.date) - 1] as WdCode;
 		cDays = p?.freq === 'WEEKLY' && p.byday?.length ? (p.byday as WdCode[]) : [defWd];
 		cMonthKind = p?.freq === 'MONTHLY' && p.byday?.length ? 'nth' : 'day';
-		cEndKind = p?.until ? 'until' : p?.count ? 'count' : 'never';
-		cUntil = p?.until ?? addDays(it.date, 30);
-		cCount = p?.count ?? 5;
 		customRepeat = true;
 	}
 	function toggleWd(w: WdCode) {
@@ -317,35 +311,49 @@
 			cDays = [...cDays, w].sort((a, b) => WD_CODES.indexOf(a) - WD_CODES.indexOf(b));
 		}
 	}
+	/** owner review: every rule change waits for the one before and starts from the saved rule, so a quick
+	 *  "Repeat ends" + date never rebuilds from a stale copy and drops the other edit */
+	let repeatQ: Promise<void> = Promise.resolve();
+	function saveRule(build: (p: ReturnType<typeof parseRRule>) => string | null | undefined) {
+		repeatQ = repeatQ.then(async () => {
+			const rule = build(parseRRule(it?.rrule ?? ''));
+			if (rule !== undefined) await save({ rrule: rule });
+		});
+		return repeatQ;
+	}
+	/** Custom… sets the pattern only; the end lives on the "Repeat ends" row (one place, owner review) */
 	async function applyCustomRepeat() {
 		if (!it?.date) return;
 		const dNum = Number(it.date.slice(8, 10));
 		const nth = nthWeekdayOfDate(it.date);
-		const rule = formatRRule({
-			freq: cFreq,
-			interval: Math.max(1, Math.min(99, Number(cInterval) || 1)),
-			byday:
-				cFreq === 'WEEKLY' ? cDays : cFreq === 'MONTHLY' && cMonthKind === 'nth' ? [nth.token] : undefined,
-			bymonthday: cFreq === 'MONTHLY' && cMonthKind === 'day' ? dNum : undefined,
-			until: cEndKind === 'until' && cUntil ? cUntil : undefined,
-			count: cEndKind === 'count' ? Math.max(1, Math.min(999, Number(cCount) || 5)) : undefined,
-		});
 		customRepeat = false;
-		await save({ rrule: rule });
+		await saveRule((p) =>
+			formatRRule({
+				freq: cFreq,
+				interval: Math.max(1, Math.min(99, Number(cInterval) || 1)),
+				byday:
+					cFreq === 'WEEKLY' ? cDays : cFreq === 'MONTHLY' && cMonthKind === 'nth' ? [nth.token] : undefined,
+				bymonthday: cFreq === 'MONTHLY' && cMonthKind === 'day' ? dNum : undefined,
+				until: p?.until,
+				count: p?.count,
+			}),
+		);
 	}
 	/** #263: a repeat end is visible on the normal row, not only inside Custom… */
 	async function setRepeatEndKind(kind: 'never' | 'until' | 'count') {
-		const p = parseRRule(it?.rrule ?? '');
-		if (!p) return;
-		await save({
-			rrule: formatRRule({
-				...p,
-				// #296: a later date, not the start date (that would cut the series to one occurrence)
-				until:
-					kind === 'until' ? (p.until ?? (seriesStart ? addDays(seriesStart, 30) : undefined)) : undefined,
-				count: kind === 'count' ? p.count || 5 : undefined,
-			}),
-		});
+		await saveRule((p) =>
+			!p
+				? undefined
+				: formatRRule({
+						...p,
+						// #296: a later date, not the start date (that would cut the series to one occurrence)
+						until:
+							kind === 'until'
+								? (p.until ?? (seriesStart ? addDays(seriesStart, 30) : undefined))
+								: undefined,
+						count: kind === 'count' ? p.count || 5 : undefined,
+					}),
+		);
 	}
 	const seriesStart = $derived(it?.seriesDate ?? it?.date ?? null);
 	async function setRepeatEnd(date: string | null, input: HTMLInputElement) {
@@ -356,12 +364,14 @@
 			input.value = parseRRule(it?.rrule ?? '')?.until ?? ''; // put the input back
 			return;
 		}
-		await save({ rrule: formatRRule({ ...p, until: date ?? undefined, count: undefined }) });
+		await saveRule((q) =>
+			q ? formatRRule({ ...q, until: date ?? undefined, count: undefined }) : undefined,
+		);
 	}
 	async function setRepeatCount(n: number) {
-		const p = parseRRule(it?.rrule ?? '');
-		if (!p) return;
-		await save({ rrule: formatRRule({ ...p, count: Math.max(1, Math.min(999, n || 5)), until: undefined }) });
+		await saveRule((p) =>
+			p ? formatRRule({ ...p, count: Math.max(1, Math.min(999, n || 5)), until: undefined }) : undefined,
+		);
 	}
 
 	// ---------- title: edit in place ----------
@@ -613,7 +623,21 @@
 	</header>
 
 	{#if !v || !it}
-		<div class="loading">{failed ? 'Could not load this item.' : 'Loading…'}</div>
+		<div class="loading">
+			{#if failed}
+				Could not load this item.
+				<button
+					class="btn sm"
+					type="button"
+					onclick={() => {
+						failed = false;
+						void load();
+					}}>Try again</button
+				>
+			{:else}
+				Loading…
+			{/if}
+		</div>
 	{:else}
 		<div class="cols">
 			<section class="main" aria-label="Item">
@@ -709,8 +733,9 @@
 							onchange={(e) => save({ time: e.currentTarget.value || null })}
 						/>
 					</label>
+					<!-- a multi-day item's last day; "Until" read like the repeat's end (owner review) -->
 					<label class="prop">
-						<span>Until</span>
+						<span>Last day</span>
 						<input
 							type="date"
 							value={it.endDate ?? ''}
@@ -735,7 +760,7 @@
 									if (val === '__custom__') openCustomRepeat();
 									else {
 										customRepeat = false;
-										void save({ rrule: val || null });
+										void saveRule(() => val || null);
 									}
 								}}
 							>
@@ -819,6 +844,7 @@
 							onchange={(e) => save({ private: e.currentTarget.checked })}
 						/>
 						<span>Keep secret</span>
+						<span class="hint">Shows as Busy to anyone you share with</span>
 					</label>
 				</div>
 				{#if it.rrule && it.repeatFromCompletion}
@@ -878,20 +904,7 @@
 								</select>
 							</div>
 						{/if}
-						<div class="crow">
-							<span>Ends</span>
-							<select aria-label="Repeat ends" bind:value={cEndKind}>
-								<option value="never">Never</option>
-								<option value="until">On date</option>
-								<option value="count">After occurrences</option>
-							</select>
-							{#if cEndKind === 'until'}
-								<input type="date" aria-label="Repeat end date" min={it.date} bind:value={cUntil} />
-							{:else if cEndKind === 'count'}
-								<input type="number" min="1" max="999" aria-label="Occurrence count" bind:value={cCount} />
-								<span>times</span>
-							{/if}
-						</div>
+						<p class="cnote">When it ends is set under “Repeat ends”.</p>
 						<div class="crow">
 							<button class="btn sm primary" type="button" onclick={applyCustomRepeat}>Apply repeat</button>
 							<button class="btn sm" type="button" onclick={() => (customRepeat = false)}>Cancel</button>
@@ -915,7 +928,7 @@
 									endNotes();
 								}
 							}}
-							placeholder="Write anything. Markdown works: # heading, - list, **bold**, [link](https://…)"
+							placeholder={phone ? 'Add notes' : 'Write anything. Use - for a list, # for a heading.'}
 						></textarea>
 						<div class="savestate" aria-live="polite">
 							{saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : ''} · {phone
@@ -930,7 +943,7 @@
 						<button class="btn sm ghost editbtn" type="button" onclick={() => startNotes()}>Edit</button>
 					{:else}
 						<button class="empty" type="button" onclick={() => startNotes()}>
-							{phone ? 'Tap to write notes' : 'Click to write. Markdown works.'}
+							{phone ? 'Tap to write notes' : 'Click to write. Use - for a list, # for a heading.'}
 						</button>
 					{/if}
 				</div>
@@ -1470,6 +1483,11 @@
 	}
 	.cust-rep {
 		gap: 8px;
+	}
+	.cnote {
+		margin: 0;
+		font-size: 12.5px;
+		color: var(--quiet);
 	}
 	.crow {
 		display: flex;

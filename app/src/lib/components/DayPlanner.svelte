@@ -15,6 +15,7 @@
 	import { post, patch as apiPatch } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { entryColors } from '$lib/client/partner';
+	import { finePointer } from '$lib/client/phone';
 	import {
 		addDays,
 		fixRange,
@@ -30,7 +31,8 @@
 	} from '$lib/time';
 	import type { BlockDTO } from '$lib/types';
 	import { without } from '$lib/client/obj';
-	import { removeBlock } from '$lib/client/remove';
+	import { blockScope, removeBlock } from '$lib/client/remove';
+	import { formatRRule, parseRRule, presetsForDate } from '$lib/rrule';
 
 	let {
 		date,
@@ -80,11 +82,31 @@
 	// Start / End fields in the block menu: move + resize without dragging (WCAG 2.5.7)
 	let menuStart = $state('');
 	let menuEnd = $state('');
-	function openMenu(b: { id: string; label: string; startAt: string; endAt: string }) {
+	// owner timetable: Repeat + Repeat ends in the block menu (a 14-week class = weekly, after 14 times)
+	let menuRule = $state('');
+	let menuEnds = $state<'never' | 'count' | 'until'>('never');
+	let menuCount = $state(14);
+	let menuUntil = $state('');
+	function openMenu(b: { id: string; label: string; startAt: string; endAt: string; rrule?: string | null }) {
 		menuFor = b.id;
 		menuLabel = b.label;
 		menuStart = utcToLocal(b.startAt, tz).time;
 		menuEnd = utcToLocal(b.endAt, tz).time;
+		const r = parseRRule(b.rrule ?? '');
+		menuRule = r ? formatRRule({ ...r, count: undefined, until: undefined }) : '';
+		menuEnds = r?.count ? 'count' : r?.until ? 'until' : 'never';
+		menuCount = r?.count ?? 14;
+		menuUntil = r?.until ?? addDays(utcToLocal(b.startAt, tz).date, 7 * 13);
+	}
+	/** the menu's rule with its end; null = does not repeat */
+	function menuRRule(): string | null {
+		const r = parseRRule(menuRule);
+		if (!r) return null;
+		return formatRRule({
+			...r,
+			count: menuEnds === 'count' ? Math.max(1, Math.min(999, Math.round(menuCount) || 1)) : undefined,
+			until: menuEnds === 'until' && menuUntil ? menuUntil : undefined,
+		});
 	}
 
 	// typed day/time in the drag box moves the box live (same day only)
@@ -282,8 +304,13 @@
 			over = without(over, g.id); // Alt = copy: the source snaps back, a copy lands at the drop
 			return duplicate('block', g.id, { startAt: o.startAt });
 		}
+		const scope = await blockScope(g.id, `Move repeating block "${blocks.find((x) => x.id === g.id)?.label ?? ''}"?`, 'Move'); // prettier-ignore
+		if (scope === null) {
+			over = without(over, g.id);
+			return;
+		}
 		try {
-			await apiPatch(`/api/blocks/${g.id}`, { startAt: o.startAt, endAt: o.endAt });
+			await apiPatch(`/api/blocks/${encodeURIComponent(g.id)}`, { startAt: o.startAt, endAt: o.endAt, ...(scope ? { scope } : {}) }); // prettier-ignore
 			onchanged();
 		} catch (e) {
 			showError(e);
@@ -305,13 +332,19 @@
 		const startAt = localToUtc(d0, menuStart, tz);
 		let endAt = localToUtc(d0, menuEnd, tz);
 		if (endAt <= startAt) endAt = localToUtc(addDays(d0, 1), menuEnd, tz);
-		const p: Record<string, string> = {};
+		const p: Record<string, string | null> = {};
 		if (l !== b.label) p.label = l;
 		if (startAt !== b.startAt) p.startAt = startAt;
 		if (endAt !== b.endAt) p.endAt = endAt;
+		const rule = menuRRule();
+		if (rule !== (b.rrule ?? null)) p.rrule = rule;
 		if (!Object.keys(p).length) return;
+		// a new repeat rule is about the whole series; a label or time change of one date asks
+		const onlyRule = Object.keys(p).length === 1 && 'rrule' in p;
+		const scope = onlyRule ? 'all' : await blockScope(id, `Edit repeating block "${b.label}"?`, 'Save');
+		if (scope === null) return;
 		try {
-			await apiPatch(`/api/blocks/${id}`, p);
+			await apiPatch(`/api/blocks/${encodeURIComponent(id)}`, { ...p, ...(scope ? { scope } : {}) });
 			onchanged();
 		} catch (e) {
 			showError(e);
@@ -417,6 +450,13 @@
 		</div>
 	</div>
 	{@render top?.()}
+	{#if vis.length === 0 && !focusItemId}
+		<p class="empty">
+			Nothing planned for {isToday ? 'today' : prettyDate(date)}. {$finePointer
+				? 'Drag on the timeline to add.'
+				: 'Tap + to add.'}
+		</p>
+	{/if}
 	<div
 		class="scroll"
 		bind:this={scroller}
@@ -504,7 +544,10 @@
 						{/if}
 						<StatusSquare status={p.b.status} size={20} ink={c.ink} oncycle={() => oncycle(p.b.id)} />
 						<div class="txt">
-							<span class="lbl">{p.b.label}</span>
+							<span class="lbl"
+								>{#if p.b.rrule}<span class="rep" title="Repeats" aria-label="Repeats">↻ </span>{/if}{p.b
+									.label}</span
+							>
 							{#if (p.vb - p.vt) * PX_MIN >= 34}<span class="tm">{fmt(p)}</span>{/if}
 						</div>
 						{#if !p.clippedEnd && !p.cutBot && p.b.editable}
@@ -557,6 +600,42 @@
 							<div class="row times">
 								<label>Start <input type="time" step="900" bind:value={menuStart} /></label>
 								<label>End <input type="time" step="900" bind:value={menuEnd} /></label>
+							</div>
+							<div class="row times">
+								<label
+									>Repeat
+									<select bind:value={menuRule}>
+										{#each presetsForDate(utcToLocal(p.b.startAt, tz).date) as o (o.value)}
+											<option value={o.value}>{o.label}</option>
+										{/each}
+										{#if menuRule && !presetsForDate(utcToLocal(p.b.startAt, tz).date).some((o) => o.value === menuRule)}
+											<option value={menuRule}>Custom</option>
+										{/if}
+									</select></label
+								>
+								{#if menuRule}
+									<label
+										>Ends
+										<select bind:value={menuEnds}>
+											<option value="never">Never</option>
+											<option value="count">After N times</option>
+											<option value="until">On date</option>
+										</select></label
+									>
+									{#if menuEnds === 'count'}
+										<label
+											>Times <input
+												type="number"
+												min="1"
+												max="999"
+												aria-label="Repeat times"
+												bind:value={menuCount}
+											/></label
+										>
+									{:else if menuEnds === 'until'}
+										<label>Last <input type="date" aria-label="Repeat until" bind:value={menuUntil} /></label>
+									{/if}
+								{/if}
 							</div>
 							<span class="hint">Or focus the block: ↑↓ move 15 min, Shift+↑↓ change the end.</span>
 							<div class="row">
@@ -613,11 +692,8 @@
 		</div>
 		<RollHandle edge="bottom" hourPx={HOUR} hidden={hiddenBot} />
 	</div>
-	{#if tip}
-		<div class="tip">
-			Drag on empty time, then type a title (/type, /calendar work too) · drag edges to resize · drag due
-			chips or month items here
-		</div>
+	{#if tip && $finePointer}
+		<div class="tip">Drag on empty time to add · drag edges to resize · drop due items here</div>
 	{/if}
 </div>
 
@@ -840,6 +916,13 @@
 		display: flex;
 		gap: 6px;
 		flex-wrap: wrap;
+	}
+	.empty {
+		margin: 0;
+		padding: 8px 16px;
+		font-size: 13px;
+		color: var(--quiet);
+		animation: lt-rise var(--t) var(--ease) both;
 	}
 	.tip {
 		padding: 8px 16px;

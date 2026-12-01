@@ -24,11 +24,18 @@
 			? [t, '', '']
 			: [t.slice(0, i), t.slice(i, i + q.trim().length), t.slice(i + q.trim().length)];
 	}
+	let box: HTMLDivElement | undefined = $state();
+	// arrow keys move the highlight; keep it inside the scrolled list (owner: choices below the fold were unreachable)
+	$effect(() => {
+		void s.index;
+		box?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+	});
 </script>
 
 <svelte:window bind:innerHeight={ih} ononline={() => (online = true)} onoffline={() => (online = false)} />
 
 <div
+	bind:this={box}
 	use:backCloses={onclose}
 	class="link"
 	role="listbox"
@@ -59,7 +66,7 @@
 					onclick={() => onpick(item)}
 				>
 					{#if item.create}
-						<span class="tt">+ Create page "{item.title}"</span>
+						<span class="tt">Create new page "{item.title}"</span>
 					{:else}
 						<span class="ic" aria-hidden="true">{item.icon || '📄'}</span>
 						<span class="tt">{m[0]}<b>{m[1]}</b>{m[2]}</span>

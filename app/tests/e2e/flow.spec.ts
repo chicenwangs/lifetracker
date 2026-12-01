@@ -429,7 +429,7 @@ test('notes on a repeating item send the chosen scope (#243)', async () => {
 			(i) => i.title === 'Scope notes probe' && i.id !== id,
 		);
 		if (copy) await api('DELETE', `/api/items/${copy.id}`);
-		await page.getByRole('button', { name: 'Click to write. Markdown works.' }).click();
+		await page.getByRole('button', { name: 'Click to write. Use - for a list, # for a heading.' }).click();
 		await page.getByRole('radio', { name: 'This item' }).check();
 		await page.getByRole('button', { name: 'Edit', exact: true }).click();
 		const textarea = page.locator('#iv-notes');
@@ -1230,7 +1230,7 @@ test('v2 P8: phone Week/Month/More, PWA manifest, offline badge + Keep queue, He
 	await ctx.setOffline(true);
 	await expect(d.getByText("Offline · changes aren't saved")).toBeVisible();
 	await d.locator('[role=dialog].note textarea.body').fill('written on the train');
-	await expect(d.locator('[role=dialog].note .state')).toContainText('kept on this device');
+	await expect(d.locator('[role=dialog].note .state')).toContainText("will save when you're back");
 	await d.locator('[role=dialog].note').getByRole('button', { name: 'Close' }).click();
 	await ctx.setOffline(false);
 	await expect(d.locator('.toast')).toContainText('Back online: 1 note change(s) sent');

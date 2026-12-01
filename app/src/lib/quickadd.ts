@@ -1023,7 +1023,8 @@ export function parseQuickAdd(text: string, ctx: QAContext): QAParse {
 	if (targets.has('both') || (targets.has('calendar') && targets.has('planner'))) target = 'both';
 	else if (targets.has('calendar')) target = 'calendar';
 	else if (targets.has('planner')) target = 'planner';
-	else if (rrule) target = start !== null && target === 'planner' ? 'both' : 'calendar';
+	// owner timetable (2026-12-01): a repeat with a time stays a repeating planner block; no time = calendar
+	else if (rrule && start === null) target = 'calendar';
 	const makesBlock = target !== 'calendar';
 
 	let endNextDay = false;

@@ -1,6 +1,7 @@
 // Card 03: one reschedule action set in ItemView + the Today row sheet, Skip one occurrence, undo and offline.
 // C3–C9, C11, C13–C15 desktop.
 import { expect, test, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
@@ -14,13 +15,7 @@ async function signIn(page: Page) {
 		await page.fill('#cp', PW);
 		await page.click('button[type=submit]');
 	} else if (page.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await page.fill('#u', 'jeremy');
-			await page.fill('#p', pw);
-			await page.click('button[type=submit]');
-			await page.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!page.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	const skip = page.getByRole('button', { name: 'Skip tour' });
@@ -116,13 +111,13 @@ test('C4/C5 +1 week keeps the time, moves a multi-day end date, and Undo restore
 		expect((await sent).postDataJSON()).toEqual({ date: day, endDate: end });
 		await expect(page.locator('.toast')).toContainText('Moved "C4 span" to');
 		await expect(page.getByLabel('Date', { exact: true })).toHaveValue(day);
-		await expect(page.getByLabel('Until', { exact: true })).toHaveValue(end);
+		await expect(page.getByLabel('Last day', { exact: true })).toHaveValue(end);
 		const after = (await api(page, 'GET', `/api/items/${id}`)).j.item;
 		expect(after).toMatchObject({ date: day, endDate: end, time: '09:30' });
 
 		await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
 		await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2027-03-01');
-		await expect(page.getByLabel('Until', { exact: true })).toHaveValue('2027-03-03');
+		await expect(page.getByLabel('Last day', { exact: true })).toHaveValue('2027-03-03');
 		const back = (await api(page, 'GET', `/api/items/${id}`)).j.item;
 		expect(back).toMatchObject({ date: '2027-03-01', endDate: '2027-03-03', time: '09:30' });
 	} finally {

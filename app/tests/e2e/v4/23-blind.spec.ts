@@ -4,6 +4,7 @@
 // C7 (drag), C8 (both Undo paths, no Ctrl+Z), C9 (filter + sort), C10 (Showing N of M, 500-row ask),
 // C12 (loading / empty / no select / error / offline / view-only) and C13 (light + dark token colours).
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1'; // flow.spec.ts may reset jeremy's password earlier in the run
@@ -41,15 +42,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -249,7 +242,7 @@ test('C1 desktop: the tab row lists every view, + offers Table · Board + a name
 	await expect(db.getByRole('tab', { name: /Table/ })).toBeVisible();
 
 	// + opens the picker: Table · Board · Calendar · Gallery plus a name field (card 25 adds Gallery)
-	await db.getByRole('button', { name: 'New view' }).click();
+	await db.getByRole('button', { name: '+ Add view' }).click();
 	const panel = page.getByRole('group', { name: 'New view' });
 	await expect(panel).toBeVisible();
 	expect(await panel.locator('.types button').allInnerTexts()).toEqual([
@@ -274,7 +267,7 @@ test('C1 desktop: the tab row lists every view, + offers Table · Board + a name
 	await expect(db.locator('.board')).toBeVisible();
 
 	// a second named Table view: every view shows with its name
-	await db.getByRole('button', { name: 'New view' }).click();
+	await db.getByRole('button', { name: '+ Add view' }).click();
 	await panel.getByLabel('View name').fill('Grid');
 	await panel.getByRole('button', { name: 'Add view' }).click();
 	await expect(db.locator('table')).toBeVisible();
@@ -493,7 +486,7 @@ test('C5 desktop: + New at a column bottom creates the record with that option a
 	await expect(col('Doing').locator('article.card')).toHaveCount(1);
 	await expect(card('Doing', 'Untitled')).toBeVisible();
 	expect(await countOf('Doing')).toBe(1);
-	await expect(page.locator('.toast')).toContainText('New record');
+	await expect(page.locator('.toast')).toContainText('Item added');
 
 	// the last column creates a record with no value for the grouped property
 	const last = page.waitForResponse(
@@ -604,7 +597,7 @@ test('C8 desktop: Undo restores a move and removes a + New card; Ctrl+Z is not t
 	const total = (await api<{ database: DbDto }>(page, 'GET', `/api/databases/${dbId}`)).json.database.total;
 	await col('Doing').getByRole('button', { name: '+ New' }).click();
 	await expect(card('Doing', 'Untitled')).toBeVisible();
-	await expect(page.locator('.toast')).toContainText('New record');
+	await expect(page.locator('.toast')).toContainText('Item added');
 	const undoAdd = page.waitForResponse(
 		(r) =>
 			r.request().method() === 'DELETE' && new URL(r.url()).pathname.startsWith('/api/database-records/'),
@@ -746,7 +739,7 @@ test('C12 desktop: loading, empty, no select, missing database, offline and view
 	});
 	try {
 		await page.goto(`/pages/${loading.pageId}`);
-		await expect(page.getByText('Loading database…')).toBeVisible();
+		await expect(page.getByText('Loading database…')).toBeAttached(); // screen-reader status beside the skeleton (UX #533);
 		const db = page.locator('section.dbv').first();
 		await expect(db).toBeVisible({ timeout: 15_000 });
 		await db.getByRole('tab', { name: /Board/ }).click();
@@ -764,7 +757,7 @@ test('C12 desktop: loading, empty, no select, missing database, offline and view
 		await expect(col(label).getByRole('button', { name: '+ New' })).toBeVisible();
 	}
 
-	// no select property: the copy + Add a select property opens the + Property flow
+	// no select property: the copy + Add a Status column adds it in one click
 	const bare = await api<{ database: { id: string; pageId: string } }>(page, 'POST', '/api/databases', {
 		title: PREFIX + 'C12 no select',
 	});
@@ -783,11 +776,11 @@ test('C12 desktop: loading, empty, no select, missing database, offline and view
 	const bareSection = page.locator('section.dbv').first();
 	await expect(bareSection).toBeVisible();
 	await bareSection.getByRole('tab', { name: /Board/ }).click();
-	await expect(page.getByText('Board groups cards by a select property.')).toBeVisible();
+	await expect(page.getByText('A board needs a column to sort cards by, like Status.')).toBeVisible();
 	await expect(boardEl()).toHaveCount(0);
-	await page.getByRole('button', { name: 'Add a select property' }).click();
-	await expect(page.getByRole('group', { name: 'Add property' })).toBeVisible();
-	await expect(page.getByRole('button', { name: '◉ Select' })).toBeVisible();
+	await page.getByRole('button', { name: 'Add a Status column' }).click();
+	await expect(boardEl()).toBeVisible();
+	await expect(boardEl().locator('[data-column="To do"]')).toBeVisible();
 
 	// a missing database shows the unavailable copy
 	const broken = await api<{ page: { id: string } }>(page, 'POST', '/api/pages', {
@@ -843,7 +836,7 @@ test('C12 desktop: loading, empty, no select, missing database, offline and view
 	await viewer.getByRole('tab', { name: /Board/ }).click();
 	await expect(viewer.locator('.board')).toBeVisible();
 	await expect(partner.getByRole('button', { name: '+ New' })).toHaveCount(0);
-	await expect(partner.getByRole('button', { name: 'Add a select property' })).toHaveCount(0);
+	await expect(partner.getByRole('button', { name: 'Add a Status column' })).toHaveCount(0);
 	const vc = viewer.locator('article.card', { hasText: 'Blind23 C12 shared card' });
 	await expect(vc).toBeVisible();
 	await expect(vc).toHaveAttribute('draggable', 'false');

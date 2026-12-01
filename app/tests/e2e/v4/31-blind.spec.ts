@@ -7,6 +7,7 @@
 // C7 (reload), C9 (Undo restores the cover, next editor save is not a 409), C10 (placeholder/error/offline) and
 // C12 (tokens in both themes). No builder test was opened.
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1'; // flow.spec.ts resets jeremy's password earlier in the run
@@ -29,15 +30,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -186,7 +179,8 @@ test('C1 desktop: Add cover sits beside the icon button above the title at 24 px
 	expect(ab.x).toBeGreaterThanOrEqual(ib.x + ib.width - 1);
 	expect(Math.abs(ab.y + ab.height / 2 - (ib.y + ib.height / 2))).toBeLessThan(12);
 	const title = await box(page.getByLabel('Page title'));
-	expect(ab.x + ab.width).toBeLessThanOrEqual(title.x + 1);
+	// owner review 2026-12-01: the Add icon · Add cover row sits above the title, not beside it
+	expect(ab.y + ab.height).toBeLessThanOrEqual(title.y + 1);
 	// the empty-state row of DESIGN §2.1: faint, 13 px
 	const faint = await page.evaluate(() => {
 		const probe = document.createElement('span');
@@ -685,7 +679,7 @@ test('C12 desktop: the banner sits on --card, its placeholder on --ground and th
 			await choose(page, addCover());
 			const ph = page.locator('.coverph');
 			await expect(ph).toBeVisible();
-			expect(await ph.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(ground);
+			await expect.poll(() => ph.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(ground);
 			await expect(coverImg()).toBeVisible({ timeout: 15_000 });
 		} finally {
 			await page.unroute('**/api/attachments**', slow);
@@ -693,12 +687,12 @@ test('C12 desktop: the banner sits on --card, its placeholder on --ground and th
 
 		// the banner itself: --card; its controls: --card on --rule; the geometry is unchanged
 		await expect(cover()).toBeVisible();
-		expect(await cover().evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(card);
+		await expect.poll(() => cover().evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(card);
 		await cover().hover();
 		await expect(coverGroup()).toBeVisible();
 		for (const b of [changeCover(), removeCover()]) {
-			expect(await b.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(card);
-			expect(await b.evaluate((n) => getComputedStyle(n).borderTopColor)).toBe(rule);
+			await expect.poll(() => b.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(card);
+			await expect.poll(() => b.evaluate((n) => getComputedStyle(n).borderTopColor)).toBe(rule);
 		}
 		const cb = await box(cover());
 		expect(Math.round(cb.height)).toBe(180);

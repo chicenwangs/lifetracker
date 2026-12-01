@@ -195,7 +195,7 @@ async function openLocalGraph() {
 	await page.getByRole('button', { name: 'Page menu' }).tap();
 	const sheet = page.getByRole('dialog', { name: 'Page actions' });
 	await expect(sheet).toBeVisible();
-	await sheet.getByRole('menuitem', { name: 'Local graph' }).tap();
+	await sheet.getByRole('menuitem', { name: 'Show links around this page' }).tap();
 	await expect(localDialog()).toBeVisible();
 }
 /** an evening Auto run starts dark: the canvas dot filter reads the light tokens, so set the account pref,

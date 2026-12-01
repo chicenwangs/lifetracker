@@ -1,6 +1,7 @@
 // Card 31 (D-V4-47, DESIGN §2.1): an uploaded image becomes a 180 px page cover with hover controls,
 // referenced as page_cover so a shared viewer can load it; Remove/Undo and the editor revision stay honest.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const PASSWORDS = [PW, 'reset pass phrase 1'];
@@ -13,13 +14,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -115,8 +110,11 @@ test('C1 C2 C3 C4 Add cover uploads a png, shows the 180 px banner over the icon
 	const addBox = (await add.boundingBox())!;
 	const addIcon = (await page.getByRole('button', { name: 'Page icon 📄' }).boundingBox())!;
 	expect(addBox.height).toBeGreaterThanOrEqual(24);
-	expect(addBox.x).toBeGreaterThan(addIcon.x + addIcon.width);
-	expect(Math.abs(addBox.y + addBox.height / 2 - (addIcon.y + addIcon.height / 2))).toBeLessThanOrEqual(2);
+	// owner review 2026-12-01: the Add cover row sits under the icon and above the title
+	expect(addBox.y).toBeGreaterThanOrEqual(addIcon.y + addIcon.height - 1);
+	expect(addBox.y + addBox.height).toBeLessThanOrEqual(
+		(await page.getByLabel('Page title').boundingBox())!.y + 1,
+	);
 
 	await upload(page, 'first.png');
 	await expect(coverImg(page)).toBeVisible();

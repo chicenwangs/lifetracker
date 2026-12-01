@@ -1,6 +1,7 @@
 <!-- Keep note editor (FEATURES §5 K-NOTE, K-CHECK, K-IMG, K-LABEL, K-BINDER, K-PIN). Autosave ~600 ms + on close.
      A new note is only created once it has content; an empty one is simply dropped on close. -->
 <script lang="ts">
+	const OFFLINE = "Offline: will save when you're back"; // one line: tests match it whole
 	import { askConfirm } from '$lib/client/dialog.svelte';
 	import { modal } from '$lib/client/modal';
 	import Reminders from './Reminders.svelte';
@@ -692,13 +693,13 @@
 									onclick={() => moveItem(i, 1)}>↓</button
 								>
 								<button
-									class="mini mv"
+									class="mini mv ind"
 									type="button"
 									aria-label="Indent {it.text}"
 									onclick={() => indent(i, 1)}>→</button
 								>
 								<button
-									class="mini mv"
+									class="mini mv ind"
 									type="button"
 									aria-label="Outdent {it.text}"
 									onclick={() => indent(i, -1)}>←</button
@@ -803,8 +804,7 @@
 			{/if}
 		{/if}
 		<span class="state" role="status">
-			{#if saveState === 'saving'}Saving…{:else if saveState === 'saved'}Saved{:else if saveState === 'offline'}Offline
-				· kept on this device, sends when you're back{:else if saveState === 'failed'}<button
+			{#if saveState === 'saving'}Saving…{:else if saveState === 'saved'}Saved{:else if saveState === 'offline'}{OFFLINE}{:else if saveState === 'failed'}<button
 					class="mini wide"
 					type="button"
 					onclick={() => ((dirty = true), flush())}>Save failed · Retry</button
@@ -1099,8 +1099,12 @@
 	}
 	/* touch: rows are just text (Keep-style); drag the handle to move/indent, × on the row being edited */
 	@media (hover: none) {
-		.ops .mv {
+		.ops .mv:not(.ind) {
 			display: none;
+		}
+		.ops .ind {
+			min-width: 48px;
+			min-height: 48px;
 		}
 		li:focus-within .ops {
 			opacity: 1;

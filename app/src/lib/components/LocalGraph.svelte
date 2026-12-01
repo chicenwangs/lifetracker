@@ -111,12 +111,12 @@
 			Links around {#if icon}<span aria-hidden="true">{icon} </span>{/if}{title || 'Untitled'}
 		</h2>
 		<div class="seg" role="group" aria-label="Depth">
-			<span class="lb" aria-hidden="true">Depth</span>
+			<span class="lb" aria-hidden="true">Show</span>
 			<button type="button" aria-pressed={depth === 1} aria-label="Depth 1" onclick={() => (depth = 1)}
-				>1</button
+				>Nearby</button
 			>
 			<button type="button" aria-pressed={depth === 2} aria-label="Depth 2" onclick={() => (depth = 2)}
-				>2</button
+				>Two steps out</button
 			>
 		</div>
 		<a class="btn sm open" href="/pages/graph" onclick={() => onclose()}>Open full graph</a>
@@ -134,7 +134,7 @@
 	</div>
 	<div class="stage">
 		{#if mode === 'loading'}
-			<div class="ph" aria-busy="true"></div>
+			<div class="ph lt-skel" aria-busy="true"><span class="sr-only">Loading links…</span></div>
 		{:else if mode === 'offline'}
 			<p class="hint" role="status">You're offline</p>
 		{:else if mode === 'error'}
@@ -143,7 +143,7 @@
 				<button class="btn sm" type="button" onclick={() => (tries += 1)}>Retry</button>
 			</div>
 		{:else if nodes.length <= 1}
-			<p class="hint empty">No links yet. Link this page from another page with <code>[[]]</code>.</p>
+			<p class="hint empty">No links yet. In another page, type [[ and pick this page to link it here.</p>
 		{:else if g}
 			<div class="graph">
 				<GraphView
@@ -220,7 +220,9 @@
 		color: var(--quiet);
 	}
 	.seg button {
+		padding: 0 10px;
 		min-width: 32px;
+		padding: 0 10px;
 		min-height: 32px;
 		border: 0;
 		background: var(--card);

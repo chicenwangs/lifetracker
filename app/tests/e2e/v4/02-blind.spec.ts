@@ -1,6 +1,7 @@
 // Blind tests for card 02, C4 and C5 (and C8 at 1440): keyboard hints follow the pointer, not the width.
 // A 900x700 touch screen is coarse but wider than the phone breakpoint; a 1440x900 mouse screen is fine.
 import { expect, test, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; try both so this file also runs after that one.
@@ -14,15 +15,7 @@ async function signIn(page: Page) {
 		await page.fill('#cp', PW);
 		await page.click('button[type=submit]');
 	} else if (page.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await page.fill('#u', 'jeremy');
-			await page.fill('#p', pw);
-			await page.click('button[type=submit]');
-			await page.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!page.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	const skip = page.getByRole('button', { name: 'Skip tour' });
@@ -151,7 +144,9 @@ test('C5 fine pointer at 1440x900 keeps every key hint', async ({ page }) => {
 
 	// C8: the Pages Ctrl+K tip is shown for a fine pointer, with a page present so the card renders
 	await page.goto('/pages');
-	await expect(page.getByText('Open a page from the list, or start a new one.')).toBeVisible();
+	await expect(
+		page.getByText('Pages are notes you can nest and link. Start with a blank page or a template.'),
+	).toBeVisible();
 	await expect(page.getByText(/Tip: Ctrl\+K/)).toBeVisible();
 });
 
@@ -164,7 +159,9 @@ test.describe('C8 coarse pointer at desktop width', () => {
 		// what hides the tip here is the `.hint` / `pointer: fine` gate C8 is about
 		await makePage(page, 'Blind coarse tip page');
 		await page.goto('/pages');
-		await expect(page.getByText('Open a page from the list, or start a new one.')).toBeVisible();
+		await expect(
+			page.getByText('Pages are notes you can nest and link. Start with a blank page or a template.'),
+		).toBeVisible();
 		const tip = page.getByText(/Tip: Ctrl\+K/);
 		await expect(tip).toBeAttached();
 		await expect(tip).toBeHidden();

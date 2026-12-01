@@ -9,6 +9,7 @@
 import Database from 'better-sqlite3';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Locator, type Page, type Route } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1';
@@ -87,15 +88,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -553,7 +546,7 @@ test('C6 desktop: Delete removes every selected block in one operation (all of t
 	await expect(blocks()).toHaveCount(1);
 	expect((await order())[0]).toBe('');
 	expect(await page.locator('.pm > p').evaluate((el) => getComputedStyle(el, '::before').content)).toContain(
-		'Type / to add a block',
+		'Write something, or type / for blocks',
 	);
 	await docWhere(all, (d) => d.length === 1 && plain(d[0] as Block) === '');
 	await page.reload();
@@ -703,6 +696,8 @@ test('C8 desktop: the handles and the ⋮⋮ menu are top-level only — a parag
 	await expect(handles()).toHaveCount(7);
 	m = await openBlockMenu(4);
 	await m.getByRole('menuitem', { name: 'Delete' }).click();
+	// owner review: removing a database from a page asks first
+	await page.getByRole('button', { name: 'Remove' }).click();
 	await expect(dbBlock).toHaveCount(1);
 	await expect(handles()).toHaveCount(6);
 
@@ -771,7 +766,7 @@ test('C11 desktop: a read-only share has no handle, menu, selection and dead key
 	await expect(fresh.getByLabel(EDITOR)).toContainText('Shared one');
 	await expect(fresh.locator('.bh')).toHaveCount(0);
 	await expect(fresh.locator('.gutter')).toHaveCount(0);
-	expect(await fresh.evaluate(() => (window as unknown as { __bhSeen: number }).__bhSeen)).toBe(0);
+	await expect.poll(() => fresh.evaluate(() => (window as unknown as { __bhSeen: number }).__bhSeen)).toBe(0);
 
 	await fresh
 		.locator('.pm p')
@@ -793,7 +788,7 @@ test('C11 desktop: a read-only share has no handle, menu, selection and dead key
 	await page.goto(`/pages/${empty}`);
 	await expect(handles()).toHaveCount(0);
 	expect(await page.locator('.pm > p').evaluate((el) => getComputedStyle(el, '::before').content)).toContain(
-		'Type / to add a block',
+		'Write something, or type / for blocks',
 	);
 
 	// failed save: the order stays on screen and Save failed · Retry is offered; the text is never lost

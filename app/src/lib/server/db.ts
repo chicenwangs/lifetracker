@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import * as schema from './schema';
 
@@ -30,8 +30,68 @@ export function openDb(path: string): Handle {
 	return { sqlite, db: drizzle(sqlite, { schema }) };
 }
 
+/** migrations in the folder's journal that this DB has not applied yet (0 on a current DB) */
+export function pendingMigrations(h: Handle, folder: string): number {
+	const journal = JSON.parse(readFileSync(resolve(folder, 'meta', '_journal.json'), 'utf8')) as {
+		entries: unknown[];
+	};
+	return Math.max(0, journal.entries.length - appliedMigrations(h));
+}
+function appliedMigrations(h: Handle): number {
+	const has = h.sqlite
+		.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'`)
+		.get();
+	return has
+		? (h.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get() as { n: number }).n
+		: 0;
+}
+
+/**
+ * Owner rule (2026-12-01, the server auto-pulls releases): before a migration touches a DB that already holds
+ * data, write a consistent copy next to it (`backups/pre-migrate-<applied>-<stamp>.db`; VACUUM INTO works under
+ * WAL). If the copy cannot be written and checked, refuse to migrate: the app stays down on the old schema rather
+ * than risk data. Returns the backup path, or null when there was nothing to protect.
+ */
+export function backupBeforeMigrate(h: Handle, folder: string, now = new Date()): string | null {
+	const path = h.sqlite.name;
+	if (!path || path === ':memory:') return null;
+	if (!pendingMigrations(h, folder)) return null;
+	const hasData = h.sqlite
+		.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'`)
+		.get();
+	if (!hasData) return null; // a fresh install: nothing to lose
+	const dir = resolve(dirname(resolve(path)), 'backups');
+	const stamp = now.toISOString().replace(/[:.]/g, '-');
+	const out = resolve(dir, `pre-migrate-${String(appliedMigrations(h)).padStart(4, '0')}-${stamp}.db`);
+	try {
+		mkdirSync(dir, { recursive: true });
+		h.sqlite.prepare('VACUUM INTO ?').run(out);
+		try {
+			chmodSync(out, 0o600);
+		} catch {
+			/* not ours to chmod: leave it */
+		}
+		const check = new Database(out, { readonly: true });
+		try {
+			const ok = check.pragma('quick_check', { simple: true });
+			if (ok !== 'ok') throw new Error(`backup check said ${String(ok)}`);
+		} finally {
+			check.close();
+		}
+	} catch (e) {
+		throw new Error(
+			`Refusing to migrate: could not write a backup to ${out} (${e instanceof Error ? e.message : String(e)}). ` +
+				'Free some disk space or fix the data folder permissions, then start again. Nothing was changed.',
+			{ cause: e },
+		);
+	}
+	console.log(`[migrate] backup before migration: ${out}`);
+	return out;
+}
+
 /** Forward-only. Folder = ./drizzle relative to process cwd (app/ in dev, /app in Docker). */
 export function migrateDb(h: Handle, folder = resolve(process.cwd(), 'drizzle')): void {
+	backupBeforeMigrate(h, folder);
 	// Table rebuilds (DROP + RENAME) must run with FKs off, or dropping `items` fires ON DELETE SET NULL on
 	// blocks.item_id. The pragma is ignored inside a transaction, and drizzle wraps migrations in one, so set it here.
 	h.sqlite.pragma('foreign_keys = OFF');

@@ -1,6 +1,7 @@
 // Card 30 (D-V4-46, DESIGN §2.9): a page to-do carries a reminder set from its ⋮⋮ menu — the page load
 // paints the 🔔 chip, ticking cancels with Undo, deleting the block cancels on the next save.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import Database from 'better-sqlite3';
 import { join } from 'node:path';
 
@@ -22,13 +23,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

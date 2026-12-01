@@ -87,7 +87,11 @@
 						/>
 						{o.label}</label
 					>
-				{:else}<span class="hint">No options yet. Add them from the column menu.</span>{/each}
+				{:else}<span class="hint"
+						><span class="desk">No choices yet. Click the column name to add some.</span><span class="ph"
+							>Tap the column name to add choices.</span
+						></span
+					>{/each}
 			</div>
 		</details>
 	{:else}
@@ -108,8 +112,10 @@
 				aria-label="Open link">↗</a
 			>{/if}
 	{/if}
-	{#if invalid && !err}<span class="warn" title="This value doesn't fit the column type. Edit it to fix."
-			>⚠ <span class="sr-only">{asText('text', value)} doesn't fit the column type</span></span
+	{#if invalid && !err}<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<span class="warn" tabindex="0" title="This value doesn't fit the column type. Edit it to fix."
+			>⚠ <span class="why">Doesn't fit this column</span>
+			<span class="sr-only">{asText('text', value)} doesn't fit the column type</span></span
 		>{/if}
 	{#if err}<div class="err" role="alert">{err}</div>{/if}
 </div>
@@ -172,6 +178,25 @@
 	}
 	.warn {
 		color: var(--danger);
+	}
+	.why {
+		display: none;
+		font-size: 12px;
+	}
+	.warn:focus .why,
+	.warn:hover .why {
+		display: inline;
+	}
+	.ph {
+		display: none;
+	}
+	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		.desk {
+			display: none;
+		}
+		.ph {
+			display: inline;
+		}
 	}
 	details {
 		position: relative;

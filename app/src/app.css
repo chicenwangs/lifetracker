@@ -216,6 +216,9 @@ a:hover {
 	outline: 2px solid var(--ink);
 	outline-offset: 2px;
 }
+:focus:not(:focus-visible) {
+	outline: none;
+}
 button,
 input,
 select,
@@ -520,19 +523,10 @@ body,
 		box-shadow var(--t-fast) var(--ease),
 		transform var(--t-fast) var(--ease);
 }
-/* cards fade in on each page (opacity only: no layout or pointer offsets) */
-main .card,
+/* only lonely panels (errors, auth, empty) fade in: frequent screens do not replay motion on each visit */
+main .card:only-child,
 .box.card {
 	animation: lt-fade 320ms var(--ease) both;
-}
-main .card:nth-child(2) {
-	animation-delay: 60ms;
-}
-main .card:nth-child(3) {
-	animation-delay: 120ms;
-}
-main .card:nth-child(n + 4) {
-	animation-delay: 160ms;
 }
 /* phone: 48 dp hit areas (#101, G5). Visuals inside may stay smaller (::after hit-slop, e.g. StatusSquare). */
 @media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
@@ -605,7 +599,7 @@ main .card:nth-child(n + 4) {
 }
 /* phone: tabs switch with a fade-through instead; cards are just there (#90, G12) */
 @media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
-	main .card,
+	main .card:only-child,
 	.box.card {
 		animation: none;
 	}
@@ -692,6 +686,95 @@ main .card:nth-child(n + 4) {
 	}
 }
 
+/* ---- global feedback helpers (UX-79..85) ---- */
+/* press: scale property so it never fights an element's own transform */
+:where(button:not(:disabled), [role='menuitem'], a.btn):active:not(
+		.bh,
+		[draggable='true'],
+		.lt-lifted,
+		.fc *,
+		[type='range']
+	) {
+	scale: 0.97;
+	transition: scale 150ms var(--ease);
+}
+@keyframes lt-shake {
+	20% {
+		translate: -6px 0;
+	}
+	40% {
+		translate: 5px 0;
+	}
+	60% {
+		translate: -3px 0;
+	}
+	80% {
+		translate: 2px 0;
+	}
+}
+.shake {
+	animation: lt-shake 360ms var(--ease);
+}
+[aria-invalid='true'] {
+	border-color: var(--danger);
+}
+@keyframes lt-pulse {
+	50% {
+		opacity: 0.45;
+	}
+}
+.lt-skel {
+	background: var(--rule);
+	border-radius: 8px;
+	min-height: 1em;
+	animation: lt-pulse 1.2s ease-in-out infinite;
+}
+.lt-enter {
+	animation: lt-rise 200ms var(--ease) both;
+}
+/* menus and popovers pop in on mount only; sheets and dialogs are not listed */
+.slash,
+.link,
+.pop,
+.menu,
+.pmenu,
+.cmenu,
+[role='menu']:not(.sheetmenu),
+[role='listbox'] {
+	/* opacity + translate only: no scale (hit-size checks measure mid-entrance), no transform (menus position with it) */
+	animation: lt-menu 140ms var(--ease);
+}
+@keyframes lt-menu {
+	from {
+		opacity: 0;
+		translate: 0 -4px;
+	}
+}
+.sheet [role='menu'],
+.sheet [role='listbox'] {
+	animation: none;
+}
+h1,
+h2,
+h3 {
+	text-wrap: balance;
+}
+p,
+li {
+	text-wrap: pretty;
+}
+a {
+	text-underline-offset: 0.2em;
+}
+.card h3 {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+[id] {
+	scroll-margin-top: 64px;
+}
 @media (prefers-reduced-motion: reduce) {
 	*,
 	::before,

@@ -4,13 +4,14 @@
 // desktop wording; on a view-only share neither Make template nor the template row is offered while the
 // shared template still shows its pill. No builder test was opened.
 import { expect, test, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import { HINTS, bottomBar, expectTargets48, expectTappable, noDesktopHints, setHints } from './helpers';
 
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1'; // a desktop reset in the same run must not block this file
 const PREFIX = 'Blind22 ';
-const PILL = "Template · edits don't change pages made from it";
-const EMPTY = 'No templates yet. Use ⋯ › Make template on any page.';
+const PILL = "This is a template. Changing it won't change pages already made from it.";
+const EMPTY = 'No templates yet. Open a page, then choose ⋯ › Save as template.';
 
 let page: Page;
 let partner: Page;
@@ -44,15 +45,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -151,7 +144,7 @@ test('C10 phone: Make template / Stop being a template is a ≥ 48 dp page actio
 	await expect(page.getByLabel('Page title')).toHaveValue(PREFIX + 'C10 row');
 
 	await pageMenuButton().click();
-	const row = menuRow(page, 'Make template');
+	const row = menuRow(page, 'Save as template');
 	await expect(row).toBeVisible();
 	const box = (await row.boundingBox())!;
 	expect(Math.round(box.height)).toBeGreaterThanOrEqual(48);
@@ -165,12 +158,12 @@ test('C10 phone: Make template / Stop being a template is a ≥ 48 dp page actio
 	await row.click();
 	expect((await done).status()).toBe(200);
 	await expect(page.getByText(PILL, { exact: true })).toBeVisible();
-	await expect(page.locator('.toast')).toContainText('Made template');
+	await expect(page.locator('.toast')).toContainText('Saved as template');
 	await expectTargets48(page);
 	await noDesktopHints(page);
 
 	await pageMenuButton().click();
-	const stop = menuRow(page, 'Stop being a template');
+	const stop = menuRow(page, 'Turn back into a page');
 	await expect(stop).toBeVisible();
 	expect(Math.round((await stop.boundingBox())!.height)).toBeGreaterThanOrEqual(48);
 	await stop.click();
@@ -221,9 +214,9 @@ test('C10 phone: the Add sheet Page tab lists Blank page and my templates at ≥
 	const plain = await makePage(PREFIX + 'C10 back');
 	await page.goto(`/pages/${plain.id}`);
 	await pageMenuButton().click();
-	await expect(menuRow(page, 'Make template')).toBeVisible();
+	await expect(menuRow(page, 'Save as template')).toBeVisible();
 	await page.goBack();
-	await expect(menuRow(page, 'Make template')).toBeHidden();
+	await expect(menuRow(page, 'Save as template')).toBeHidden();
 	await expect(page).toHaveURL(new RegExp(`/pages/${plain.id}$`));
 });
 
@@ -240,7 +233,7 @@ test('C10 phone: on a view-only share no Make template row and no template entry
 	await expect(partner.getByText(PILL, { exact: true })).toBeVisible();
 	await pageMenuButton(partner).click();
 	await expect(menuRow(partner, 'Duplicate')).toBeVisible();
-	await expect(menuRow(partner, /Make template|Stop being a template/)).toHaveCount(0);
+	await expect(menuRow(partner, /Save as template|Turn back into a page/)).toHaveCount(0);
 	await noDesktopHints(partner);
 	await expectTargets48(partner);
 	await dialog(partner, 'Page actions').getByRole('button', { name: 'Close' }).click();

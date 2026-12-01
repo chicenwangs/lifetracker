@@ -1,6 +1,7 @@
 // Blind tests for card 06 "print week", from its Done-when lines only (desktop project): C1–C8.
 // The builder's tests were not opened. Card: sprint/v4/cards/06-print-week.md.
 import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
+import { tryLogin } from '../signin';
 import Database from 'better-sqlite3';
 import { join } from 'node:path';
 
@@ -8,8 +9,6 @@ const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1'; // flow.spec.ts resets jeremy's password earlier
 const PREFIX = 'Blind06';
 const A4 = { width: 1123, height: 794 };
-
-type PrintWindow = Window & { printCalls?: number };
 
 let page: Page;
 const madeItems: string[] = [];
@@ -23,15 +22,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -194,30 +185,19 @@ test.afterEach(async () => {
 	await cleanUp();
 });
 
-test('C1 the desktop week bar ⋯ has exactly one item, Print week, and choosing it calls window.print()', async () => {
+test('C1 the desktop week bar ⋯ has one item, Print…, and the print page crops hours to the entries', async () => {
 	const today = await klToday();
 	await makeItem({ title: `${PREFIX} C1 chip`, date: today, type: 'Work' });
 	await page.goto(weekPath(today));
-
-	const trigger = page.getByRole('button', { name: 'Week menu' });
-	await expect(trigger).toBeVisible();
-	await expect(trigger).toHaveText('⋯');
-	await trigger.click();
-
+	await page.getByRole('button', { name: 'Week menu' }).click();
 	const menu = page.getByRole('menu');
-	await expect(menu).toBeVisible();
 	await expect(menu.getByRole('menuitem')).toHaveCount(1);
-	await expect(menu.getByRole('menuitem')).toHaveText('Print week');
-
-	await page.evaluate(() => {
-		(window as PrintWindow).printCalls = 0;
-		window.print = () => {
-			(window as PrintWindow).printCalls = ((window as PrintWindow).printCalls ?? 0) + 1;
-		};
-	});
-	await menu.getByRole('menuitem', { name: 'Print week' }).click();
-	await expect.poll(() => page.evaluate(() => (window as PrintWindow).printCalls)).toBe(1);
-	await expect(menu).toHaveCount(0);
+	await expect(menu.getByRole('menuitem')).toHaveText('Print…');
+	await menu.getByRole('menuitem').click();
+	await expect(page).toHaveURL(/\/print\?/);
+	// the note names the cropped hours
+	await expect(page.getByRole('group', { name: 'Print range' })).toContainText(/hours \d{2}:00–\d{2}:00/);
+	await expect(page.locator('section.sheet .ad').first()).toBeVisible();
 });
 
 test('C2 no ⋯ or Print week entry at phone width, and the on-screen week is unchanged', async () => {
@@ -398,7 +378,8 @@ test('C7 outside print nothing changes: no mutation or undo entry, desktop and p
 	page.on('request', onRequest);
 	await trigger.click();
 	await expect(page.getByRole('menu').getByRole('menuitem')).toHaveCount(1);
-	await page.getByRole('menuitem', { name: 'Print week' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Print…' })).toBeVisible(); // a link: opening the print page writes nothing
+	await page.keyboard.press('Escape');
 	await page.waitForTimeout(500); // a fire-and-forget request would show up by now
 	page.off('request', onRequest);
 	expect(writes).toEqual([]);

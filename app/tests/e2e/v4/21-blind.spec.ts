@@ -6,6 +6,7 @@
 // C8 (loading, empty, error + Retry, offline), C9 (Open full graph + the full graph's Around scope),
 // C11 (read-only: no journal, no toast). No builder test was opened.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import Database from 'better-sqlite3';
 import { inflateSync } from 'node:zlib';
 import { join } from 'node:path';
@@ -83,15 +84,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -273,7 +266,7 @@ async function openPageMenu(p: Page = page) {
 }
 async function openLocalGraph(p: Page = page) {
 	const menu = await openPageMenu(p);
-	await menu.getByRole('menuitem', { name: 'Local graph' }).click();
+	await menu.getByRole('menuitem', { name: 'Show links around this page' }).click();
 	await expect(localDialog(p)).toBeVisible();
 	return localDialog(p);
 }
@@ -343,14 +336,14 @@ test('C1 desktop: Local graph sits in the second menu group, is offered archived
 	await page.goto(`/pages/${mine.id}`);
 	await openPageMenu();
 	const menu = pageMenu();
-	await expect(menu.getByRole('menuitem', { name: 'Local graph' })).toBeVisible();
+	await expect(menu.getByRole('menuitem', { name: 'Show links around this page' })).toBeVisible();
 	// group order (DESIGN line 99): the first rule, then Duplicate, then Local graph, then Copy link
 	const order = await menu.evaluate((m) =>
 		Array.from(m.children).map((el) => (el.classList.contains('rule') ? '|' : (el.textContent ?? '').trim())),
 	);
 	const rule = order.indexOf('|');
 	const duplicate = order.indexOf('Duplicate');
-	const local = order.indexOf('Local graph');
+	const local = order.indexOf('Show links around this page');
 	const copy = order.indexOf('Copy link');
 	expect(rule, JSON.stringify(order)).toBeGreaterThanOrEqual(0);
 	expect(duplicate, JSON.stringify(order)).toBeGreaterThan(rule);
@@ -358,7 +351,7 @@ test('C1 desktop: Local graph sits in the second menu group, is offered archived
 	expect(copy, JSON.stringify(order)).toBeGreaterThan(local);
 
 	// it opens the dialog (read-only) and closes again
-	await menu.getByRole('menuitem', { name: 'Local graph' }).click();
+	await menu.getByRole('menuitem', { name: 'Show links around this page' }).click();
 	await expect(localDialog()).toBeVisible();
 	await closeLocal();
 
@@ -366,10 +359,10 @@ test('C1 desktop: Local graph sits in the second menu group, is offered archived
 	const archived = await makePage(PREFIX + 'C1 archived page');
 	expect((await api(page, 'POST', `/api/pages/${archived.id}/archive`)).status).toBeLessThan(400);
 	await page.goto(`/pages/${archived.id}`);
-	await expect(page.getByText(/Archived .* Restore/)).toBeVisible();
+	await expect(page.getByText(/Archived. Hidden from the page list/)).toBeVisible();
 	await openPageMenu();
-	await expect(pageMenu().getByRole('menuitem', { name: 'Local graph' })).toBeVisible();
-	await pageMenu().getByRole('menuitem', { name: 'Local graph' }).click();
+	await expect(pageMenu().getByRole('menuitem', { name: 'Show links around this page' })).toBeVisible();
+	await pageMenu().getByRole('menuitem', { name: 'Show links around this page' }).click();
 	await expect(localDialog()).toBeVisible();
 	await closeLocal();
 
@@ -385,7 +378,7 @@ test('C1 desktop: Local graph sits in the second menu group, is offered archived
 	await page.goto(`/pages/${shared.id}`);
 	await expect(page.getByText('Shared with you · view only')).toBeVisible();
 	await openPageMenu();
-	await expect(pageMenu().getByRole('menuitem', { name: 'Local graph' })).toBeVisible();
+	await expect(pageMenu().getByRole('menuitem', { name: 'Show links around this page' })).toBeVisible();
 
 	// a page id I cannot see stays a 404 for the page and for the endpoint
 	const res = await page.goto(`/pages/${privatePage.id}`);
@@ -638,8 +631,9 @@ test('C8 desktop: loading is a right-sized placeholder with no spinner, empty sh
 	const empty = await makePage(PREFIX + 'C8 no links');
 	await page.goto(`/pages/${empty.id}`);
 	await openLocalGraph();
-	await expect(localDialog()).toContainText('No links yet. Link this page from another page with');
-	await expect(localDialog().locator('code')).toHaveText('[[]]');
+	await expect(localDialog()).toContainText(
+		'No links yet. In another page, type [[ and pick this page to link it here.',
+	);
 	await expect(localDialog().locator('.canvas')).toHaveCount(0);
 	await closeLocal();
 
@@ -714,7 +708,7 @@ test('C9 desktop: Open full graph goes to /pages/graph and closes the dialog; th
 	await expect(selected).toBeVisible();
 	await expect(selected.locator('b')).toHaveText(z.title);
 	await expect(page.getByLabel('Scope')).toBeEnabled();
-	await page.getByLabel('Scope').selectOption({ label: `Around ${z.title}` });
+	await page.getByLabel('Scope').selectOption({ label: `Only near ${z.title}` });
 	await page.getByRole('button', { name: 'Show as list instead' }).click();
 	const list = page.getByRole('list', { name: 'Pages and their links' });
 	await expect(list.locator('li')).toHaveCount(2);

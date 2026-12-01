@@ -3,6 +3,7 @@
 // an empty-day click creating the record (with Undo and one record per double click), the 220 px No date rail,
 // filter/sort, no planner leaks, and the states in both themes.
 import { expect, test, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const PASSWORDS = [PW, 'reset pass phrase 1'];
@@ -17,13 +18,7 @@ async function signIn(page: Page) {
 		await page.fill('#cp', PW);
 		await page.click('button[type=submit]');
 	} else if (page.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await page.fill('#u', 'jeremy');
-			await page.fill('#p', pw);
-			await page.click('button[type=submit]');
-			await page.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!page.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	const skip = page.getByRole('button', { name: 'Skip tour' });
@@ -142,7 +137,7 @@ test('C1 Calendar in the + picker; view_type round trips; ⚙ Date property list
 	const f = await mkDb(page, [['Dated', `${ym}-10`]]);
 	await page.goto(`/pages/${f.pageId}`);
 	await tab(page, 'Table').click();
-	await page.getByRole('button', { name: 'New view' }).click();
+	await page.getByRole('button', { name: '+ Add view' }).click();
 	const pick = page.getByRole('group', { name: 'New view' });
 	expect(await pick.locator('.types button').allInnerTexts()).toEqual([
 		'Table',
@@ -230,7 +225,7 @@ test('C3 a chip on its stored day; a record from another month shows nothing', a
 	await expect(page.getByText('Undated', { exact: true })).toHaveCount(1); // the No date rail only
 });
 
-test('C4/C9 an empty-day click creates the record there (not opened); Undo deletes it; a double click makes one', async ({
+test('C4/C9 the corner + of a day creates the record there (not opened); Undo deletes it; a double click makes one', async ({
 	page,
 }) => {
 	const ym = todayKL().slice(0, 7);
@@ -274,11 +269,17 @@ test('C4/C9 an empty-day click creates the record there (not opened); Undo delet
 	expect(all.filter((r) => r.values[f.day] === day)).toHaveLength(1);
 	// a double click is one record (wait out the 400 ms same-day guard of the previous click first)
 	await page.waitForTimeout(450);
-	await cell(page, dbl).dblclick({ position: { x: 6, y: 6 } });
+	await cell(page, dbl).locator('.newday').dblclick(); // owner review: only the corner + creates
 	await expect(toast(page, 'Created')).toBeVisible();
 	await expect(cell(page, dbl).locator('.chip')).toHaveCount(1);
 	all = await rows(page, f.dbId);
 	expect(all.filter((r) => r.values[f.day] === dbl)).toHaveLength(1);
+	// a plain click on a day's empty space creates nothing (owner review: it used to)
+	const plain = `${ym}-18`;
+	const n = all.length;
+	await cell(page, plain).click({ position: { x: 8, y: 40 } });
+	await page.waitForTimeout(500);
+	expect((await rows(page, f.dbId)).length).toBe(n);
 });
 
 test('C4 an out-of-month day cannot create a record (no chip could ever show it)', async ({ page }) => {
@@ -413,9 +414,7 @@ test('C8 the view filter and sort decide chips and the No date count', async ({ 
 	await expect(cell(page, `${ym}-10`).locator('.chip')).toHaveText(['Alpha', 'Beta']);
 });
 
-test('C11 no date property: the empty state and Add a date property opens the + Property flow', async ({
-	page,
-}) => {
+test('C11 no date property: the empty state and Add a Date column adds it in one click', async ({ page }) => {
 	const title = `Cal bare ${stamp()}`;
 	const r = await api(page, 'POST', '/api/databases', { title });
 	const { id: dbId, pageId } = (r.j as { database: { id: string; pageId: string } }).database;
@@ -423,13 +422,9 @@ test('C11 no date property: the empty state and Add a date property opens the + 
 	expect(v.s).toBe(201);
 	await page.goto(`/pages/${pageId}`);
 	await tab(page, 'Calendar').click();
-	await expect(page.getByText('Calendar needs a date property.')).toBeVisible();
+	await expect(page.getByText('A calendar needs a column with dates.')).toBeVisible();
 	await expect(page.locator('.cal')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Add a date property' }).click();
-	const add = page.getByRole('group', { name: 'Add property' });
-	await expect(add).toBeVisible();
-	await add.getByLabel('Property name').fill('Done on');
-	await add.getByRole('button', { name: '▦ Date' }).click();
+	await page.getByRole('button', { name: 'Add a Date column' }).click();
 	await expect(page.locator('.cal .grid')).toBeVisible();
 });
 
@@ -537,7 +532,7 @@ test('C11 a view-only share: no day create, chips open only, the settings are re
 		await expect(cal.locator('.grid')).toBeVisible();
 		await expect(cal.locator('.newday')).toHaveCount(0); // no create
 		await expect(them.p.getByRole('button', { name: 'New record', exact: true })).toHaveCount(0);
-		await expect(them.p.getByRole('button', { name: 'New view' })).toHaveCount(0);
+		await expect(them.p.getByRole('button', { name: '+ Add view' })).toHaveCount(0);
 		// chips open only: the existing record page opens with read-only values
 		await cal.locator(`.cell[data-day="${ym}-10"] .chip`).click();
 		await expect(them.p).toHaveURL(new RegExp(`/pages/${rec.pageId}$`));

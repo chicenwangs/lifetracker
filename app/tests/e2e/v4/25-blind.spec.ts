@@ -7,6 +7,7 @@
 // filtered-out set keeps the line and the pill), C9 (loading, unavailable, offline, read-only share), C10
 // (tokens in both themes), C11 (view settings write no undo entry and no toast). No builder test was opened.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import Database from 'better-sqlite3';
 import { join } from 'node:path';
 
@@ -45,15 +46,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -251,7 +244,7 @@ test('C1 desktop: + offers Gallery, the view stores view_type gallery, ⚙ shows
 	await openDb(f.pageId);
 
 	// card 23's + picker, widened by card 25
-	await page.getByRole('button', { name: 'New view' }).click();
+	await page.getByRole('button', { name: '+ Add view' }).click();
 	const panel = page.getByRole('group', { name: 'New view' });
 	await expect(panel).toBeVisible();
 	expect(await panel.locator('.types button').allInnerTexts()).toEqual([
@@ -482,7 +475,9 @@ test('C7 desktop: no records shows No records yet. + New record; an all-filtered
 	await addGallery(f.dbId);
 	await openDb(f.pageId);
 	await openGallery();
-	await expect(page.getByText('No records yet.', { exact: true })).toBeVisible();
+	await expect(
+		page.getByText('No cards yet. Use New (top right) to add one.', { exact: true }),
+	).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New record' })).toBeVisible();
 
 	// one record, then a filter that excludes it
@@ -494,7 +489,9 @@ test('C7 desktop: no records shows No records yet. + New record; an all-filtered
 	await page.getByLabel('Filter value').fill('nothing matches this');
 	await page.getByRole('button', { name: 'Add filter' }).click();
 	await expect(cards()).toHaveCount(0);
-	await expect(page.getByText('No records yet.', { exact: true })).toBeVisible();
+	await expect(
+		page.getByText('No cards yet. Use New (top right) to add one.', { exact: true }),
+	).toBeVisible();
 	await expect(page.getByRole('button', { name: /^Remove filter: .*nothing matches this/ })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New record' })).toBeVisible();
 });
@@ -518,7 +515,7 @@ test('C9 desktop: loading / unavailable / offline / read-only each show the desi
 		await route.continue();
 	});
 	await page.goto(`/pages/${f.pageId}`);
-	await expect(page.getByText('Loading database…', { exact: true })).toBeVisible();
+	await expect(page.getByText('Loading database…', { exact: true })).toBeAttached();
 	release();
 	await expect(page.locator('section.dbv')).toBeVisible();
 	await page.unroute(match);

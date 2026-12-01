@@ -1,16 +1,26 @@
 // Planner blocks. Instants UTC Z. Scoped to calendars `me` owns.
-import { and, asc, eq, gt, inArray, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '../db';
-import { blocks, items } from '../schema';
+import { db, handle } from '../db';
+import { blocks, calendars, items, users } from '../schema';
 import { newId } from '../crypto';
 import { bad, notFound } from '../http';
 import { zIsoZ, zId, zStatus, zType } from '../validate';
 import * as calendarsRepo from './calendars';
 import * as itemsRepo from './items';
 import * as itemTypesRepo from './itemtypes';
-import { durationMin, isoPlus, nowUtcIso } from '$lib/time';
+import { addDays, DEFAULT_TZ, durationMin, isoPlus, localToUtc, nowUtcIso, utcToLocal } from '$lib/time';
 import { nextStatus, type BlockDTO, type ItemType } from '$lib/types';
+import {
+	countBefore,
+	expandRRule,
+	formatRRule,
+	parseExdates,
+	parseRRule,
+	retargetRRule,
+	splitOccId,
+	withUntil,
+} from '$lib/rrule';
 
 export type BlockRow = typeof blocks.$inferSelect;
 const live = isNull(blocks.deletedAt);
@@ -29,51 +39,103 @@ export function toDTO(b: BlockRow, itemType: ItemType | null = null): BlockDTO {
 		itemId: b.itemId,
 		itemType,
 		editable: true,
+		rrule: b.rrule,
+		seriesId: b.rrule ? splitOccId(b.id).id : null,
 	};
+}
+
+// ---------- repeating blocks (owner timetable, 2026-12-01): the series row is the first occurrence ----------
+
+/** the calendar owner's zone: a weekly 15:00 class stays 15:00 on the wall clock across DST */
+function tzOf(calendarId: string): string {
+	return (
+		db()
+			.select({ tz: users.timezone })
+			.from(calendars)
+			.innerJoin(users, eq(users.id, calendars.ownerId))
+			.where(eq(calendars.id, calendarId))
+			.get()?.tz ?? DEFAULT_TZ
+	);
+}
+
+/** one occurrence of a series as a row: id `blk@YYYY-MM-DD` (owner-local start date), its own start/end */
+function occurrenceRow(b: BlockRow, occDate: string, tz: string): BlockRow {
+	const start = localToUtc(occDate, utcToLocal(b.startAt, tz).minutes, tz);
+	return { ...b, id: `${b.id}@${occDate}`, startAt: start, endAt: isoPlus(start, durationMin(b.startAt, b.endAt) * 60_000) };
+} // prettier-ignore
+
+/** a series' occurrences overlapping [fromZ, toZ) */
+function expand(b: BlockRow, tz: string, fromZ: string, toZ: string): BlockRow[] {
+	if (!b.rrule) return [b];
+	const first = utcToLocal(b.startAt, tz).date;
+	// a block may run up to 7 days, so start looking a week early; +1 day covers the zone offset
+	const from = addDays(utcToLocal(fromZ, tz).date, -8);
+	const to = addDays(utcToLocal(toZ, tz).date, 1);
+	return expandRRule(first, b.rrule, parseExdates(b.exdates), from, to)
+		.map((d) => occurrenceRow(b, d, tz))
+		.filter((o) => o.startAt < toZ && o.endAt > fromZ);
+}
+
+/** live rows overlapping [fromZ, toZ), repeats expanded, plus the linked item's fields */
+function rowsInRange(calendarId: string, fromZ: string, toZ: string) {
+	const sel = {
+		b: blocks,
+		itemType: items.type,
+		itemPrivate: items.private,
+		itemTitle: items.title,
+		itemId: items.id,
+		itemParent: items.parentId,
+	};
+	const join = and(eq(items.id, blocks.itemId), isNull(items.deletedAt));
+	const plain = db()
+		.select(sel)
+		.from(blocks)
+		.leftJoin(items, join)
+		.where(
+			and(
+				eq(blocks.calendarId, calendarId),
+				live,
+				isNull(blocks.rrule),
+				lt(blocks.startAt, toZ),
+				gt(blocks.endAt, fromZ),
+			),
+		) // prettier-ignore
+		.all();
+	const series = db()
+		.select(sel)
+		.from(blocks)
+		.leftJoin(items, join)
+		.where(and(eq(blocks.calendarId, calendarId), live, isNotNull(blocks.rrule), lt(blocks.startAt, toZ)))
+		.all();
+	const tz = series.length ? tzOf(calendarId) : DEFAULT_TZ;
+	const out = [...plain];
+	for (const r of series) for (const b of expand(r.b, tz, fromZ, toZ)) out.push({ ...r, b });
+	return out.sort((x, y) => (x.b.startAt < y.b.startAt ? -1 : x.b.startAt > y.b.startAt ? 1 : 0));
 }
 
 /** blocks overlapping [fromZ, toZ) with linked item type */
 export function inRange(calendarId: string, fromZ: string, toZ: string): BlockDTO[] {
-	return db()
-		.select({ b: blocks, itemType: items.type })
-		.from(blocks)
-		.leftJoin(items, and(eq(items.id, blocks.itemId), isNull(items.deletedAt)))
-		.where(and(eq(blocks.calendarId, calendarId), live, lt(blocks.startAt, toZ), gt(blocks.endAt, fromZ)))
-		.orderBy(asc(blocks.startAt))
-		.all()
-		.map((r) => toDTO(r.b, r.itemType));
+	return rowsInRange(calendarId, fromZ, toZ).map((r) => toDTO(r.b, r.itemType));
 }
 
 /** for sharing filters: blocks in range + their linked item's type and private flag (null = unlinked/deleted) */
 export function inRangeForShare(calendarId: string, fromZ: string, toZ: string) {
-	return db()
-		.select({
-			b: blocks,
-			itemType: items.type,
-			itemPrivate: items.private,
-			itemTitle: items.title,
-			itemId: items.id,
-			itemParent: items.parentId,
-		})
-		.from(blocks)
-		.leftJoin(items, and(eq(items.id, blocks.itemId), isNull(items.deletedAt)))
-		.where(and(eq(blocks.calendarId, calendarId), live, lt(blocks.startAt, toZ), gt(blocks.endAt, fromZ)))
-		.orderBy(asc(blocks.startAt))
-		.all()
-		.map((r) => ({
-			block: toDTO(r.b, r.itemType),
-			// linked to an item we can't see (deleted) or a step: treat as private (Busy / hidden)
-			linked: r.b.itemId
-				? {
-						type: r.itemType,
-						title: r.itemTitle ?? '',
-						private: !r.itemId || !!r.itemPrivate || !!r.itemParent,
-					}
-				: null,
-		}));
+	return rowsInRange(calendarId, fromZ, toZ).map((r) => ({
+		block: toDTO(r.b, r.itemType),
+		// linked to an item we can't see (deleted) or a step: treat as private (Busy / hidden)
+		linked: r.b.itemId
+			? {
+					type: r.itemType,
+					title: r.itemTitle ?? '',
+					private: !r.itemId || !!r.itemPrivate || !!r.itemParent,
+				}
+			: null,
+	}));
 }
 
-export function getOwn(meId: string, id: string): BlockRow | undefined {
+/** `id` may be an occurrence (`blk@date`): the series row comes back */
+export function getOwn(meId: string, rawId: string): BlockRow | undefined {
+	const { id } = splitOccId(rawId);
 	const cals = myCalendarIds(meId);
 	if (!cals.length) return undefined;
 	return db()
@@ -115,6 +177,13 @@ function checkRange(s: string, e: string) {
 	if (durationMin(s, e) < 15) bad('block min 15 min');
 }
 
+/** a repeat rule in the items' subset (rrule.ts); null = no repeat */
+const zRule = z
+	.string()
+	.max(200)
+	.nullable()
+	.refine((r) => r === null || !!parseRRule(r), 'repeat rule not understood');
+
 export const blockCreateSchema = z
 	.object({
 		label: z.string().trim().min(1).max(200).optional(),
@@ -122,10 +191,14 @@ export const blockCreateSchema = z
 		startAt: zIsoZ,
 		endAt: zIsoZ.optional(),
 		itemId: zId('itm').nullable().default(null),
+		rrule: zRule.default(null),
 	})
 	.strict();
 
-export function create(meId: string, input: z.infer<typeof blockCreateSchema>): BlockRow {
+export function create(
+	meId: string,
+	input: Omit<z.infer<typeof blockCreateSchema>, 'rrule'> & { rrule?: string | null },
+): BlockRow {
 	itemTypesRepo.mustHave(meId, input.type);
 	let label = input.label;
 	if (input.itemId) {
@@ -149,6 +222,7 @@ export function create(meId: string, input: z.infer<typeof blockCreateSchema>): 
 			type: input.type,
 			startAt: input.startAt,
 			endAt,
+			rrule: input.rrule ?? null,
 			status: 'todo',
 			createdAt: now,
 			updatedAt: now,
@@ -180,14 +254,100 @@ export const blockPatchSchema = z
 		itemId: zId('itm').nullable(),
 		/** #105 offline edit timestamp (UTC Z): if server's updatedAt >= editedAt, server wins */
 		editedAt: zIsoZ,
+		rrule: zRule,
+		/** a repeating block's occurrence: 'this' detaches it, 'following' splits the series, 'all' edits the series */
+		scope: z.enum(['this', 'following', 'all']),
 	})
 	.partial()
 	.strict();
+export type BlockPatch = z.infer<typeof blockPatchSchema>;
 
-export function patch(meId: string, id: string, p: z.infer<typeof blockPatchSchema>): BlockRow {
+const ms = (iso: string) => Date.parse(iso);
+
+function addExdate(meId: string, cur: BlockRow, occDate: string, now: string) {
+	const ex = parseExdates(cur.exdates);
+	if (!ex.includes(occDate)) ex.push(occDate);
+	db().update(blocks).set({ exdates: ex.sort(), updatedAt: now, updatedBy: meId }).where(eq(blocks.id, cur.id)).run(); // prettier-ignore
+}
+
+/** the occurrence row of `occDate`, or 404 when the series has no such date */
+function mustOccur(cur: BlockRow, occDate: string, tz: string): BlockRow {
+	const first = utcToLocal(cur.startAt, tz).date;
+	if (!cur.rrule || !expandRRule(first, cur.rrule, [], occDate, addDays(occDate, 1)).includes(occDate))
+		notFound();
+	return occurrenceRow(cur, occDate, tz);
+}
+
+/** a block for one occurrence (or a new series from it), the patch applied; a move keeps the length */
+function single(meId: string, cur: BlockRow, occ: BlockRow, set: BlockPatch, rrule: string | null = null): BlockRow {
+	const startAt = set.startAt ?? occ.startAt;
+	const endAt = set.endAt ?? (set.startAt ? isoPlus(startAt, durationMin(occ.startAt, occ.endAt) * 60_000) : occ.endAt);
+	const made = create(meId, {
+		label: set.label ?? cur.label,
+		type: set.type !== undefined ? set.type : cur.type,
+		itemId: set.itemId !== undefined ? set.itemId : cur.itemId,
+		startAt,
+		endAt,
+		rrule,
+	});
+	if (set.status && set.status !== made.status)
+		db().update(blocks).set({ status: set.status }).where(eq(blocks.id, made.id)).run();
+	return mustOwn(meId, made.id);
+} // prettier-ignore
+
+export function patch(meId: string, rawId: string, p: BlockPatch): BlockRow {
+	const { id, occDate } = splitOccId(rawId);
 	const cur = mustOwn(meId, id);
-	const { editedAt, ...set } = p;
+	const { editedAt, scope, ...set } = p;
 	if (editedAt && cur.updatedAt > editedAt) return cur;
+	if (cur.rrule && occDate) {
+		const tz = tzOf(cur.calendarId);
+		const occ = mustOccur(cur, occDate, tz);
+		const first = utcToLocal(cur.startAt, tz).date;
+		// a tick or a drag of one date is about that date; a new rule is about the series
+		const eff = scope ?? (set.rrule !== undefined ? 'all' : 'this');
+		if (set.type !== undefined) itemTypesRepo.mustHave(meId, set.type);
+		if (eff === 'this')
+			return handle().sqlite.transaction(() => {
+				addExdate(meId, cur, occDate, nowUtcIso());
+				return single(meId, cur, occ, set, set.rrule ?? null);
+			})();
+		if (eff === 'following' && occDate > first)
+			return handle().sqlite.transaction(() => {
+				const rule = cur.rrule as string;
+				const r = parseRRule(rule);
+				// COUNT: the new series gets what is left of it
+				const left = r?.count ? formatRRule({ ...r, count: Math.max(1, r.count - countBefore(first, rule, occDate)) }) : rule; // prettier-ignore
+				db().update(blocks).set({ rrule: withUntil(rule, addDays(occDate, -1)), updatedAt: nowUtcIso(), updatedBy: meId }).where(eq(blocks.id, cur.id)).run(); // prettier-ignore
+				const moved = set.startAt ? utcToLocal(set.startAt, tz).date : occDate;
+				return single(
+					meId,
+					cur,
+					occ,
+					set,
+					set.rrule !== undefined ? set.rrule : retargetRRule(left, occDate, moved),
+				);
+			})();
+		// all (or following from the first date): move the series by what this occurrence moved
+		const dS = set.startAt ? ms(set.startAt) - ms(occ.startAt) : 0;
+		const dE = set.endAt ? ms(set.endAt) - ms(occ.endAt) : dS;
+		const next: BlockPatch = { ...set };
+		if (set.startAt || set.endAt) {
+			next.startAt = isoPlus(cur.startAt, dS);
+			next.endAt = isoPlus(cur.endAt, dE);
+			if (set.startAt && set.rrule === undefined) {
+				const moved = utcToLocal(set.startAt, tz).date;
+				if (moved !== occDate) next.rrule = retargetRRule(cur.rrule, occDate, moved);
+			}
+		}
+		return patchRow(meId, cur, next);
+	}
+	return patchRow(meId, cur, set);
+}
+
+function patchRow(meId: string, cur: BlockRow, p: Omit<BlockPatch, 'scope' | 'editedAt'>): BlockRow {
+	const id = cur.id;
+	const set = { ...p };
 	if (p.type !== undefined) itemTypesRepo.mustHave(meId, p.type);
 	const s = p.startAt ?? cur.startAt;
 	const e = p.endAt ?? cur.endAt;
@@ -204,16 +364,36 @@ export function patch(meId: string, id: string, p: z.infer<typeof blockPatchSche
 	return mustOwn(meId, id);
 }
 
-export function cycle(meId: string, id: string): BlockRow {
-	const cur = mustOwn(meId, id);
-	return patch(meId, id, { status: nextStatus(cur.status) });
+/** a repeating block's occurrence ticks on its own: the date detaches as a single block */
+export function cycle(meId: string, rawId: string): BlockRow {
+	const cur = mustOwn(meId, rawId);
+	return patch(meId, rawId, { status: nextStatus(cur.status) });
 }
 
-/** blocks: soft delete single (own batch so restore works) */
-export function softDelete(meId: string, id: string): { batch: string } {
-	mustOwn(meId, id);
-	const batch = newId('del');
+/** blocks: soft delete single (own batch so restore works). An occurrence: 'this' (default) skips the date,
+ *  'following' ends the series the day before, 'all' deletes the series. */
+export function softDelete(
+	meId: string,
+	rawId: string,
+	scope?: 'this' | 'following' | 'all',
+): { batch: string } {
+	const { id, occDate } = splitOccId(rawId);
+	const cur = mustOwn(meId, id);
 	const now = nowUtcIso();
+	if (cur.rrule && occDate && scope !== 'all') {
+		const tz = tzOf(cur.calendarId);
+		mustOccur(cur, occDate, tz);
+		const first = utcToLocal(cur.startAt, tz).date;
+		if (scope !== 'following') {
+			addExdate(meId, cur, occDate, now);
+			return { batch: '' };
+		}
+		if (occDate > first) {
+			db().update(blocks).set({ rrule: withUntil(cur.rrule, addDays(occDate, -1)), updatedAt: now, updatedBy: meId }).where(eq(blocks.id, id)).run(); // prettier-ignore
+			return { batch: '' };
+		}
+	}
+	const batch = newId('del');
 	db()
 		.update(blocks)
 		.set({ deletedAt: now, deletedBatch: batch, updatedAt: now })

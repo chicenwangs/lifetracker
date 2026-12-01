@@ -2,6 +2,7 @@
 // C1 (row, first On sends 07:30, server-rendered preview, Off), C2 (saves HH:MM / NULL), C11 (no undo),
 // C12 (error reverts, empty day says "Nothing on today."). No builder test was opened.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import Database from 'better-sqlite3';
 import { join } from 'node:path';
 
@@ -23,15 +24,7 @@ async function signIn(p: Page) {
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
 		// flow.spec.ts ends by resetting jeremy's password; try both so this file also runs after that one
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

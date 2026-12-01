@@ -151,8 +151,10 @@ describe('type starter pack', () => {
 		expect(mine).toEqual([{ owner_id: me, name: 'Class' }]);
 		for (const p of TYPE_PRESETS.slice(1)) preset(p.slug);
 		expect(itemTypes.list(me)).toHaveLength(MAX_TYPES);
+		// a full list frees a slot by deleting any type, a built-in included (owner 2026-12-01)
 		const work = itemTypes.list(me).find((t) => t.key === 'Work');
-		expect(() => itemTypes.remove(me, work?.id ?? '', null)).toThrow(/Built-in/);
+		itemTypes.remove(me, work?.id ?? '', null);
+		expect(itemTypes.list(me)).toHaveLength(MAX_TYPES - 1);
 	});
 
 	it('C11 a preset writes no undo entry (D-V4-11: Delete keeps its own)', () => {

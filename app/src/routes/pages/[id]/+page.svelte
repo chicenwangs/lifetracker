@@ -37,6 +37,7 @@
 	let localOpen = $state(false);
 	let importing = $state(false);
 	let exporting = $state(false);
+	let copied = $state(false);
 	let online = $state(true);
 	let mdExport = $state<string | null>(null);
 	let duping = $state(false);
@@ -163,6 +164,7 @@
 			const star = /filename\*=UTF-8''([^;]+)/i.exec(disp);
 			const plain = /filename="([^"]+)"/i.exec(disp);
 			const name = star ? decodeURIComponent(star[1] ?? '') : (plain?.[1] ?? `${pg.title || 'Untitled'}.md`);
+			showToast(`Exported "${name}"`);
 			const url = URL.createObjectURL(new Blob([body], { type: 'text/markdown;charset=utf-8' }));
 			const a = document.createElement('a');
 			a.href = url;
@@ -302,7 +304,7 @@
 			const r = await post<{ count: number; unpinned: number; undo: UndoRef }>(`/api/pages/${pg.id}/archive`);
 			await invalidateAll();
 			showToast(
-				`Archived${r.count > 1 ? ` with ${r.count - 1} subpages` : ''}${r.unpinned ? ' · removed from header pins' : ''}`,
+				`Archived${r.count > 1 ? ` with ${r.count - 1} subpages` : ''}${r.unpinned ? ' · removed from header pins' : ''}. Find it under Pages › Archive.`,
 				{
 					undo: async () => void ((await undoLast(r.undo.id)) && (await invalidateAll())),
 				},
@@ -364,7 +366,7 @@
 			const r = await post<{ unpinned: number; undo: UndoRef }>(`/api/pages/${pg.id}/template`, { on });
 			menu = false;
 			showToast(
-				`${on ? 'Made template' : 'Stopped being a template'}${r.unpinned ? ' · removed from header pins' : ''}`,
+				`${on ? 'Saved as template. Find it under New page › My templates.' : 'Turned back into a page'}${r.unpinned ? ' · removed from header pins' : ''}`,
 				{ undo: async () => void ((await undoLast(r.undo.id)) && (await invalidateAll())) },
 			);
 			await invalidateAll().catch(() => {}); // the server write is done; the toast must stay
@@ -406,7 +408,8 @@
 		try {
 			await post(`/api/pages/${pg.id}/move`, { parentId });
 			await invalidateAll();
-			showToast('Moved');
+			const dest = tree.find((n) => n.id === parentId)?.title;
+			showToast(parentId ? `Moved to "${dest || 'Untitled'}"` : 'Moved to top level');
 		} catch (e) {
 			showError(e);
 		}
@@ -440,11 +443,8 @@
 
 {#if pg.archived && mine}
 	<div class="arch" role="status">
-		Archived · it's out of the sidebar and search, links and the graph still work. <button
-			class="btn sm"
-			type="button"
-			onclick={restore}>Restore</button
-		>
+		<button class="btn sm" type="button" onclick={restore}>Restore</button>
+		Archived. Hidden from the page list and search. Links to it still work.
 	</div>
 {/if}
 
@@ -468,7 +468,12 @@
 				>{/if}
 		</span>
 		{#if mine && !pg.archived}
-			<button class="btn sm wide" type="button" aria-pressed={pg.pinned} title="Pin to header" onclick={pin}
+			<button
+				class="btn sm wide"
+				type="button"
+				aria-pressed={pg.pinned}
+				title="Pin to the top bar (up to 3)"
+				onclick={pin}
 				><svg
 					width="14"
 					height="14"
@@ -542,11 +547,11 @@
 						type="button"
 						disabled={templating}
 						onclick={() => flipTemplate(!pg.isTemplate)}
-						>{pg.isTemplate ? 'Stop being a template' : 'Make template'}</button
+						>{pg.isTemplate ? 'Turn back into a page' : 'Save as template'}</button
 					>
 				{/if}
 				<button role="menuitem" type="button" onclick={() => ((localOpen = true), (menu = false))}
-					>Local graph</button
+					>Show links around this page</button
 				>
 				<button
 					role="menuitem"
@@ -570,8 +575,12 @@
 					>
 				{/if}
 				{#if mine}
-					{#if !pg.archived}<button role="menuitem" type="button" onclick={archive}>Archive</button>{/if}
-					<button role="menuitem" type="button" class="danger" onclick={trash}>Delete…</button>
+					{#if !pg.archived}<button role="menuitem" type="button" title="Hide, but keep" onclick={archive}
+							>Archive</button
+						>{/if}
+					<button role="menuitem" type="button" class="danger" title="Deleted after 30 days" onclick={trash}
+						>Move to Trash</button
+					>
 				{/if}
 			{/snippet}
 			{#if menu}
@@ -602,10 +611,12 @@
 			/>
 		{/if}
 		{#if starterHint}
-			<p class="starterhint" role="status">This is a template copy. Rename it and start adding.</p>
+			<p class="starterhint lt-enter" role="status">
+				New page from a template. Give it a title, then edit freely.
+			</p>
 		{/if}
 		{#if pg.isTemplate}
-			<p class="tplpill">Template · edits don't change pages made from it</p>
+			<p class="tplpill">This is a template. Changing it won't change pages already made from it.</p>
 		{/if}
 		{#if pg.coverAttachmentId || coverBusy}
 			<!-- card 31 (D-V4-47): decorative banner, previous cover / --ground placeholder while uploading -->
@@ -640,31 +651,47 @@
 			</div>
 		{/if}
 		{#if pg.icon}<span class="picon" role="img" aria-label="Page icon">{pg.icon}</span>{/if}
+		<!-- owner review: icon, then a faint "Add icon · Add cover" row, then the title, all on the body's left edge -->
 		<div class="head">
-			<div class="iconwrap">
-				{#if canEdit}
-					<button
-						class="iconbtn"
-						class:empty={!pg.icon}
-						type="button"
-						bind:this={iconBtn}
-						aria-label={pg.icon ? `Page icon ${pg.icon}` : 'Add icon'}
-						aria-expanded={iconOpen}
-						onclick={() => (iconOpen = !iconOpen)}>{pg.icon ?? 'Add icon'}</button
-					>
-				{:else if pg.icon}
-					<span class="iconbtn shown" role="img" aria-label="Page icon">{pg.icon}</span>
-				{/if}
-			</div>
-			{#if canEdit && !phone && !pg.coverAttachmentId}
-				<button
-					class="coveradd"
-					type="button"
-					bind:this={coverBtn}
-					disabled={!online || coverBusy}
-					title={!online ? "You're offline" : undefined}
-					onclick={pickCover}>Add cover</button
-				>
+			{#if pg.icon}
+				<div class="iconwrap">
+					{#if canEdit}
+						<button
+							class="iconbtn"
+							type="button"
+							bind:this={iconBtn}
+							aria-label={`Page icon ${pg.icon}`}
+							aria-expanded={iconOpen}
+							onclick={() => (iconOpen = !iconOpen)}>{pg.icon}</button
+						>
+					{:else}
+						<span class="iconbtn shown" role="img" aria-label="Page icon">{pg.icon}</span>
+					{/if}
+				</div>
+			{/if}
+			{#if canEdit && !phone && (!pg.icon || !pg.coverAttachmentId)}
+				<div class="addrow">
+					{#if !pg.icon}
+						<button
+							class="iconbtn empty"
+							type="button"
+							bind:this={iconBtn}
+							aria-label="Add icon"
+							aria-expanded={iconOpen}
+							onclick={() => (iconOpen = !iconOpen)}>Add icon</button
+						>
+					{/if}
+					{#if !pg.coverAttachmentId}
+						<button
+							class="coveradd"
+							type="button"
+							bind:this={coverBtn}
+							disabled={!online || coverBusy}
+							title={!online ? "You're offline" : undefined}
+							onclick={pickCover}>Add cover</button
+						>
+					{/if}
+				</div>
 			{/if}
 			<input
 				class="title"
@@ -696,13 +723,18 @@
 					<button
 						class="btn primary"
 						type="button"
-						onclick={() => navigator.clipboard?.writeText(mdExport ?? '')}>Copy</button
+						onclick={() => {
+							navigator.clipboard?.writeText(mdExport ?? '');
+							copied = true;
+							setTimeout(() => (copied = false), 1500);
+						}}>{copied ? 'Copied' : 'Copy'}</button
 					>
 				</div>
 			</BottomSheet>
 		{/if}
 		{#if moving}
 			<div class="moveto">
+				<b class="mvh">Move this page</b>
 				<label
 					>Move "{pg.title || 'Untitled'}" inside
 					<select onchange={(e) => moveTo(e.currentTarget.value || null)}>
@@ -717,7 +749,9 @@
 		{/if}
 		{#if rec}
 			<div class="rec">
+				<p class="rowin">Row in {rec.dbTitle || 'database'}</p>
 				<a href="/pages/{rec.dbPageId}">← Back to {rec.dbTitle || 'database'}</a>
+				<h2 class="detl">Details</h2>
 				<dl>
 					{#each rec.props.filter((p) => p.type !== 'title') as p (p.id)}
 						<dt>{p.name}</dt>
@@ -749,7 +783,13 @@
 			<!-- card 20 (DESIGN §2.5): read-only, inline, nothing journaled -->
 			<section class="backl" aria-labelledby="bl-h">
 				<h2 id="bl-h">
-					<button class="bl-toggle" type="button" aria-expanded={blOpen} onclick={() => (blOpen = !blOpen)}>
+					<button
+						class="bl-toggle"
+						type="button"
+						title="Other pages that link here"
+						aria-expanded={blOpen}
+						onclick={() => (blOpen = !blOpen)}
+					>
 						Linked from ({backlinks.length})
 						<span class="chev" aria-hidden="true">{blOpen ? '▾' : '▸'}</span>
 					</button>
@@ -771,6 +811,8 @@
 					</ul>
 				{/if}
 			</section>
+		{:else if !rec}
+			<p class="nolinks">Nothing links here yet. Type [[ in another page to link to this one.</p>
 		{/if}
 	</div>
 </article>
@@ -850,6 +892,7 @@
 		flex: 1;
 		min-width: 0;
 		display: flex;
+		align-items: center;
 		gap: 6px;
 		flex-wrap: wrap;
 		font-size: 13px;
@@ -963,10 +1006,14 @@
 		color: var(--ink);
 		background: var(--hover);
 	}
+	/* the icon overlaps the cover's bottom edge; the row below it closes the gap the lift leaves */
 	.body.has-cover .iconwrap {
 		position: relative;
-		top: -28px;
+		margin-top: -28px;
 		z-index: 2;
+	}
+	.body.has-cover .head:not(:has(.iconwrap)) {
+		margin-top: 12px;
 	}
 	/* database pages need the room for columns (wireframe Database) */
 	.body:has(:global(section[data-db])) {
@@ -976,9 +1023,18 @@
 	.head {
 		position: relative;
 		display: flex;
-		align-items: center;
-		gap: 12px;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
 		margin: 0 0 12px;
+	}
+	.addrow {
+		display: flex;
+		gap: 4px;
+		margin-left: -6px; /* the buttons' own padding: text lines up with the title */
+	}
+	.title {
+		align-self: stretch;
 	}
 	.iconwrap {
 		flex: none;
@@ -1036,6 +1092,25 @@
 		outline: none;
 		background: transparent;
 		color: var(--ink);
+	}
+	.rowin,
+	.mvh {
+		margin: 0 0 4px;
+		font-size: 12px;
+		font-weight: 700;
+		color: var(--quiet);
+	}
+	.detl {
+		margin: 8px 0 0;
+		font-size: 12px;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--quiet);
+	}
+	.nolinks {
+		margin: 16px 0 0;
+		font-size: 12.5px;
+		color: var(--quiet);
 	}
 	.state {
 		font-size: 12px;
@@ -1185,6 +1260,10 @@
 		cursor: default;
 	}
 	.moveto {
+		flex-wrap: wrap;
+		padding: 10px 12px;
+		border: 1.5px solid var(--border);
+		border-radius: 10px;
 		display: flex;
 		gap: 8px;
 		align-items: center;

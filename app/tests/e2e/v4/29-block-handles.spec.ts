@@ -1,6 +1,7 @@
 // Card 29 (D-V4-45, DESIGN §2.8): top-level block handles — hover, the ⋮⋮ menu, drag + Alt+↑/↓ reorder,
 // Shift+click multi-select, multi delete/duplicate, Turn into and callout tones. Board D-P6.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import { longPress } from '../phone/helpers';
 
 const PW = 'good pass phrase';
@@ -14,13 +15,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -513,6 +508,7 @@ test('C8 a database block is atomic: one handle for the block, none inside it, a
 	// and its menu deletes it; the editor's own history brings it back
 	await handleAt(page, 0).click();
 	await blockMenu(page).getByRole('menuitem', { name: 'Delete' }).click();
+	await page.getByRole('button', { name: 'Remove' }).click(); // owner review: asks first
 	await expect(db).toHaveCount(0);
 	await page.keyboard.press('Control+z');
 	await expect(page.locator('.pm section[data-db]')).toHaveCount(1);
@@ -560,7 +556,7 @@ test('C11 an empty page shows its prompt and no handle; a view-only page renders
 	await page.goto(`/pages/${empty}`);
 	await expect(page.locator('.pm > p')).toHaveCount(1);
 	expect(await page.locator('.pm > p').evaluate((n) => getComputedStyle(n, '::before').content)).toContain(
-		'Type / to add a block',
+		'Write something, or type / for blocks',
 	);
 	await expect(page.locator('.gutter .bh')).toHaveCount(0);
 

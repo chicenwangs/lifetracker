@@ -1,7 +1,8 @@
 // Card 22 (D-V4-34, DESIGN §2.6, §3, boards D-P5 / D-P5b): page templates on desktop — the menu row directly
 // after Duplicate, the header pill, the tree/Recents exit with search staying open, New page ▾ (Blank page,
-// From template ▸, Put under), a copy titled "Untitled <name>" that the template never changes, and Undo.
+// My templates ▸, Put under), a copy titled "Untitled <name>" that the template never changes, and Undo.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
@@ -15,13 +16,7 @@ async function signIn(page: Page) {
 		await page.fill('#cp', PW);
 		await page.click('button[type=submit]');
 	} else if (page.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await page.fill('#u', 'jeremy');
-			await page.fill('#p', pw);
-			await page.click('button[type=submit]');
-			await page.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!page.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	const skip = page.getByRole('button', { name: 'Skip tour' });
@@ -64,9 +59,10 @@ const flag = async (page: Page, id: string, on: boolean) => {
 };
 const menu = (page: Page) => page.locator('.pagev .bar').getByRole('button', { name: 'Page menu' });
 const treeLinks = (page: Page) => page.getByRole('tree').getByRole('link');
-const pill = (page: Page) => page.getByText("Template · edits don't change pages made from it");
+const pill = (page: Page) =>
+	page.getByText("This is a template. Changing it won't change pages already made from it.");
 const flipRow = (page: Page) =>
-	page.getByRole('menuitem', { name: /^(Make template|Stop being a template)$/ });
+	page.getByRole('menuitem', { name: /^(Save as template|Turn back into a page)$/ });
 const newPage = (page: Page) => page.getByRole('button', { name: 'New page ▾', exact: true });
 
 /** a second account, the way the e2e suite makes one: invite-only for a moment, one code, then /signup */
@@ -105,7 +101,7 @@ test.afterEach(async ({ page }) => {
 });
 
 // first in the file: no test above makes a template, so this account has none (the run starts on a fresh DB)
-test('C4 New page ▾: Blank page first, then From template ▸; with none it says how to make one', async ({
+test('C4 New page ▾: Blank page first, then My templates ▸; with none it says how to make one', async ({
 	page,
 }) => {
 	await page.goto('/pages');
@@ -114,9 +110,11 @@ test('C4 New page ▾: Blank page first, then From template ▸; with none it sa
 	await expect(pop).toBeVisible();
 	const rows = await pop.getByRole('menuitem').allInnerTexts();
 	expect(rows[0]).toBe('Blank page');
-	expect(rows[1]).toBe('From template ▸');
-	await pop.getByRole('menuitem', { name: 'From template ▸' }).click();
-	await expect(pop.getByText('No templates yet. Use ⋯ › Make template on any page.')).toBeVisible();
+	expect(rows[1]).toBe('My templates ▸');
+	await pop.getByRole('menuitem', { name: 'My templates ▸' }).click();
+	await expect(
+		pop.getByText('No templates yet. Open a page, then choose ⋯ › Save as template.'),
+	).toBeVisible();
 	await page.screenshot({ path: 'test-results/v4-22-new-page-empty.png' });
 	// Blank page makes a page and opens it
 	await pop.getByRole('menuitem', { name: 'Blank page' }).click();
@@ -136,10 +134,10 @@ test('C3 Make template sits directly after Duplicate in the second group; the la
 	const names = (await page.getByRole('menuitem').allInnerTexts()).map((n) => n.trim());
 	const dup = names.indexOf('Duplicate');
 	expect(dup).toBeGreaterThanOrEqual(0);
-	expect(names[dup + 1]).toBe('Make template');
+	expect(names[dup + 1]).toBe('Save as template');
 	await expect(flipRow(page)).toBeEnabled();
-	await page.getByRole('menuitem', { name: 'Make template' }).click();
-	const toast = page.getByRole('status').filter({ hasText: 'Made template' });
+	await page.getByRole('menuitem', { name: 'Save as template' }).click();
+	const toast = page.getByRole('status').filter({ hasText: 'Saved as template' });
 	await expect(toast).toBeVisible();
 	await expect(toast).toContainText('removed from header pins'); // D-V4-34: pins go, and the toast says so
 	await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible();
@@ -150,12 +148,12 @@ test('C3 Make template sits directly after Duplicate in the second group; the la
 	// the menu now offers the inverse, in the same slot; a template has no reorder rows (card 22 review)
 	await menu(page).click();
 	const after = (await page.getByRole('menuitem').allInnerTexts()).map((n) => n.trim());
-	expect(after[after.indexOf('Duplicate') + 1]).toBe('Stop being a template');
+	expect(after[after.indexOf('Duplicate') + 1]).toBe('Turn back into a page');
 	await expect(page.getByRole('menuitem', { name: 'Duplicate' })).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'Move up' })).toHaveCount(0);
 	await expect(page.getByRole('menuitem', { name: 'Move down' })).toHaveCount(0);
-	await page.getByRole('menuitem', { name: 'Stop being a template' }).click();
-	await expect(page.getByRole('status').filter({ hasText: 'Stopped being a template' })).toBeVisible();
+	await page.getByRole('menuitem', { name: 'Turn back into a page' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Turned back into a page' })).toBeVisible();
 	await expect(pill(page)).toHaveCount(0);
 	// a reload keeps the flag off
 	await page.reload();
@@ -172,8 +170,8 @@ test('C2 Make template leaves the sidebar tree at once and on a fresh load; its 
 	await page.goto(`/pages/${id}`);
 	await expect(treeLinks(page).filter({ hasText: title })).toHaveCount(1);
 	await menu(page).click();
-	await page.getByRole('menuitem', { name: 'Make template' }).click();
-	await expect(page.getByRole('status').filter({ hasText: 'Made template' })).toBeVisible();
+	await page.getByRole('menuitem', { name: 'Save as template' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Saved as template' })).toBeVisible();
 	await expect(treeLinks(page).filter({ hasText: title })).toHaveCount(0);
 	// a fresh load's tree hides it too, and the child keeps its parent id (no top-level row)
 	await page.reload();
@@ -182,7 +180,7 @@ test('C2 Make template leaves the sidebar tree at once and on a fresh load; its 
 	await expect(treeLinks(page).filter({ hasText: kidTitle })).toHaveCount(0);
 });
 
-test('C5 From template ▸ creates "Untitled <name>" under the chosen Put under and opens it with the template content', async ({
+test('C5 My templates ▸ creates "Untitled <name>" under the chosen Put under and opens it with the template content', async ({
 	page,
 }) => {
 	const name = `Tpl c5 ${stamp()}`;
@@ -193,7 +191,7 @@ test('C5 From template ▸ creates "Untitled <name>" under the chosen Put under 
 	await page.goto('/pages');
 	await newPage(page).click();
 	const pop = page.getByRole('menu', { name: 'New page' });
-	await pop.getByRole('menuitem', { name: 'From template ▸' }).click();
+	await pop.getByRole('menuitem', { name: 'My templates ▸' }).click();
 	await pop.getByRole('menuitem', { name }).click();
 	await expect(pop.getByLabel('Put under')).toBeVisible();
 	await pop.getByLabel('Put under').selectOption(parent);
@@ -235,8 +233,8 @@ test('C9 Undo flips the flag back; Created from template · Undo trashes the cop
 	const id = await mkPage(page, name, [p('copy me')]);
 	await page.goto(`/pages/${id}`);
 	await menu(page).click();
-	await page.getByRole('menuitem', { name: 'Make template' }).click();
-	const flipToast = page.getByRole('status').filter({ hasText: 'Made template' });
+	await page.getByRole('menuitem', { name: 'Save as template' }).click();
+	const flipToast = page.getByRole('status').filter({ hasText: 'Saved as template' });
 	await expect(flipToast).toBeVisible();
 	await flipToast.getByRole('button', { name: 'Undo' }).click();
 	await expect(pill(page)).toHaveCount(0);
@@ -249,7 +247,7 @@ test('C9 Undo flips the flag back; Created from template · Undo trashes the cop
 	await page.goto('/pages');
 	await newPage(page).click();
 	const pop = page.getByRole('menu', { name: 'New page' });
-	await pop.getByRole('menuitem', { name: 'From template ▸' }).click();
+	await pop.getByRole('menuitem', { name: 'My templates ▸' }).click();
 	await pop.getByRole('menuitem', { name }).click();
 	await pop.getByRole('button', { name: 'Create' }).click();
 	await expect(page).toHaveURL(/\/pages\/pg_/);
@@ -279,7 +277,7 @@ test('C9 Created from template · Undo while the copy is open lands on a real pa
 	await page.goto('/pages');
 	await newPage(page).click();
 	const pop = page.getByRole('menu', { name: 'New page' });
-	await pop.getByRole('menuitem', { name: 'From template ▸' }).click();
+	await pop.getByRole('menuitem', { name: 'My templates ▸' }).click();
 	await pop.getByRole('menuitem', { name }).click();
 	await pop.getByRole('button', { name: 'Create' }).click();
 	await expect(page).toHaveURL(/\/pages\/pg_/);
@@ -334,14 +332,14 @@ test('C11 a double tap makes one change; a failed flip keeps the old flag; offli
 	await page.route(pred, slow);
 	await page.goto(`/pages/${id}`);
 	await menu(page).click();
-	const row = page.getByRole('menuitem', { name: 'Make template' });
+	const row = page.getByRole('menuitem', { name: 'Save as template' });
 	await row.evaluate((b) => ((b as HTMLButtonElement).click(), (b as HTMLButtonElement).click()));
 	await expect(row).toBeDisabled();
-	await expect(page.getByRole('status').filter({ hasText: 'Made template' })).toBeVisible();
+	await expect(page.getByRole('status').filter({ hasText: 'Saved as template' })).toBeVisible();
 	// one request: one Undo puts the flag back
 	await page
 		.getByRole('status')
-		.filter({ hasText: 'Made template' })
+		.filter({ hasText: 'Saved as template' })
 		.getByRole('button', { name: 'Undo' })
 		.click();
 	await expect(pill(page)).toHaveCount(0);
@@ -356,7 +354,7 @@ test('C11 a double tap makes one change; a failed flip keeps the old flag; offli
 	await page.route(pred, fail);
 	await page.reload();
 	await menu(page).click();
-	await page.getByRole('menuitem', { name: 'Make template' }).click();
+	await page.getByRole('menuitem', { name: 'Save as template' }).click();
 	await expect(page.getByRole('alert')).toContainText('Disk full');
 	await expect(pill(page)).toHaveCount(0);
 	expect(
@@ -366,12 +364,12 @@ test('C11 a double tap makes one change; a failed flip keeps the old flag; offli
 	// offline: the usual toast, nothing queued
 	await page.context().setOffline(true);
 	await menu(page).click();
-	await page.getByRole('menuitem', { name: 'Make template' }).click();
+	await page.getByRole('menuitem', { name: 'Save as template' }).click();
 	await expect(page.getByRole('alert')).toContainText("You're offline");
 	await page.context().setOffline(false);
 	await page.reload();
 	await menu(page).click();
-	await expect(page.getByRole('menuitem', { name: 'Make template' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Save as template' })).toBeVisible();
 	await expect(pill(page)).toHaveCount(0);
 });
 
@@ -413,9 +411,9 @@ test('C1 a page shared with me with an edit share is never offered Make template
 		await them.p.getByText('Shared with you').waitFor();
 		await menu(them.p).click();
 		await expect(them.p.getByRole('menuitem', { name: 'Duplicate' })).toBeVisible();
-		await expect(them.p.getByRole('menuitem', { name: /Make template|Stop being a template/ })).toHaveCount(
-			0,
-		);
+		await expect(
+			them.p.getByRole('menuitem', { name: /Save as template|Turn back into a page/ }),
+		).toHaveCount(0);
 		const r = await api(them.p, 'POST', `/api/pages/${id}/template`, { on: true });
 		expect(r.s).toBe(403);
 		// owner still can
@@ -423,17 +421,21 @@ test('C1 a page shared with me with an edit share is never offered Make template
 		// a template shared with me still shows its pill, still offers no flip
 		await page.goto('/pages');
 		await them.p.goto(`/pages/${id}`);
-		await expect(them.p.getByText("Template · edits don't change pages made from it")).toBeVisible();
+		await expect(
+			them.p.getByText("This is a template. Changing it won't change pages already made from it."),
+		).toBeVisible();
 		await menu(them.p).click();
-		await expect(them.p.getByRole('menuitem', { name: /Make template|Stop being a template/ })).toHaveCount(
-			0,
-		);
+		await expect(
+			them.p.getByRole('menuitem', { name: /Save as template|Turn back into a page/ }),
+		).toHaveCount(0);
 		// New page ▾ never lists someone else's template
 		await them.p.goto('/pages');
 		await newPage(them.p).click();
 		const pop = them.p.getByRole('menu', { name: 'New page' });
-		await pop.getByRole('menuitem', { name: 'From template ▸' }).click();
-		await expect(pop.getByText('No templates yet. Use ⋯ › Make template on any page.')).toBeVisible();
+		await pop.getByRole('menuitem', { name: 'My templates ▸' }).click();
+		await expect(
+			pop.getByText('No templates yet. Open a page, then choose ⋯ › Save as template.'),
+		).toBeVisible();
 	} finally {
 		await them.ctx.close();
 	}

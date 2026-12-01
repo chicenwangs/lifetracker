@@ -5,6 +5,7 @@
 // (toast Undo -> one Trash batch -> Restore), C10 (the Put under page shows the new tree; each page opens with its
 // content), C12 (Reading file…, zero content, an inline error, offline). No builder test was opened.
 import { expect, test, type Browser, type Locator, type Page, type Request } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1'; // flow.spec.ts may reset jeremy's password earlier in the run
@@ -79,15 +80,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -167,13 +160,13 @@ test('C1 desktop: page ⋯ has Import Markdown… as its own last group before A
 	// card 27's contract: Import Markdown… is in the last group before Archive/Delete, and Export Markdown is
 	// present too in its own group. That last group stays pinned; the positions of the rows above it are not,
 	// so future menu changes around them must not break card 27 (Copy link's group/position is not checked).
-	expect(labels.slice(-3)).toEqual(['Import Markdown…', 'Archive', 'Delete…']); // the last group stays pinned
-	for (const name of ['Copy link', 'Export Markdown', 'Import Markdown…', 'Archive', 'Delete…'])
+	expect(labels.slice(-3)).toEqual(['Import Markdown…', 'Archive', 'Move to Trash']); // the last group stays pinned
+	for (const name of ['Copy link', 'Export Markdown', 'Import Markdown…', 'Archive', 'Move to Trash'])
 		expect(labels, `the menu has ${name}`).toContain(name);
 	const at = (name: string) => labels.indexOf(name);
 	expect(at('Export Markdown')).toBeLessThan(at('Archive'));
 	expect(at('Import Markdown…')).toBeLessThan(at('Archive'));
-	expect(at('Archive')).toBeLessThan(at('Delete…'));
+	expect(at('Archive')).toBeLessThan(at('Move to Trash'));
 	for (const name of ['Export Markdown', 'Import Markdown…']) {
 		const r = menu.getByRole('menuitem', { name });
 		expect(await r.evaluate((el) => el.previousElementSibling?.getAttribute('role'))).toBe('separator');

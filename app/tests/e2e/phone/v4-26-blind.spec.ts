@@ -5,7 +5,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { bottomBar, expectTargets48, noDesktopHints, signIn } from './helpers';
 
-const HINT = 'This is a template copy. Rename it and start adding.';
+const HINT = 'New page from a template. Give it a title, then edit freely.';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -29,12 +29,12 @@ test('C10 phone: Add sheet Page tab lists the three starters at >= 48 dp, Back c
 	await sheet.getByRole('tab', { name: 'Page' }).click();
 
 	await expect(sheet.getByText('Starter templates', { exact: true })).toBeVisible();
-	const rows = ['Watch list', 'Workout log', 'Dev tracker'].map((name) =>
+	const rows = ['Collection', 'Log', 'Board'].map((name) =>
 		sheet.getByRole('button', { name: new RegExp(`^${name}`) }),
 	);
 	for (const [i, row] of rows.entries()) {
 		await expect(row).toBeVisible();
-		await expect(row).toContainText(['gallery', 'table + calendar', 'board'][i] as string);
+		await expect(row).toContainText(['books, films', 'habits, spending', 'tasks, applications'][i] as string);
 		const box = await row.boundingBox();
 		expect(box, `row ${i}`).not.toBeNull();
 		expect(Math.round(box!.height), `row ${i}`).toBeGreaterThanOrEqual(48);
@@ -56,12 +56,9 @@ test('C10 phone: Add sheet Page tab lists the three starters at >= 48 dp, Back c
 	// one row creates its page and opens it; the one-time hint and no desktop wording show there
 	await bottomBar(page).getByRole('button', { name: 'Add' }).click();
 	await page.getByRole('dialog', { name: 'Add' }).getByRole('tab', { name: 'Page' }).click();
-	await page
-		.getByRole('dialog', { name: 'Add' })
-		.getByRole('button', { name: /^Workout log/ })
-		.click();
+	await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: /^Log/ }).click();
 	await expect(page).toHaveURL(/\/pages\/[^/]+$/);
-	await expect(page.getByLabel('Page title')).toHaveValue('Workout log');
+	await expect(page.getByLabel('Page title')).toHaveValue('Log');
 	await expect(page.getByText(HINT)).toBeVisible();
 	await noDesktopHints(page);
 });

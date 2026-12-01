@@ -2,6 +2,7 @@
 // button and every menu row are 48 dp, the menu is the shared BottomSheet reached by tap, no desktop wording,
 // and Back closes the open sheet before leaving Settings. No builder test was opened.
 import { expect, test, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import { HINTS, noDesktopHints, setHints } from './helpers';
 
 const PW = 'good pass phrase';
@@ -17,15 +18,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [RESET_PW, PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [RESET_PW, PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

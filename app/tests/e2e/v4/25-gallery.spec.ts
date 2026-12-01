@@ -3,6 +3,7 @@
 // title + two asText chips, the card as the open control (click and Enter), filter/sort, the 500-row ask with
 // "Showing N of M", the empty/filtered-empty states, and loading/error/offline/read-only in both themes.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; a lone run has the setup password
@@ -16,13 +17,7 @@ async function signIn(page: Page) {
 		await page.fill('#cp', PW);
 		await page.click('button[type=submit]');
 	} else if (page.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await page.fill('#u', 'jeremy');
-			await page.fill('#p', pw);
-			await page.click('button[type=submit]');
-			await page.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!page.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	const skip = page.getByRole('button', { name: 'Skip tour' });
@@ -120,7 +115,7 @@ test('C1 Gallery in the + picker; view_type round trips; ⚙ has exactly Card si
 	const f = await mkDb(page, [['Dune', 'o0', 'Part two']]);
 	await page.goto(`/pages/${f.pageId}`);
 	await tab(page, 'Table').click();
-	await page.getByRole('button', { name: 'New view' }).click();
+	await page.getByRole('button', { name: '+ Add view' }).click();
 	const pick = page.getByRole('group', { name: 'New view' });
 	expect(await pick.locator('.types button').allInnerTexts()).toEqual([
 		'Table',
@@ -375,7 +370,7 @@ test('C7 empty: No records yet. + the toolbar New record; a filtered-empty view 
 	await page.getByLabel('Filter rule').selectOption('is_empty');
 	await page.getByRole('button', { name: 'Add filter' }).click();
 	await expect(cards(page)).toHaveCount(0);
-	await expect(page.getByText('No records yet.')).toBeVisible();
+	await expect(page.getByText('No cards yet.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Remove filter: Name is empty' }).click();
 	await expect(cards(page)).toHaveCount(1); // the pill really was removable
@@ -384,7 +379,7 @@ test('C7 empty: No records yet. + the toolbar New record; a filtered-empty view 
 	await mkGallery(page, empty, {});
 	await page.goto(`/pages/${empty.pageId}`);
 	await tab(page, 'Gallery').click();
-	await expect(page.getByText('No records yet.')).toBeVisible();
+	await expect(page.getByText('No cards yet.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
 	await expect(cards(page)).toHaveCount(0);
 });
@@ -450,7 +445,7 @@ test('C9 a view-only share: no New record, no settings write, cards open only', 
 		await them.p.getByRole('tab', { name: 'Gallery' }).click();
 		await expect(them.p.locator('.gal .gcard')).toHaveCount(1);
 		await expect(them.p.getByRole('button', { name: 'New record', exact: true })).toHaveCount(0);
-		await expect(them.p.getByRole('button', { name: 'New view' })).toHaveCount(0);
+		await expect(them.p.getByRole('button', { name: '+ Add view' })).toHaveCount(0);
 		// settings stay visible but read-only
 		await them.p.getByRole('button', { name: 'View settings' }).click();
 		await expect(them.p.getByLabel('Card size')).toBeDisabled();
@@ -556,7 +551,7 @@ test.describe('route-mocked states', () => {
 			new Promise((r) => setTimeout(r, 1200)).then(() => route.continue());
 		await page.route(dbPath, slow);
 		await page.goto(`/pages/${f.pageId}`);
-		await expect(page.getByText('Loading database…')).toBeVisible();
+		await expect(page.getByText('Loading database…')).toBeAttached(); // screen-reader status beside the skeleton (UX #533);
 		await expect(page.getByRole('table')).toBeVisible(); // the default Table view arrives
 		await page.unroute(dbPath, slow);
 		await tab(page, 'Gallery').click();

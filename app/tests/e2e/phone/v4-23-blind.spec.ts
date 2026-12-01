@@ -3,6 +3,7 @@
 // long press picks a card up, the card ⋯ sheet holds Move to, chips/cards/⋯ are ≥ 48 dp, no desktop wording
 // and Back closes the sheet before the page. No builder test was opened.
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import { HINTS, expectTappable, longPress, noDesktopHints, setHints, swipe } from './helpers';
 
 const PW = 'good pass phrase';
@@ -39,15 +40,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

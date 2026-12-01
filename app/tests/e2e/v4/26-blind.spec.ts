@@ -4,11 +4,12 @@
 // C7 (the hint shows once), C8 (no definition leaks into From template / find / tree / search, pages stay
 // independent), C9 (toast Undo -> Trash -> Restore), C11 (loading / error / offline). No builder test was opened.
 import { expect, test, type Browser, type Locator, type Page, type Request } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1'; // flow.spec.ts may reset jeremy's password earlier in the run
-const NAMES = ['Watch list', 'Workout log', 'Dev tracker'];
-const HINT = 'This is a template copy. Rename it and start adding.';
+const NAMES = ['Collection', 'Log', 'Board'];
+const HINT = 'New page from a template. Give it a title, then edit freely.';
 const STARTER_API = '**/api/pages/starter';
 
 let page: Page;
@@ -45,15 +46,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -70,7 +63,7 @@ const starterRow = (sub: Locator, name: string) =>
 async function openStarters() {
 	const menu = page.getByRole('menu', { name: 'New page' });
 	if (!(await menu.isVisible().catch(() => false))) await startButton().click();
-	const trigger = menu.getByRole('menuitem', { name: /Starter templates/ });
+	const trigger = menu.getByRole('menuitem', { name: /Ready-made templates/ });
 	if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
 	const sub = page.getByRole('menu', { name: 'Starter templates' });
 	await expect(sub).toBeVisible();
@@ -116,20 +109,17 @@ test('C1 desktop: New page lists Starter templates after From template, with exa
 	const labels = await menu
 		.getByRole('menuitem')
 		.evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()));
-	expect(labels).toEqual(['Blank page', 'From template ▸', 'Starter templates ▸']);
-	expect(labels.indexOf('Starter templates ▸')).toBeGreaterThan(labels.indexOf('From template ▸'));
+	expect(labels).toEqual(['Blank page', 'My templates ▸', 'Import Markdown…', 'Ready-made templates ▸']);
+	expect(labels.indexOf('Ready-made templates ▸')).toBeGreaterThan(labels.indexOf('My templates ▸'));
 
 	const sub = await openStarters();
 	const rows = sub.getByRole('menuitem');
-	await expect(rows).toHaveCount(3);
+	await expect(rows).toHaveCount(5);
 	const texts = await rows.evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()));
-	expect(texts).toHaveLength(3);
-	expect(texts[0]).toMatch(/^Watch list/);
-	expect(texts[0]).toContain('gallery');
-	expect(texts[1]).toMatch(/^Workout log/);
-	expect(texts[1]).toContain('table + calendar');
-	expect(texts[2]).toMatch(/^Dev tracker/);
-	expect(texts[2]).toContain('board');
+	expect(texts).toHaveLength(5);
+	expect(texts[0]).toMatch(/^Log/);
+	expect(texts[1]).toMatch(/^Board/);
+	expect(texts[2]).toMatch(/^Collection/);
 	for (const row of await rows.all()) {
 		const box = await row.boundingBox();
 		expect(box, await row.innerText()).not.toBeNull();
@@ -137,13 +127,13 @@ test('C1 desktop: New page lists Starter templates after From template, with exa
 	}
 });
 
-test('C2 desktop: tapping Watch list opens the page with the Gallery selected and Card shows = Status + Rating', async () => {
+test('C2 desktop: tapping Collection opens the page with the Gallery selected and Card shows = Status + Rating', async () => {
 	await page.goto('/pages');
-	const id = await tapStarter('Watch list');
+	const id = await tapStarter('Collection');
 	expect(new URL(page.url()).pathname).toBe(`/pages/${id}`);
 
 	await expect(page.getByRole('tab', { name: /Gallery/ })).toHaveAttribute('aria-selected', 'true');
-	await expect(page.getByText('No records yet.')).toBeVisible();
+	await expect(page.getByText('No cards yet.')).toBeVisible();
 
 	await page.getByRole('button', { name: 'View settings' }).click();
 	const settings = page.getByRole('group', { name: 'View settings' });
@@ -152,12 +142,12 @@ test('C2 desktop: tapping Watch list opens the page with the Gallery selected an
 	await expect(settings.getByLabel('Card shows 2').locator('option:checked')).toHaveText('Rating');
 });
 
-test('C3 desktop: tapping Workout log opens the table selected with the five columns and a Calendar view on Date that shows a dated record', async () => {
+test('C3 desktop: tapping Log opens the table selected with the five columns and a Calendar view on Date that shows a dated record', async () => {
 	await page.goto('/pages');
-	await tapStarter('Workout log');
+	await tapStarter('Log');
 
 	await expect(page.getByRole('tab', { name: /Table/ })).toHaveAttribute('aria-selected', 'true');
-	for (const col of ['Exercise', 'Date', 'Sets', 'Reps', 'Weight kg'])
+	for (const col of ['Entry', 'Date', 'Amount', 'Tag', 'Note'])
 		await expect(page.getByRole('button', { name: `Column ${col}` })).toBeVisible();
 
 	await page.getByRole('tab', { name: /Calendar/ }).click();
@@ -173,12 +163,12 @@ test('C3 desktop: tapping Workout log opens the table selected with the five col
 	await expect(today.locator('.chip')).toHaveText(['Untitled']);
 });
 
-test('C4 desktop: tapping Dev tracker opens the Board selected, grouped by Status with the four columns and + New each, Priority and Link in the columns', async () => {
+test('C4 desktop: tapping Board opens the Board selected, grouped by Status with the four columns and + New each, Priority and Link in the columns', async () => {
 	await page.goto('/pages');
-	await tapStarter('Dev tracker');
+	await tapStarter('Board');
 
 	await expect(page.getByRole('tab', { name: /Board/ })).toHaveAttribute('aria-selected', 'true');
-	for (const name of ['Backlog', 'Doing', 'Review', 'Done']) {
+	for (const name of ['To do', 'Doing', 'Waiting', 'Done']) {
 		const col = page.getByRole('group', { name: `${name} column` });
 		await expect(col).toBeVisible();
 		await expect(col.getByRole('button', { name: '+ New' })).toBeVisible();
@@ -186,7 +176,7 @@ test('C4 desktop: tapping Dev tracker opens the Board selected, grouped by Statu
 
 	await page.getByRole('button', { name: 'Columns' }).click();
 	const cols = page.getByRole('group', { name: 'Columns' });
-	for (const name of ['Status', 'Priority', 'Link'])
+	for (const name of ['Status', 'Priority', 'Due'])
 		await expect(cols.getByText(name, { exact: true })).toBeVisible();
 
 	await page.getByRole('button', { name: 'View settings' }).click();
@@ -198,35 +188,35 @@ test('C4 desktop: tapping Dev tracker opens the Board selected, grouped by Statu
 test('C6 desktop: no starter page exists until a row is tapped, the rows are listed anyway, and two taps of one starter make two pages', async () => {
 	await removeStarterLeftovers();
 	const pageTree = page.getByRole('tree', { name: 'Page tree' });
-	await expect(pageTree.getByRole('link', { name: /^(Watch list|Workout log|Dev tracker)$/ })).toHaveCount(0);
+	await expect(pageTree.getByRole('link', { name: /^(Collection|Log|Board)$/ })).toHaveCount(0);
 
-	// the rows are menu entries, not saved pages: still all three with no starter page in the tree
+	// the rows are menu entries, not saved pages: still all five with no starter page in the tree
 	const sub = await openStarters();
-	await expect(sub.getByRole('menuitem')).toHaveCount(3);
+	await expect(sub.getByRole('menuitem')).toHaveCount(5);
 	await page.keyboard.press('Escape');
 
 	await page.goto('/pages');
-	const first = await tapStarter('Watch list');
+	const first = await tapStarter('Collection');
 	await page.goto('/pages');
-	const second = await tapStarter('Watch list');
+	const second = await tapStarter('Collection');
 	expect(second).not.toBe(first);
 
 	await page.goto('/pages');
 	await expect(
-		page.getByRole('tree', { name: 'Page tree' }).getByRole('link', { name: 'Watch list' }),
+		page.getByRole('tree', { name: 'Page tree' }).getByRole('link', { name: 'Collection' }),
 	).toHaveCount(2);
 });
 
 test('C7 desktop: the created page shows the template-copy hint immediately, and a reload or later visit drops it (not in the title or body)', async () => {
 	await page.goto('/pages');
-	const id = await tapStarter('Workout log');
+	const id = await tapStarter('Log');
 	await expect(page.getByText(HINT)).toBeVisible();
 	await expect(page.locator('.starterhint')).toHaveCount(1);
 
 	// server truth: the hint was never written into the page
 	const saved = await getJson<{ page: { title: string; doc: unknown } }>(page, 'GET', `/api/pages/${id}`);
-	expect(saved.page.title).toBe('Workout log');
-	expect(JSON.stringify(saved.page.doc)).not.toContain('template copy');
+	expect(saved.page.title).toBe('Log');
+	expect(JSON.stringify(saved.page.doc)).not.toContain('then edit freely');
 
 	await page.reload();
 	await expect(page.getByText(HINT)).toHaveCount(0);
@@ -237,24 +227,24 @@ test('C7 desktop: the created page shows the template-copy hint immediately, and
 
 test('C8 desktop: nothing leaks into From template / findByTitle / tree / search, and editing one created page never changes another', async () => {
 	await removeStarterLeftovers();
-	const a = await tapStarter('Watch list');
+	const a = await tapStarter('Collection');
 	await page.goto('/pages');
-	const b = await tapStarter('Watch list');
+	const b = await tapStarter('Collection');
 	expect(a).not.toBe(b);
 
 	// From template lists the user's templates only: no starter definition appears
 	await page.goto('/pages');
 	await startButton().click();
-	await page.getByRole('menuitem', { name: /From template/ }).click();
+	await page.getByRole('menuitem', { name: /My templates/ }).click();
 	const tpl = page.getByRole('menu', { name: 'Templates' });
 	await expect(tpl).toBeVisible();
-	await expect(tpl.getByRole('menuitem', { name: /Watch list|Workout log|Dev tracker/ })).toHaveCount(0);
+	await expect(tpl.getByRole('menuitem', { name: /Collection|Log|Board/ })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 
 	// findByTitle, the tree and search know only the two tapped pages
-	const find = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/pages/find?q=Watch');
+	const find = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/pages/find?q=Collection');
 	expect(find.hits.map((h) => h.id).sort()).toEqual([a, b].sort());
-	const hits = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/search?q=Watch%20list&kind=page');
+	const hits = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/search?q=Collection&kind=page');
 	expect(hits.hits.map((h) => h.id).sort()).toEqual([a, b].sort());
 	const nodes = (await tree()).filter((n) => NAMES.includes(n.title));
 	expect(nodes.map((n) => n.id).sort()).toEqual([a, b].sort());
@@ -268,26 +258,26 @@ test('C8 desktop: nothing leaks into From template / findByTitle / tree / search
 	await page.getByLabel('Page title').fill(unique);
 	await save;
 	await page.goto(`/pages/${b}`);
-	await expect(page.getByLabel('Page title')).toHaveValue('Watch list');
+	await expect(page.getByLabel('Page title')).toHaveValue('Collection');
 	await page.goto(`/pages/${a}`);
 	await expect(page.getByLabel('Page title')).toHaveValue(unique);
 
 	// only the tapped pages exist under those titles; the definitions never became pages
-	const byWatch = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/pages/find?q=Watch');
-	expect(byWatch.hits.map((h) => h.id)).toEqual([b]);
+	const byName = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/pages/find?q=Collection');
+	expect(byName.hits.map((h) => h.id)).toEqual([b]);
 	const byEdited = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/pages/find?q=Blind26');
 	expect(byEdited.hits.map((h) => h.id)).toEqual([a]);
 });
 
 test('C9 desktop: Created <name> toast with Undo moves the page to Trash in one batch, restorable from Trash', async () => {
 	await page.goto('/pages');
-	const id = await tapStarter('Watch list');
+	const id = await tapStarter('Collection');
 	// a unique title makes the Trash row unambiguous when other tests left same-named pages behind
 	const unique = `Blind26 trash ${Date.now()}`;
 	await getJson(page, 'PATCH', `/api/pages/${id}`, { title: unique });
 
 	const toast = page.locator('.toast');
-	await expect(toast).toContainText('Created Watch list');
+	await expect(toast).toContainText('Created Collection');
 	const undo = toast.getByRole('button', { name: 'Undo' });
 	await expect(undo).toBeVisible();
 	await undo.click();
@@ -319,7 +309,7 @@ test('C11 desktop loading: the tapped row is disabled while the request runs, so
 	});
 	try {
 		const sub = await openStarters();
-		const row = starterRow(sub, 'Watch list');
+		const row = starterRow(sub, 'Collection');
 		await row.click();
 		await expect(row).toBeDisabled();
 		await row.evaluate((el) => (el as HTMLButtonElement).click()); // the disabled row ignores the second tap
@@ -346,7 +336,7 @@ test('C11 desktop error: the server message shows and nothing is created', async
 	);
 	try {
 		const sub = await openStarters();
-		await starterRow(sub, 'Dev tracker').click();
+		await starterRow(sub, 'Board').click();
 		await expect(page.locator('.toast')).toContainText('Blind26 server says no');
 		await expect(page).toHaveURL(/\/pages$/);
 	} finally {
@@ -361,7 +351,7 @@ test('C11 desktop offline: the usual offline toast shows and nothing is queued o
 	await page.context().setOffline(true);
 	try {
 		const sub = await openStarters();
-		await starterRow(sub, 'Workout log').click();
+		await starterRow(sub, 'Log').click();
 		await expect(page.locator('.toast')).toContainText("You're offline");
 		const queues = await page.evaluate(() => [
 			localStorage.getItem('lt_keep_queue'),

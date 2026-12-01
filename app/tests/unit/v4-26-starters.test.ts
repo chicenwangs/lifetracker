@@ -41,66 +41,47 @@ const count = (table: string) =>
 const opts = (p: { config: { options?: { label: string }[] } }) => p.config.options?.map((o) => o.label);
 
 describe('card 26 · starter templates', () => {
-	it('C2 Watch list: one page + database, Status/Rating/Type, the gallery selected with Card shows Status + Rating', () => {
-		const { page: pg, pageIds } = starters.createStarter(me, 'watch');
+	// owner review 2026-12-01: five general starters (Log, Board, Collection, Schedule, Directory)
+	const shape = (kind: Parameters<typeof starters.createStarter>[1]) => {
+		const { page: pg, pageIds } = starters.createStarter(me, kind);
 		expect(pageIds).toEqual([pg.id]); // the tap's created roots, for the one-batch Undo
-		expect(pg.title).toBe('Watch list');
 		expect(pg.isTemplate).toBe(false);
 		const d = dbs.get(me, dbIdOf(pg));
-		expect(d.title).toBe('Watch list');
-		expect(d.props.map((p) => [p.name, p.type])).toEqual([
-			['Name', 'title'],
-			['Status', 'select'],
-			['Rating', 'number'],
-			['Type', 'select'],
-		]);
-		expect(opts(d.props[1]!)).toEqual(['Want', 'Watching', 'Done']);
-		expect(opts(d.props[3]!)).toEqual(['Film', 'Series', 'Anime', 'Book']);
-		// no table: the gallery is the only view and opens the page
-		expect(d.views.map((v) => v.type)).toEqual(['gallery']);
-		expect(d.viewId).toBe(d.views[0]?.id);
-		expect(d.views[0]?.config.cardProps).toEqual([d.props[1]?.id, d.props[2]?.id]);
-	});
+		return { pg, d, props: d.props.map((p) => [p.name, p.type]), views: d.views.map((v) => v.type) };
+	};
 
-	it('C3 Workout log: Exercise title + Date/Sets/Reps/Weight kg, the table selected and a calendar on Date', () => {
-		const { page: pg, pageIds } = starters.createStarter(me, 'workout');
-		expect(pageIds).toEqual([pg.id]);
-		expect(pg.title).toBe('Workout log');
-		const d = dbs.get(me, dbIdOf(pg));
-		expect(d.props.map((p) => [p.name, p.type])).toEqual([
-			['Exercise', 'title'],
-			['Date', 'date'],
-			['Sets', 'number'],
-			['Reps', 'number'],
-			['Weight kg', 'number'],
-		]);
-		expect(d.views.map((v) => v.type)).toEqual(['table', 'calendar']);
-		expect(d.viewId).toBe(d.views[0]?.id); // the table opens the page
+	it('C2 Log: Entry + Date/Amount/Tag/Note, the table selected and a calendar on Date', () => {
+		const { pg, d, props, views } = shape('log');
+		expect(pg.title).toBe('Log');
+		expect(props).toEqual([['Entry', 'title'], ['Date', 'date'], ['Amount', 'number'], ['Tag', 'select'], ['Note', 'text']]); // prettier-ignore
+		expect(views).toEqual(['table', 'calendar']);
+		expect(d.viewId).toBe(d.views[0]?.id);
 		const cal = d.views.find((v) => v.type === 'calendar');
 		expect(cal?.config.dateProp).toBe(d.props[1]?.id);
-		// a dated record lands in the calendar view
 		const day = d.props[1]!.id;
 		dbs.addRecord(me, dbIdOf(pg), { [day]: '2031-06-10' });
 		const cal2 = dbs.get(me, dbIdOf(pg), { viewId: cal?.id });
 		expect(calendarRows(cal2.rows, day, '2031-06').days['2031-06-10']).toHaveLength(1);
 	});
 
-	it('C4 Dev tracker: board selected and grouped by Status, plus Priority and Link', () => {
-		const { page: pg, pageIds } = starters.createStarter(me, 'dev');
-		expect(pageIds).toEqual([pg.id]);
-		expect(pg.title).toBe('Dev tracker');
-		const d = dbs.get(me, dbIdOf(pg));
-		expect(d.props.map((p) => [p.name, p.type])).toEqual([
-			['Name', 'title'],
-			['Status', 'select'],
-			['Priority', 'select'],
-			['Link', 'url'],
-		]);
-		expect(opts(d.props[1]!)).toEqual(['Backlog', 'Doing', 'Review', 'Done']);
-		expect(opts(d.props[2]!)).toEqual(['Low', 'Med', 'High']);
-		expect(d.views.map((v) => v.type)).toEqual(['board']); // no table: the board opens the page
-		expect(d.viewId).toBe(d.views[0]?.id);
-		expect(d.views[0]?.config.groupBy).toBe(d.props[1]?.id);
+	it('C3 Board and Collection open on their own view (board by Status, gallery cards Status + Rating)', () => {
+		const b = shape('board');
+		expect(b.props).toEqual([['Name', 'title'], ['Status', 'select'], ['Priority', 'select'], ['Due', 'date']]); // prettier-ignore
+		expect(opts(b.d.props[1]!)).toEqual(['To do', 'Doing', 'Waiting', 'Done']);
+		expect(b.views).toEqual(['board']);
+		expect(b.d.views[0]?.config.groupBy).toBe(b.d.props[1]?.id);
+		const c = shape('collection');
+		expect(c.views).toEqual(['gallery']);
+		expect(c.d.views[0]?.config.cardProps).toEqual([c.d.props[1]?.id, c.d.props[2]?.id]);
+	});
+
+	it('C4 Schedule opens on a calendar; Directory is a table alone', () => {
+		const s = shape('schedule');
+		expect(s.views).toEqual(['calendar']);
+		expect(s.d.views[0]?.config.dateProp).toBe(s.d.props[1]?.id);
+		const dir = shape('directory');
+		expect(dir.views).toEqual(['table']);
+		expect(dir.props.map((p) => p[0])).toEqual(['Name', 'Tags', 'Contact', 'Link', 'Notes']);
 	});
 
 	it('C5 one transaction: a failure mid-build leaves no page, database, property or view', () => {
@@ -112,7 +93,7 @@ describe('card 26 · starter templates', () => {
 			blocks: count('page_blocks'),
 		};
 		state.failProps = true;
-		expect(() => starters.createStarter(me, 'watch')).toThrow('boom');
+		expect(() => starters.createStarter(me, 'collection')).toThrow('boom');
 		state.failProps = false;
 		expect({
 			pages: count('pages'),
@@ -126,10 +107,10 @@ describe('card 26 · starter templates', () => {
 	it('C6/C8 nothing is seeded; two taps make independent normal pages and the definitions stay unseen', () => {
 		// before any tap: no starter page, and the code definitions are not pages (no tree, no search hit)
 		expect(pages.tree(me)).toEqual([]);
-		expect(search(me, 'Watch list', { kinds: ['page'] })).toEqual([]);
+		expect(search(me, 'Collection', { kinds: ['page'] })).toEqual([]);
 		expect(pages.listTemplates(me)).toEqual([]);
-		const { page: a, pageIds: aIds } = starters.createStarter(me, 'watch');
-		const { page: b, pageIds: bIds } = starters.createStarter(me, 'watch');
+		const { page: a, pageIds: aIds } = starters.createStarter(me, 'collection');
+		const { page: b, pageIds: bIds } = starters.createStarter(me, 'collection');
 		expect([...aIds, ...bIds]).toEqual([a.id, b.id]);
 		expect(a.id).not.toBe(b.id);
 		expect(dbIdOf(a)).not.toBe(dbIdOf(b));
@@ -144,23 +125,23 @@ describe('card 26 · starter templates', () => {
 		expect(pages.listTemplates(me)).toEqual([]);
 		expect(
 			pages
-				.findByTitle(me, 'Watch list')
+				.findByTitle(me, 'Collection')
 				.map((p) => p.id)
 				.sort(),
 		).toEqual([a.id, b.id].sort());
 		expect(
-			search(me, 'Watch list', { kinds: ['page'] })
+			search(me, 'Collection', { kinds: ['page'] })
 				.map((h) => h.id)
 				.sort(),
 		).toEqual([a.id, b.id].sort());
 		// editing one leaves the other alone
 		dbs.addProp(me, dbIdOf(a), dbs.propCreateSchema.parse({ name: 'Only A', type: 'text' }));
-		expect(dbs.get(me, dbIdOf(b)).props).toHaveLength(4);
+		expect(dbs.get(me, dbIdOf(b)).props).toHaveLength(5);
 	});
 
 	it('C9 Undo trashes several roots in one batch and Trash restores them together', () => {
-		const { page: a, pageIds: aIds } = starters.createStarter(me, 'watch');
-		const { page: b, pageIds: bIds } = starters.createStarter(me, 'dev');
+		const { page: a, pageIds: aIds } = starters.createStarter(me, 'collection');
+		const { page: b, pageIds: bIds } = starters.createStarter(me, 'board');
 		// the toast Undo sends every created root in one batch (D-V4-42)
 		const t = pages.trash(me, [...aIds, ...bIds]);
 		expect(t.count).toBe(2);
@@ -168,7 +149,7 @@ describe('card 26 · starter templates', () => {
 		expect(() => pages.get(me, b.id)).toThrow(/Not found/);
 		expect(pages.trashed(me).map((r) => r.batch)).toEqual([t.batch]);
 		expect(pages.restoreTrashed(me, t.batch)).toBe(2);
-		expect(pages.get(me, a.id).title).toBe('Watch list');
-		expect(pages.get(me, b.id).title).toBe('Dev tracker');
+		expect(pages.get(me, a.id).title).toBe('Collection');
+		expect(pages.get(me, b.id).title).toBe('Board');
 	});
 });
