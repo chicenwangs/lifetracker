@@ -660,16 +660,14 @@ test('C10 desktop: the loading placeholder is --ground with no spinner, a failed
 // ---- C12 ---------------------------------------------------------------------------------------------------
 test('C12 desktop: the banner sits on --card, its placeholder on --ground and the control borders on --rule, in light and dark', async () => {
 	const p = await makePage(PREFIX + 'C12', '🎓');
+	// the account's stored theme is what hydration applies: set the pref before the load, never by DOM first
+	const pref = await api(page, 'PATCH', '/api/me/prefs', { themeMode: 'light' });
+	expect(pref.status, JSON.stringify(pref.json)).toBe(200);
 	await page.goto(`/pages/${p.id}`);
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 	const seen: Record<string, string> = {};
 
-	for (const mode of ['light', 'dark'] as const) {
-		if (mode === 'dark') {
-			await setCover(p.id, null);
-			await page.reload();
-			await expect(addCover()).toBeVisible();
-		}
-		await theme(mode);
+	const readMode = async (mode: 'light' | 'dark') => {
 		const card = await token('--card');
 		const ground = await token('--ground');
 		const rule = await token('--rule');
@@ -708,7 +706,24 @@ test('C12 desktop: the banner sits on --card, its placeholder on --ground and th
 			const icon = page.getByRole('button', { name: 'Page icon 🎓' });
 			expect(Math.abs((await box(icon)).y - (cb.y + cb.height - 28))).toBeLessThanOrEqual(1);
 		}
-	}
+	};
+
+	await readMode('light');
+
+	// back to no cover for the dark pass; the stored pref is still light, so this reload cannot race
+	await setCover(p.id, null);
+	await page.reload();
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+	await expect(addCover()).toBeVisible();
+
+	// hydration is done and the stored mode is a fixed light: a DOM flip to dark cannot be overwritten
+	await theme('dark');
+	await page.waitForTimeout(600); // tokens cross-fade into the dark card
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+	expect(await token('--card')).not.toBe(seen.light); // the tokens really flipped
+	await readMode('dark');
+
 	expect(seen.light).not.toBe(seen.dark); // the card really follows the theme
 	await theme('light');
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
