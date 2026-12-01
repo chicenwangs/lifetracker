@@ -1,6 +1,7 @@
 // Blind tests for card 03, from its Done-when lines only (desktop): C3–C11 and C13–C14.
 // C12/C15 live in tests/e2e/phone/v4-03-blind.spec.ts. No builder test was opened.
 import { expect, test, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 // flow.spec.ts ends by resetting jeremy's password; try that first, then the original.
@@ -16,15 +17,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

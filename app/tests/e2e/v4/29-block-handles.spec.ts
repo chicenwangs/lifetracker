@@ -1,6 +1,7 @@
 // Card 29 (D-V4-45, DESIGN §2.8): top-level block handles — hover, the ⋮⋮ menu, drag + Alt+↑/↓ reorder,
 // Shift+click multi-select, multi delete/duplicate, Turn into and callout tones. Board D-P6.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import { longPress } from '../phone/helpers';
 
 const PW = 'good pass phrase';
@@ -14,13 +15,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

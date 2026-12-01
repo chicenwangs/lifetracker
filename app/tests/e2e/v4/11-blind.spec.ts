@@ -4,6 +4,7 @@
 // C11 (inline panel, re-posted File), C12 (loading / empty / error / offline). No builder test was
 // opened. Parser edge cases (C3-C6) and C13 are unit-tested.
 import { expect, test, type Page, type Request } from '@playwright/test';
+import { tryLogin } from '../signin';
 import Database from 'better-sqlite3';
 import { join } from 'node:path';
 
@@ -23,15 +24,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

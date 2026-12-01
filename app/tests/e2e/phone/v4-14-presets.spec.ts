@@ -100,7 +100,11 @@ test('C4/C6/C11 a tap adds Class once with no undo toast; /class fills the Add s
 	expect((cls[0] as TypeRow).onCalendar).toBe(false);
 
 	// C6: /class in the phone Add sheet fills the Type chip with the new type's name
-	await page.goto('/today');
+	// #509: leaving Settings in landscape can abort the /today load (net::ERR_ABORTED): retry it once
+	await page.goto('/today').catch(async () => {
+		await page.waitForTimeout(150);
+		await page.goto('/today');
+	});
 	await bottomBar(page).getByRole('button', { name: 'Add' }).click();
 	const addSheet = page.getByRole('dialog', { name: 'Add' });
 	await page.keyboard.type('revision /class');
