@@ -65,7 +65,9 @@ browser ──https──> Cloudflare edge ──tunnel──> cloudflared ─�
 | `REMINDER_POLL_INTERVAL_MS` | v2, default `30000` | How often due reminders are checked. |
 | `BODY_SIZE_LIMIT` | set by the image | `26M` so uploads reach the app. The app itself refuses any other request body over 1 MB, and any write with a chunked body (no Content-Length). Don't lower it below `MAX_UPLOAD_BYTES`. |
 
-v4 public surface: `GET /cal/<token>.ics` (no login, read-only, per-IP rate-limited, no outbound calls — §1) and the daily digest job inside the app (same push allowlist; the Android app gets the digest alarm through `/api/native`). The APK asks for `RECORD_AUDIO`; the permission is Android-only and the web app has no microphone button.
+v4 public route: `GET /cal/<token>.ics` — no login, read-only, per-IP rate-limited, no outbound calls (§1).
+
+v4 background work: the daily digest job runs inside the app and sends through the same push allowlist (web push), or hands the digest alarm to the Android app through `/api/native`; no new outbound host. The APK asks for `RECORD_AUDIO` on the first mic tap — Android only; the web app has no microphone button.
 
 ## 4. First deploy
 
