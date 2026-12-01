@@ -186,7 +186,8 @@ test('C1 desktop: Add cover sits beside the icon button above the title at 24 px
 	expect(ab.x).toBeGreaterThanOrEqual(ib.x + ib.width - 1);
 	expect(Math.abs(ab.y + ab.height / 2 - (ib.y + ib.height / 2))).toBeLessThan(12);
 	const title = await box(page.getByLabel('Page title'));
-	expect(ab.x + ab.width).toBeLessThanOrEqual(title.x + 1);
+	// owner review 2026-12-01: the Add icon · Add cover row sits above the title, not beside it
+	expect(ab.y + ab.height).toBeLessThanOrEqual(title.y + 1);
 	// the empty-state row of DESIGN §2.1: faint, 13 px
 	const faint = await page.evaluate(() => {
 		const probe = document.createElement('span');

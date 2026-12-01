@@ -65,6 +65,7 @@ Routes that exist (2026-11): `/`, `/today`, `/week`, `/month`, `/item/[id]`, `/k
 - Migrations **0011** (`repeat_from_completion`, `ics_uid`, `types.on_calendar`, `users.digest_time`) and **0012** (`pages.is_template`, `pages.cover_attachment_id`, `reminders.source_type` rebuild for `page_todo`) ship in v4.0.0 (forward-only; card 15). No migration since.
 - Tests at the v4.0.0 release-prep HEAD (site gate: lint, check, unit, desktop, phone, phone-landscape, migrations on empty + upgraded v3.1.2 + new seed, Android build, 3 production smokes): **944 unit**, **desktop e2e 510**, **phone e2e 332 + 318 landscape (14 skipped)**. The gate result file is the only source.
 - Android-only additions in v4: `RECORD_AUDIO` voice dictation (Keep composer; text only, no recording) and the digest exact alarm. The web app has no mic. The owner's real-phone dictation test is still outstanding (`NEEDS_REAL_PHONE`).
+- Owner review fixes (2026-12-01, `v4/owner-fixes`, no migration): database-block delete guard, repeating planner blocks (timetable), deletable built-in types, five general starters, one-row database toolbar + calendar `+`, `/print` date range, editor menu scroll + header layout, Markdown paste/guide/AI prompt, one place for a repeat's end. Details: BUILD-NOTES v4.0.0 top.
 - Docs drift: if a doc disagrees with code, code wins, then update the doc.
 - Backlog lives in `docs/v2/CHAT-HANDOFF.md` §"v2.1" and open review items in `docs/REVIEW.md`.
 
