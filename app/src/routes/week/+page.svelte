@@ -287,8 +287,9 @@
 				>
 				{#if menu}
 					<div use:backCloses={() => (menu = false)} class="menu card" role="menu">
-						<button role="menuitem" type="button" onclick={() => ((menu = false), window.print())}
-							>Print week</button
+						<!-- owner review: pick a date range; hours crop to the first and last entry -->
+						<a role="menuitem" href="/print?from={data.from}&to={addDays(data.to, -1)}" onclick={() => (menu = false)}
+							>Print…</a
 						>
 					</div>
 				{/if}
@@ -551,7 +552,10 @@
 		display: flex;
 		flex-direction: column;
 	}
-	.menu button {
+	.menu a {
+		display: flex;
+		align-items: center;
+		text-decoration: none;
 		text-align: left;
 		min-height: 32px;
 		padding: 0 10px;
@@ -563,7 +567,7 @@
 		font-size: 13px;
 		cursor: pointer;
 	}
-	.menu button:hover {
+	.menu a:hover {
 		background: var(--pill);
 		color: var(--pill-ink);
 	}

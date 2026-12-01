@@ -125,30 +125,27 @@ const eventStyle = (loc: Locator) =>
 		};
 	});
 
-test('C1 desktop week bar ⋯ has exactly one item, Print week, that calls window.print()', async ({
-	page,
-}) => {
+// owner review (2026-12-01): the ⋯ item opens a print page for a chosen range, hours cropped to the entries
+test('C1 desktop week bar ⋯ has one item, Print…, that opens the print page for this week', async ({ page }) => {
 	await signIn(page);
 	await page.goto('/week');
-	await page.evaluate(() => {
-		const w = window as unknown as { ltPrints: number };
-		w.ltPrints = 0;
-		window.print = () => (w.ltPrints += 1);
-	});
-	let writes = 0;
-	page.on('request', (r) => {
-		if (!['GET', 'HEAD', 'OPTIONS'].includes(r.method())) writes++;
-	});
 	await page.getByRole('button', { name: 'Week menu' }).click();
 	const menu = page.getByRole('menu');
 	await expect(menu).toBeVisible();
-	expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['Print week']);
-	await menu.getByRole('menuitem', { name: 'Print week' }).click();
-	expect(await page.evaluate(() => (window as unknown as { ltPrints: number }).ltPrints)).toBe(1);
-	await expect(page.getByRole('menu')).toHaveCount(0);
-	// C7: no data, no request, no mutation, so no undo entry / toast
-	expect(writes).toBe(0);
-	await expect(page.locator('.toast')).toHaveCount(0);
+	expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['Print…']);
+	await menu.getByRole('menuitem', { name: 'Print…' }).click();
+	await expect(page).toHaveURL(/\/print\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}/);
+	await expect(page.getByRole('group', { name: 'Print range' })).toBeVisible();
+	await expect(page.locator('section.sheet')).toHaveCount(1);
+	await expect(page.locator('section.sheet .dh')).toHaveCount(7);
+	// a two-week range prints two sheets; the range bar never prints
+	const from = new URL(page.url()).searchParams.get('from') ?? '';
+	const d = new Date(`${from}T00:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + 13);
+	await page.goto(`/print?from=${from}&to=${d.toISOString().slice(0, 10)}`);
+	await expect(page.locator('section.sheet')).toHaveCount(2);
+	await page.emulateMedia({ media: 'print' });
+	await expect(page.getByRole('group', { name: 'Print range' })).toBeHidden();
 });
 
 test('C2 at phone width no ⋯ / Print week entry shows and the phone week is unchanged', async ({ page }) => {

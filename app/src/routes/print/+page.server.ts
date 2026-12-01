@@ -1,0 +1,41 @@
+// Owner review (2026-12-01): print any date range of the planner. One sheet per 7 days; the hours are cropped to
+// the earliest start and latest end across the whole range, so empty mornings and evenings are not printed.
+import type { PageServerLoad } from './$types';
+import { agenda } from '$lib/server/agenda';
+import { addDays, clipToDay, diffDays, isDate, todayLocal, weekRange } from '$lib/time';
+
+const MAX_DAYS = 42;
+
+export const load: PageServerLoad = ({ locals, url }) => {
+	const me = locals.user as App.SafeUser;
+	const ws = me.region === 'us' ? 7 : 1;
+	const week = weekRange(todayLocal(me.timezone), ws);
+	const qf = url.searchParams.get('from');
+	const qt = url.searchParams.get('to'); // inclusive last day
+	const from = qf && isDate(qf) ? qf : week.from;
+	let last = qt && isDate(qt) && qt >= from ? qt : addDays(from, 6);
+	if (diffDays(from, last) >= MAX_DAYS) last = addDays(from, MAX_DAYS - 1);
+	const to = addDays(last, 1);
+	const cal = agenda(me, from, to, { maxDays: MAX_DAYS });
+	const blocks = cal.blocks.filter((b) => !b.theirs);
+	const items = cal.items.filter((i) => !i.theirs);
+
+	// crop: earliest start / latest end over every block piece and timed item in the range (whole hours)
+	let lo = Infinity;
+	let hi = -Infinity;
+	for (let d = from; d < to; d = addDays(d, 1)) {
+		for (const b of blocks) {
+			const c = clipToDay(b.startAt, b.endAt, d, me.timezone);
+			if (c) (lo = Math.min(lo, c.top)), (hi = Math.max(hi, c.bottom));
+		}
+	}
+	for (const i of items)
+		if (i.time) {
+			const m = Number(i.time.slice(0, 2)) * 60 + Number(i.time.slice(3, 5));
+			lo = Math.min(lo, m);
+			hi = Math.max(hi, m + 30);
+		}
+	const startH = Number.isFinite(lo) ? Math.floor(lo / 60) : 8;
+	const endH = Number.isFinite(hi) ? Math.min(24, Math.max(startH + 1, Math.ceil(hi / 60))) : 18;
+	return { from, last, to, tz: me.timezone, startH, endH, blocks, items, maxDays: MAX_DAYS };
+};
