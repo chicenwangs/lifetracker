@@ -2,6 +2,7 @@
 // (Backspace, Delete, a letter) replaced the whole block; autosave then stored the page without it.
 // Now only the block menu's Delete (or undo/redo) may remove a database from a page.
 import { expect, test, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const PASSWORDS = [PW, 'reset pass phrase 1'];
@@ -14,13 +15,7 @@ async function signIn(page: Page) {
 		await page.fill('#cp', PW);
 		await page.click('button[type=submit]');
 	} else if (page.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await page.fill('#u', 'jeremy');
-			await page.fill('#p', pw);
-			await page.click('button[type=submit]');
-			await page.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!page.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	const skip = page.getByRole('button', { name: 'Skip tour' });
