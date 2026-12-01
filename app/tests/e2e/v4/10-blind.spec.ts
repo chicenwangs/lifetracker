@@ -3,6 +3,7 @@
 // everywhere else), C7 (no hidden counter), C8 (round trip, no rows written), C10 (no undo), C11 (error state,
 // No type, SSR). No builder test was opened. Partner-row filtering (C6) and own() 404 (C12) are unit-tested.
 import { expect, test, type Page, type Request } from '@playwright/test';
+import { tryLogin } from '../signin';
 import Database from 'better-sqlite3';
 import { join } from 'node:path';
 
@@ -23,15 +24,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

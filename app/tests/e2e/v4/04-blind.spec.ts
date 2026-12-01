@@ -2,6 +2,7 @@
 // C1/C2/C5 query rules live in tests/unit/v4-04-blind.test.ts; C7/C8/C9 phone in
 // tests/e2e/phone/v4-04-blind.spec.ts. No builder test was opened.
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1'; // flow.spec.ts resets jeremy's password earlier
@@ -18,15 +19,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

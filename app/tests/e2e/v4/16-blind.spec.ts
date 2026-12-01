@@ -5,6 +5,7 @@
 // the old icon, alerts and re-reads). The sigma canvas label is not in the DOM; C4 checks its data instead.
 // No builder test was opened.
 import { expect, test, type Page, type Request } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1'; // flow.spec.ts resets jeremy's password earlier in the run
@@ -27,15 +28,7 @@ async function signIn(p: Page) {
 		await p.fill('#cp', PW);
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });
@@ -369,17 +362,22 @@ test('C9 states: opening the picker asks the server nothing, and a failed PATCH 
 	await page.goto(`/pages/${p.id}`);
 	await expect(iconButton()).toHaveAttribute('aria-label', 'Page icon 📄');
 
-	// loading = the picker opens from the local curated set, with no request
+	// loading = the picker opens from the local curated set, with no request. Count the requests the page or
+	// the picker could make: a background inbox poll (60 s) would otherwise read as the picker asking.
 	let reads = 0;
+	const asked: string[] = [];
 	const count = (r: Request) => {
-		if (r.resourceType() === 'fetch' || r.resourceType() === 'xhr') reads++;
+		if (r.resourceType() !== 'fetch' && r.resourceType() !== 'xhr') return;
+		if (!/\/api\/pages|\/__data\.json/.test(r.url())) return;
+		reads++;
+		asked.push(`${r.method()} ${r.url()}`);
 	};
 	page.on('request', count);
 	try {
 		await iconButton().click();
 		await expect(picker()).toBeVisible();
 		await page.waitForTimeout(500);
-		expect(reads).toBe(0); // no request while the picker is open
+		expect(reads, asked.join(', ')).toBe(0); // no request while the picker is open
 		await picker().getByRole('button', { name: '🎯', exact: true }).click();
 		await expect(picker()).toHaveCount(0);
 	} finally {
@@ -410,8 +408,18 @@ test('C9 states: opening the picker asks the server nothing, and a failed PATCH 
 		await expect(alert).toBeVisible();
 		await expect(alert).toHaveAttribute('role', 'alert');
 		await expect(alert).toContainText('Blind16 failed icon.');
-		await expect(iconButton()).toHaveAttribute('aria-label', 'Page icon 🎯');
-		await expect.poll(() => dataReads, { timeout: 5000 }).toBeGreaterThan(0);
+		// the label is only trustworthy once the page re-read from the server: poll both together
+		await expect
+			.poll(
+				async () => ({
+					reread: dataReads > 0,
+					label: await iconButton()
+						.getAttribute('aria-label')
+						.catch(() => null),
+				}),
+				{ timeout: 5000 },
+			)
+			.toEqual({ reread: true, label: 'Page icon 🎯' });
 		expect((await getPage(p.id)).icon).toBe('🎯');
 	} finally {
 		page.off('request', reread);

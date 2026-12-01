@@ -1,6 +1,7 @@
 // Card 21 (FEATURES PG-GRAPH, DESIGN §2.10, D-V4-33): page ⋯ → Local graph. A read-only 900 × 640 dialog of the
 // pages around this one (server-filtered), depth 1 | 2, tapping a node opens it, no sigma console error.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 import { nodePoints } from '../graph-dots';
 
 const PW = 'good pass phrase';
@@ -15,13 +16,7 @@ async function signIn(page: Page) {
 		await page.fill('#cp', PW);
 		await page.click('button[type=submit]');
 	} else if (page.url().includes('/login')) {
-		for (const pw of PASSWORDS) {
-			await page.fill('#u', 'jeremy');
-			await page.fill('#p', pw);
-			await page.click('button[type=submit]');
-			await page.waitForURL((u) => !/^\/(login|setup)/.test(u.pathname), { timeout: 5000 }).catch(() => {});
-			if (!page.url().includes('/login')) break;
-		}
+		for (const pw of PASSWORDS) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	const skip = page.getByRole('button', { name: 'Skip tour' });

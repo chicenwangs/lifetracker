@@ -2,6 +2,7 @@
 // rationale sheet and no microphone code path on /keep) and C11 (dictation adds no undo entry and no
 // toast; the note's existing autosave stays the only writer). No builder test was opened.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { tryLogin } from '../signin';
 
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1'; // flow.spec.ts resets jeremy's password earlier
@@ -15,15 +16,7 @@ async function signIn(p: Page) {
 		await p.click('button[type=submit]');
 	} else if (p.url().includes('/login')) {
 		// try both: this file also runs after flow.spec.ts, which reset jeremy's password
-		for (const pw of [PW, RESET_PW]) {
-			await p.fill('#u', 'jeremy');
-			await p.fill('#p', pw);
-			await p.click('button[type=submit]');
-			await p.waitForFunction(
-				() => !location.pathname.startsWith('/login') || !!document.querySelector('.alert'),
-			);
-			if (!p.url().includes('/login')) break;
-		}
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(p, pw)) break;
 	}
 	await expect(p).not.toHaveURL(/\/(setup|login)/);
 	const skip = p.getByRole('button', { name: 'Skip tour' });

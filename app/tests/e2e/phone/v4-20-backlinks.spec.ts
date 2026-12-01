@@ -1,7 +1,7 @@
 // Card 20 C8 (DESIGN §2.5, §0 lines 11/15, board M-P1): the inline "Linked from (n)" panel on phone —
 // 48 dp rows and chevron, one-line snippet with an ellipsis, no sheet and no history entry, Back still leaves
 // the page, no desktop hints. A 300-character source title must clip inside its row, never widen the page.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectTargets48, noDesktopHints, signIn } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
@@ -50,6 +50,12 @@ async function linkPage(from: string, to: string, text: string) {
 }
 const rowOf = (id: string) =>
 	page.locator('.backl li').filter({ has: page.locator(`a[href="/pages/${id}"]`) });
+/** a laid-out box in whole px: rounded like expectTargets48, so sub-pixel layout (47.99) still counts as 48 dp */
+const box = async (el: Locator) => {
+	await expect(el).toBeVisible();
+	const b = (await el.boundingBox())!;
+	return { w: Math.round(b.width), h: Math.round(b.height) };
+};
 
 test.beforeAll(async ({ browser }, info) => {
 	const { viewport, isMobile, hasTouch, userAgent, deviceScaleFactor } = info.project.use;
@@ -79,16 +85,14 @@ test('C2 C8 phone: rows and the chevron are 48 dp, the panel is inline with a on
 	await expect(panel).toBeVisible();
 	const head = panel.getByRole('button', { name: 'Linked from (5)' });
 	await expect(head).toHaveAttribute('aria-expanded', 'true');
-	const hb = (await head.boundingBox())!;
-	expect(Math.round(hb.height)).toBeGreaterThanOrEqual(48);
-	expect(Math.round(hb.width)).toBeGreaterThanOrEqual(48);
+	const hb = await box(head);
+	expect(hb.h).toBeGreaterThanOrEqual(48);
+	expect(hb.w).toBeGreaterThanOrEqual(48);
 	const rows = panel.locator('li');
 	await expect(rows).toHaveCount(5);
 	for (let i = 0; i < 5; i++) {
-		const li = (await rows.nth(i).boundingBox())!;
-		expect(Math.round(li.height), `row ${i}`).toBeGreaterThanOrEqual(48);
-		const a = (await rows.nth(i).locator('a').boundingBox())!;
-		expect(Math.round(a.height), `link ${i}`).toBeGreaterThanOrEqual(48);
+		expect((await box(rows.nth(i))).h, `row ${i}`).toBeGreaterThanOrEqual(48);
+		expect((await box(rows.nth(i).locator('a'))).h, `link ${i}`).toBeGreaterThanOrEqual(48);
 	}
 	// one line of the linking block: an ellipsis when it overflows
 	const snip = panel.locator('.bl-s').first();
@@ -129,9 +133,9 @@ test('C2 phone: more than five links start closed; the header opens them; a 1-ch
 	await expect(head).toHaveAttribute('aria-expanded', 'true');
 	await expect(panel.locator('li')).toHaveCount(8);
 	// SHOULD 3: a 1-character title still gives a 48x48 target
-	const box = (await rowOf(oneChar).locator('a.bl-a').boundingBox())!;
-	expect(Math.round(box.width)).toBeGreaterThanOrEqual(48);
-	expect(Math.round(box.height)).toBeGreaterThanOrEqual(48);
+	const one = await box(rowOf(oneChar).locator('a.bl-a'));
+	expect(one.w).toBeGreaterThanOrEqual(48);
+	expect(one.h).toBeGreaterThanOrEqual(48);
 	await head.click();
 	await expect(panel.locator('li')).toHaveCount(0);
 });

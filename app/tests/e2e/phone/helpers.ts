@@ -2,9 +2,12 @@
 import { expect, type Cookie, type Locator, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { tryLogin } from '../signin';
 import allow from './targets48-allowlist.json' with { type: 'json' };
 
 export const PW = 'good pass phrase';
+/** a desktop run on the same DB may have reset it (flow.spec.ts), and this helper cannot know which shard */
+const RESET_PW = 'reset pass phrase 1';
 /** One login per run: the suite would otherwise pay the form POST + argon2 verify for every test (600+ in the
  *  phone project, CI's job has a 20-minute cap). A cookie from an earlier run is stale (fresh temp DB, a
  *  sign-out, a password reset), so the app lands on /setup or /login and the form flow rewrites the file. */
@@ -34,9 +37,8 @@ export async function signIn(page: Page) {
 		await page.click('button[type=submit]');
 		fresh = true;
 	} else if (page.url().includes('/login')) {
-		await page.fill('#u', 'jeremy');
-		await page.fill('#p', PW);
-		await page.click('button[type=submit]');
+		// wait for the login answer itself: argon2 on a loaded box took >5 s and made this sweep flaky (#490)
+		for (const pw of [PW, RESET_PW]) if (await tryLogin(page, pw)) break;
 	}
 	await expect(page).not.toHaveURL(/\/(setup|login)/);
 	if (!cached) {
@@ -129,13 +131,17 @@ export async function expectTappable(el: Locator) {
 export async function expectTargets48(page: Page) {
 	// measure the settled UI, not an intro frame: a sheet growing from the + is scaled 0.6 -> 1, so its
 	// 48 dp rows briefly measure ~30-38 px. Bounded: an endless animation must not block the sweep.
+	// A freshly mounted sheet starts its intro on the next frames; read after two so the list is not empty
+	// (v4-02 C6 measured the Add sheet at 31 px mid-grow).
 	await page.evaluate(() =>
-		Promise.race([
-			Promise.all(
-				document.documentElement.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})),
-			),
-			new Promise((r) => setTimeout(r, 700)),
-		]),
+		new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))).then(() =>
+			Promise.race([
+				Promise.all(
+					document.documentElement.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})),
+				),
+				new Promise((r) => setTimeout(r, 700)),
+			]),
+		),
 	);
 	const small = await page.evaluate(() => {
 		const sel = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=tab], [role=checkbox], [role=switch], [role=menuitem], [role=option], [tabindex]:not([tabindex="-1"])'; // prettier-ignore
