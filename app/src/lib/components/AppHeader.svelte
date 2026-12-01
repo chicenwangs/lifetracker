@@ -7,10 +7,12 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import QuickAdd from './QuickAdd.svelte';
 	import AppIcon from './AppIcon.svelte';
+	import Duck from './Duck.svelte';
+	import Wave from './Wave.svelte';
 	import CommandPalette from './CommandPalette.svelte';
 	import AccountSheet from './AccountSheet.svelte';
 	import { isPhone, finePointer } from '$lib/client/phone';
-	import { initTheme, setTheme, themeState } from '$lib/client/prefs.svelte';
+	import { initTheme, lookState, setTheme, themeState } from '$lib/client/prefs.svelte';
 
 	let { user }: { user: App.SafeUser } = $props();
 	const NAV = [
@@ -94,7 +96,10 @@
 </script>
 
 <header class="hdr" class:deep>
-	<a class="mark" href="/" aria-label="Life Tracker home"><AppIcon size={30} label="" /></a>
+	<a class="mark" href="/" aria-label="Life Tracker home"
+		>{#if lookState.value === 'duck'}<Duck size={40} blink />{:else}<AppIcon size={30} label="" />{/if}</a
+	>
+	{#if lookState.value === 'duck'}<div class="wavewrap"><Wave /></div>{/if}
 	{#if deep}
 		<button class="pback" type="button" aria-label="Back" onclick={back}>
 			<svg
@@ -601,5 +606,12 @@
 		.right > [aria-label='Keyboard shortcuts'] {
 			display: none; /* no keyboard on a phone */
 		}
+	}
+	.wavewrap {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 100%;
+		pointer-events: none;
 	}
 </style>

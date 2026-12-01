@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { closeToast, toast } from '$lib/client/toast.svelte';
 	import { undid } from '$lib/client/undo.svelte';
+	import { lookState } from '$lib/client/prefs.svelte';
+	import Duck from './Duck.svelte';
 	const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 	// swipe sideways to dismiss (#111, M3 snackbar); × stays the tap path
@@ -56,6 +58,7 @@
 			onpointerup={up}
 			onpointercancel={up}
 		>
+			{#if lookState.value === 'duck'}<Duck size={30} mood={t.kind === 'error' ? 'worried' : 'happy'} />{/if}
 			{#if t.onclick}
 				<button
 					class="open"

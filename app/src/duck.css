@@ -372,3 +372,11 @@
 :root[data-look='duck'] .lt-under[data-act='delete'] {
 	background: var(--red);
 }
+
+/* theme / look switch: no transitions while it flips (UX guide §2) */
+.lt-noanim *,
+.lt-noanim *::before,
+.lt-noanim *::after {
+	transition: none !important;
+	animation: none !important;
+}
