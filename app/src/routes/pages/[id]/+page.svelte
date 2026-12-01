@@ -640,31 +640,47 @@
 			</div>
 		{/if}
 		{#if pg.icon}<span class="picon" role="img" aria-label="Page icon">{pg.icon}</span>{/if}
+		<!-- owner review: icon, then a faint "Add icon · Add cover" row, then the title, all on the body's left edge -->
 		<div class="head">
-			<div class="iconwrap">
-				{#if canEdit}
-					<button
-						class="iconbtn"
-						class:empty={!pg.icon}
-						type="button"
-						bind:this={iconBtn}
-						aria-label={pg.icon ? `Page icon ${pg.icon}` : 'Add icon'}
-						aria-expanded={iconOpen}
-						onclick={() => (iconOpen = !iconOpen)}>{pg.icon ?? 'Add icon'}</button
-					>
-				{:else if pg.icon}
-					<span class="iconbtn shown" role="img" aria-label="Page icon">{pg.icon}</span>
-				{/if}
-			</div>
-			{#if canEdit && !phone && !pg.coverAttachmentId}
-				<button
-					class="coveradd"
-					type="button"
-					bind:this={coverBtn}
-					disabled={!online || coverBusy}
-					title={!online ? "You're offline" : undefined}
-					onclick={pickCover}>Add cover</button
-				>
+			{#if pg.icon}
+				<div class="iconwrap">
+					{#if canEdit}
+						<button
+							class="iconbtn"
+							type="button"
+							bind:this={iconBtn}
+							aria-label={`Page icon ${pg.icon}`}
+							aria-expanded={iconOpen}
+							onclick={() => (iconOpen = !iconOpen)}>{pg.icon}</button
+						>
+					{:else}
+						<span class="iconbtn shown" role="img" aria-label="Page icon">{pg.icon}</span>
+					{/if}
+				</div>
+			{/if}
+			{#if canEdit && !phone && (!pg.icon || !pg.coverAttachmentId)}
+				<div class="addrow">
+					{#if !pg.icon}
+						<button
+							class="iconbtn empty"
+							type="button"
+							bind:this={iconBtn}
+							aria-label="Add icon"
+							aria-expanded={iconOpen}
+							onclick={() => (iconOpen = !iconOpen)}>Add icon</button
+						>
+					{/if}
+					{#if !pg.coverAttachmentId}
+						<button
+							class="coveradd"
+							type="button"
+							bind:this={coverBtn}
+							disabled={!online || coverBusy}
+							title={!online ? "You're offline" : undefined}
+							onclick={pickCover}>Add cover</button
+						>
+					{/if}
+				</div>
 			{/if}
 			<input
 				class="title"
@@ -850,6 +866,7 @@
 		flex: 1;
 		min-width: 0;
 		display: flex;
+		align-items: center;
 		gap: 6px;
 		flex-wrap: wrap;
 		font-size: 13px;
@@ -963,10 +980,14 @@
 		color: var(--ink);
 		background: var(--hover);
 	}
+	/* the icon overlaps the cover's bottom edge; the row below it closes the gap the lift leaves */
 	.body.has-cover .iconwrap {
 		position: relative;
-		top: -28px;
+		margin-top: -28px;
 		z-index: 2;
+	}
+	.body.has-cover .head:not(:has(.iconwrap)) {
+		margin-top: 12px;
 	}
 	/* database pages need the room for columns (wireframe Database) */
 	.body:has(:global(section[data-db])) {
@@ -976,9 +997,18 @@
 	.head {
 		position: relative;
 		display: flex;
-		align-items: center;
-		gap: 12px;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
 		margin: 0 0 12px;
+	}
+	.addrow {
+		display: flex;
+		gap: 4px;
+		margin-left: -6px; /* the buttons' own padding: text lines up with the title */
+	}
+	.title {
+		align-self: stretch;
 	}
 	.iconwrap {
 		flex: none;

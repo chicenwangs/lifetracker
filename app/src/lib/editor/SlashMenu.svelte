@@ -11,11 +11,18 @@
 	let ih = $state(innerHeight); // shrinks with the on-screen keyboard (#282)
 	const below = $derived(ih - s.y - 64); // 64 = docked toolbar
 	const up = $derived(below < 200 && s.top > below);
+	let box: HTMLDivElement | undefined = $state();
+	// arrow keys move the highlight; keep it inside the scrolled list (owner: choices below the fold were unreachable)
+	$effect(() => {
+		void s.index;
+		box?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+	});
 </script>
 
 <svelte:window bind:innerHeight={ih} />
 
 <div
+	bind:this={box}
 	class="slash"
 	role="listbox"
 	aria-label="Insert block"
@@ -58,7 +65,9 @@
 	}
 	[role='option'] {
 		display: flex;
-		flex-direction: column;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
 		padding: 7px 8px;
 		border-radius: 8px;
 		cursor: pointer;

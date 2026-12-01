@@ -929,7 +929,7 @@
 		<button type="button" class="t" onclick={() => cmd((c) => c.deleteRow())}>− Row</button>
 		<button type="button" class="t" onclick={() => cmd((c) => c.deleteColumn())}>− Col</button>
 	{:else}
-		<span class="hint desk">Type / for blocks</span>
+		<span class="hint desk">Type / for blocks · [[ to link a page</span>
 	{/if}
 </div>
 <div class="docwrap" bind:this={wrap}>
