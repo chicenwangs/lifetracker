@@ -18,8 +18,9 @@ import {
 	utcToLocal,
 } from '$lib/time';
 import type { ReminderDTO } from '$lib/types';
+import { NODE_ID } from '$lib/block-ids';
 import * as itemsRepo from './repo/items';
-import { undoable } from './undo';
+import { undoable, type UndoRef } from './undo';
 
 export type Source = 'planner_item' | 'planner_block' | 'keep_note' | 'database_record' | 'page_todo';
 const db = () => handle().sqlite;
@@ -46,9 +47,60 @@ export interface SourceInfo {
 	kind: 'planner' | 'keep' | 'pages';
 }
 
+/** walk a stored block JSON for a task item's id; null = the to-do is gone */
+function findTodo(n: unknown, id: string): { text: string; checked: boolean } | null {
+	if (!n || typeof n !== 'object') return null;
+	const node = n as {
+		type?: string;
+		attrs?: { id?: unknown; checked?: unknown };
+		text?: string;
+		content?: unknown[];
+	};
+	if (node.type === 'taskItem' && node.attrs?.id === id)
+		return { text: plainText(n).trim(), checked: !!node.attrs.checked };
+	for (const c of node.content ?? []) {
+		const hit = findTodo(c, id);
+		if (hit) return hit;
+	}
+	return null;
+}
+const plainText = (n: unknown): string => {
+	const node = n as { text?: string; content?: unknown[] };
+	return (node.text ?? '') + (node.content ?? []).map(plainText).join('');
+};
+
 /** what a source is right now, if it belongs to ownerId; undefined = not mine / never existed */
 export function sourceInfo(ownerId: string, type: Source, rawId: string): SourceInfo | undefined {
 	const id = type === 'planner_item' ? baseItemId(rawId) : rawId;
+	if (type === 'page_todo') {
+		const cut = id.indexOf(':');
+		if (cut <= 0) return undefined;
+		const pageId = id.slice(0, cut);
+		const nodeId = id.slice(cut + 1);
+		if (!NODE_ID.test(nodeId)) return undefined;
+		const p = db().prepare(`SELECT deleted_at FROM pages WHERE id = ? AND owner_id = ?`).get(pageId, ownerId) as { deleted_at: string | null } | undefined; // prettier-ignore
+		if (!p) return undefined;
+		// shortcut: one narrowed JSON1 query for the task item; use a page_todo table if this ever gets hot
+		const found = db()
+			.prepare(
+				`SELECT b.content_json AS json FROM page_blocks b, json_tree(b.content_json) t
+				 WHERE b.page_id = ? AND t.type = 'object'
+				   AND json_extract(t.value, '$.type') = 'taskItem'
+				   AND json_extract(t.value, '$.attrs.id') = ?
+				 LIMIT 1`,
+			)
+			.get(pageId, nodeId) as { json: string } | undefined;
+		const hit = found ? findTodo(JSON.parse(found.json), nodeId) : null;
+		// a deleted block is gone for reminders; a ticked one is cancelled by the save diff, not by its source
+		if (!hit && !p.deleted_at) return undefined;
+		return {
+			title: hit?.text || 'To-do',
+			ref: null,
+			live: !p.deleted_at,
+			route: `/pages/${pageId}`,
+			kind: 'pages',
+		};
+	}
 	const tz = (db().prepare(`SELECT timezone FROM users WHERE id = ?`).get(ownerId) as { timezone: string } | undefined)?.timezone ?? 'Asia/Kuala_Lumpur'; // prettier-ignore
 	if (type === 'planner_item') {
 		const r = db().prepare(`SELECT i.title, i.date, i.time, i.rrule, i.exdates, i.repeat_from_completion, i.deleted_at FROM items i JOIN calendars c ON c.id = i.calendar_id WHERE i.id = ? AND c.owner_id = ?`).get(id, ownerId) as { title: string; date: string | null; time: string | null; rrule: string | null; exdates: string | null; repeat_from_completion: number; deleted_at: string | null } | undefined; // prettier-ignore
@@ -140,6 +192,78 @@ const dueOf = (
 
 const toDTO = (r: Row): ReminderDTO => ({ id: r.id, kind: r.rule_kind, offset: r.rel_value && r.rel_unit ? `${r.rel_value} ${r.rel_unit}` : null, dueAt: r.due_at, status: r.status as ReminderDTO['status'] }); // prettier-ignore
 
+/** card 30: the page's open to-do reminders, keyed by to-do node id (the chip map in the page load) */
+export function pageTodoReminders(ownerId: string, pageId: string): Record<string, ReminderDTO[]> {
+	const prefix = `${pageId}:`;
+	const rows = db()
+		.prepare(
+			`SELECT * FROM reminders WHERE owner_id = ? AND source_type = 'page_todo' AND status <> 'cancelled' AND substr(source_id, 1, ?) = ? ORDER BY due_at`,
+		)
+		.all(ownerId, prefix.length, prefix) as Row[];
+	const out: Record<string, ReminderDTO[]> = {};
+	for (const r of rows) (out[r.source_id.slice(prefix.length)] ??= []).push(toDTO(r));
+	return out;
+}
+
+/** card 30 C11: a page save only diffs to-dos when this page actually has open to-do reminders */
+export function hasOpenTodoReminders(ownerId: string, pageId: string): boolean {
+	const prefix = `${pageId}:`;
+	return !!db()
+		.prepare(
+			`SELECT 1 FROM reminders WHERE owner_id = ? AND source_type = 'page_todo' AND status IN ('scheduled','processing') AND substr(source_id, 1, ?) = ? LIMIT 1`,
+		)
+		.get(ownerId, prefix.length, prefix);
+}
+
+/**
+ * Card 30 C4/C5: after a page save, cancel the page's open to-do reminders whose block is gone or ticked.
+ * A tick is one undo entry (the toast Undo restores the same rules as scheduled) when `journal` is on;
+ * a deleted block is not undoable beyond the editor's own page undo. Runs inside the page save transaction.
+ */
+export function syncPageTodos(
+	ownerId: string,
+	pageId: string,
+	todos: Map<string, boolean>,
+	before: Map<string, boolean>,
+	actor: string,
+	journal = true,
+): { cancelled: string[]; undo?: UndoRef } {
+	const prefix = `${pageId}:`;
+	const rows = db()
+		.prepare(
+			`SELECT id, source_id FROM reminders WHERE owner_id = ? AND source_type = 'page_todo' AND status IN ('scheduled','processing') AND substr(source_id, 1, ?) = ?`,
+		)
+		.all(ownerId, prefix.length, prefix) as { id: string; source_id: string }[];
+	const gone: string[] = [];
+	const ticked: string[] = [];
+	const cancelled: string[] = [];
+	for (const r of rows) {
+		const nodeId = r.source_id.slice(prefix.length);
+		if (!todos.has(nodeId)) {
+			gone.push(r.id);
+			cancelled.push(nodeId);
+		} else if (todos.get(nodeId) && !before.get(nodeId)) {
+			// only the tick itself cancels: a save after the toast Undo (still checked) must not cancel again
+			ticked.push(r.id);
+			cancelled.push(nodeId);
+		}
+	}
+	if (gone.length) cancelIds(ownerId, gone);
+	let undo: UndoRef | undefined;
+	if (ticked.length) {
+		if (journal && actor === ownerId) {
+			// the reminders table is not in the page journal: this is the one new undo entry of card 30
+			undo = undoable(
+				ownerId,
+				'Reminder cancelled',
+				ticked.map((id) => ({ t: 'reminders' as const, id })),
+				() => ({ result: cancelIds(ownerId, ticked) }),
+			).undo;
+		} else cancelIds(ownerId, ticked);
+	}
+	return { cancelled: [...new Set(cancelled)], undo };
+}
+
 export const addSchema = z
 	.object({
 		/** relative: one of 1w 3d 2d 1d 2h 15min before the item's time */
@@ -199,6 +323,9 @@ export function recalc(ownerId: string, type: Source, sourceId: string, now = Da
 	const info = sourceInfo(ownerId, type, sourceId);
 	const t = nowUtcIso(now);
 	for (const r of rows) {
+		// D-V4-46: a page to-do cancellation is final — a tick, a deleted block and a trashed page all cancel it, and
+		// unticking or restoring the page must not bring it back. Only the tick's toast Undo (a journal restore) does.
+		if (type === 'page_todo' && r.status === 'cancelled') continue;
 		const due = info?.live ? dueOf(r, info, now) : null;
 		const status = due && Date.parse(due) > now ? 'scheduled' : 'cancelled';
 		db()

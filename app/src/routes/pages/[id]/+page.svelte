@@ -16,6 +16,7 @@
 	import MarkdownImport from '$lib/components/MarkdownImport.svelte';
 	import BottomSheet from '$lib/components/BottomSheet.svelte';
 	import { isPhone } from '$lib/client/phone';
+	import { DEFAULT_TZ } from '$lib/time';
 	import type { PageDTO, PageNode, BacklinkDTO, UndoRef } from '$lib/types';
 
 	let { data } = $props();
@@ -592,6 +593,8 @@
 			<PageEditor
 				bind:this={editor}
 				page={pg}
+				todoReminders={data.todoReminders}
+				tz={data.user?.timezone ?? DEFAULT_TZ}
 				onstate={(s) => (saveState = s)}
 				onsaved={() => void refresh()}
 			/>

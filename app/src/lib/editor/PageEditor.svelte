@@ -8,8 +8,13 @@
 	import { backCloses } from '$lib/client/layers';
 	import { buzz } from '$lib/client/haptics';
 	import ActionSheet from '$lib/components/ActionSheet.svelte';
+	import BottomSheet from '$lib/components/BottomSheet.svelte';
+	import Reminders from '$lib/components/Reminders.svelte';
+	import { undoLast } from '$lib/client/undo.svelte';
 	import { onMount } from 'svelte';
 	import { Editor, type Content } from '@tiptap/core';
+	import type { Node as PMNode } from '@tiptap/pm/model';
+	import type { EditorState } from '@tiptap/pm/state';
 	import StarterKit from '@tiptap/starter-kit';
 	import { TableKit } from '@tiptap/extension-table';
 	import { TaskItem, TaskList } from '@tiptap/extension-list';
@@ -17,6 +22,7 @@
 	import { del, patch, get, post } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import {
+		BlockIds,
 		BlockKeys,
 		BlockSelection,
 		blockSelection,
@@ -28,6 +34,7 @@
 		Slash,
 		TableOfContents,
 		Toggle,
+		TodoChips,
 		CALLOUT_TONES,
 		blockOps,
 		type BlockSel,
@@ -35,16 +42,22 @@
 		type SlashItem,
 	} from './extensions.svelte';
 	import { TURN_KINDS, extendSelection, selectRange, toggleBlock, type TurnKind } from './block-select';
-	import type { PageDTO } from '$lib/types';
+	import { todoSourceId } from '$lib/block-ids';
+	import type { PageDTO, ReminderDTO, UndoRef } from '$lib/types';
 
 	let {
 		page,
 		onsaved,
 		onstate,
+		todoReminders = {},
+		tz = 'Asia/Kuala_Lumpur',
 	}: {
 		page: PageDTO;
 		onsaved?: (p: PageDTO) => void;
 		onstate?: (s: 'saving' | 'saved' | 'failed' | 'conflict') => void;
+		/** card 30: open page_todo reminders keyed by to-do node id, from the page load (owner only) */
+		todoReminders?: Record<string, ReminderDTO[]>;
+		tz?: string;
 	} = $props();
 
 	let el: HTMLDivElement | undefined = $state();
@@ -63,7 +76,13 @@
 	let menuEl: HTMLDivElement | undefined = $state();
 	let blocks = $state<{ i: number; top: number; h: number; label: string }[]>([]);
 	let hover = $state<number | null>(null);
-	let menu = $state<{ i: number; x: number; y: number; sub: null | 'turn' | 'colour' } | null>(null);
+	let menu = $state<{
+		i: number;
+		x: number;
+		y: number;
+		sub: null | 'turn' | 'colour';
+		todo: { id: string; text: string } | null;
+	} | null>(null);
 	let sel = $state<BlockSel | null>(null);
 	let drag = $state<number | null>(null);
 	let drop = $state<number | null>(null);
@@ -72,6 +91,12 @@
 	let swallowClick = false;
 	let x0 = 0;
 	let y0 = 0;
+
+	// ---------- card 30 (D-V4-46): reminders on page to-dos ----------
+	// svelte-ignore state_referenced_locally
+	let todos = $state<Record<string, ReminderDTO[]>>({ ...todoReminders });
+	let picker = $state<{ nodeId: string; text: string; x: number; y: number } | null>(null);
+	let pickerEl: HTMLDivElement | undefined = $state();
 
 	/** the measured top-level blocks: gutter button top/height and its accessible label */
 	function measure() {
@@ -123,7 +148,13 @@
 	}
 	function openMenu(i: number, ev: Event) {
 		const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-		menu = { i, x: Math.max(8, Math.min(r.left, innerWidth - 230)), y: r.bottom + 4, sub: null };
+		menu = {
+			i,
+			x: Math.max(8, Math.min(r.left, innerWidth - 230)),
+			y: r.bottom + 4,
+			sub: null,
+			todo: page.access === 'owner' ? todoAt(i) : null,
+		};
 	}
 	function closeMenu(focusHandle = true) {
 		const i = menu?.i;
@@ -169,6 +200,9 @@
 		if (menu && menuEl)
 			menuEl.querySelector<HTMLButtonElement>('button[role="menuitem"]')?.focus({ preventScroll: true });
 	});
+	$effect(() => {
+		if (picker && pickerEl) pickerEl.focus({ preventScroll: true });
+	});
 	function setSub(sub: 'turn' | 'colour' | null) {
 		if (menu) menu.sub = sub;
 	}
@@ -183,6 +217,95 @@
 		const m = menu;
 		return !!e && !!m && e.state.doc.child(m.i)?.type.name === 'database';
 	});
+
+	/** card 30: the to-do a block menu / phone sheet acts on — the caret's item, else the first unchecked one */
+	function todoAt(
+		i: number,
+		state: EditorState | undefined = editor?.state,
+	): { id: string; text: string } | null {
+		if (!state || i < 0 || i >= state.doc.childCount) return null;
+		const block = state.doc.child(i);
+		if (!block || block.type.name !== 'taskList') return null;
+		let hit: { id: string; text: string } | null = null;
+		const take = (n: PMNode) => {
+			if (hit || n.type.name !== 'taskItem' || n.attrs.checked) return;
+			const id = typeof n.attrs.id === 'string' ? n.attrs.id : '';
+			if (id) hit = { id, text: (n.textContent || '').trim().slice(0, 120) || 'To-do' };
+		};
+		const sel = state.selection.$from;
+		if (sel.index(0) === i) {
+			for (let d = sel.depth; d > 0; d--) {
+				const n = sel.node(d);
+				if (n.type.name === 'taskItem') {
+					take(n);
+					break;
+				}
+			}
+		}
+		if (!hit) block.descendants((n) => take(n));
+		return hit;
+	}
+	/** the chip only knows its node id: find the live to-do (a ticked one has no picker) */
+	function todoText(nodeId: string): string | null {
+		const e = editor;
+		if (!e) return null;
+		let out: string | null = null;
+		e.state.doc.descendants((n) => {
+			if (out || n.type.name !== 'taskItem' || n.attrs.id !== nodeId) return;
+			out = (n.textContent || '').trim().slice(0, 120) || 'To-do';
+		});
+		return out;
+	}
+	async function openTodoPicker(nodeId: string, rect?: { left: number; bottom: number }) {
+		if (page.access !== 'owner') return;
+		const text = todoText(nodeId);
+		if (!text) return;
+		// the id must be on the server before the reminder API can resolve the to-do (a lazy id or a new block);
+		// an id already in the loaded doc is saved, so only then is no write needed
+		if (!JSON.stringify(page.doc).includes(`"id":"${nodeId}"`)) {
+			pending = true;
+			if (!(await flush())) return;
+		}
+		const x = Math.max(8, Math.min(rect?.left ?? 120, innerWidth - 340));
+		const y = Math.max(8, Math.min((rect?.bottom ?? 120) + 6, innerHeight - 360));
+		closeMenu(false);
+		picker = { nodeId, text, x, y };
+	}
+	function openTodoFromMenu(i: number) {
+		const t = menu?.todo ?? todoAt(i);
+		if (!t) return;
+		const m = menu;
+		void openTodoPicker(t.id, m ? { left: m.x + 20, bottom: m.y + 20 } : undefined);
+	}
+	function refreshChips() {
+		if (editor) editor.view.dispatch(editor.view.state.tr.setMeta('todoChips', true));
+	}
+	function setTodoList(nodeId: string, list: ReminderDTO[]) {
+		todos = { ...todos, [nodeId]: list };
+		refreshChips();
+	}
+	/** card 30 C4: the save cancelled reminders on ticked to-dos; strike their chips and offer Undo */
+	function settleTodos(nodes: string[], undo?: UndoRef) {
+		const open: Record<string, true> = {};
+		for (const id of nodes)
+			for (const r of todos[id] ?? [])
+				if (r.status === 'scheduled' || r.status === 'processing') open[r.id] = true;
+		const apply = (status: ReminderDTO['status']) => {
+			const next = { ...todos };
+			for (const id of nodes) next[id] = (next[id] ?? []).map((r) => (open[r.id] ? { ...r, status } : r));
+			todos = next;
+			refreshChips();
+		};
+		apply('cancelled');
+		if (undo)
+			showToast('Reminder cancelled', {
+				undo: async () => {
+					if (await undoLast(undo.id)) apply('scheduled');
+				},
+			});
+	}
+	const menuTodo = $derived(page.access === 'owner' ? (menu?.todo ?? null) : null);
+	let sheetTodo = $state<{ id: string; text: string } | null>(null);
 	function onDocMouseDown(e: MouseEvent) {
 		if (!editor || !editor.isEditable || !e.shiftKey) return;
 		const t = e.target as HTMLElement;
@@ -566,8 +689,12 @@
 		let ok = true;
 		inflight = (async () => {
 			try {
-				const r = await patch<{ page: PageDTO }>(`/api/pages/${page.id}`, { doc, revision });
+				const r = await patch<{ page: PageDTO; undo?: UndoRef; todoCancelled?: string[] }>(
+					`/api/pages/${page.id}`,
+					{ doc, revision },
+				);
 				revision = r.page.revision;
+				if (r.todoCancelled?.length) settleTodos(r.todoCancelled, r.undo);
 				onstate?.(pending ? 'saving' : 'saved');
 				onsaved?.(r.page);
 			} catch (e) {
@@ -596,6 +723,8 @@
 				TableKit.configure({ table: { resizable: false } }),
 				TaskList,
 				TaskItem.configure({ nested: true }),
+				BlockIds,
+				TodoChips.configure({ get: () => todos, tz: () => tz, open: openTodoPicker }),
 				Image.configure({ inline: false }),
 				PageLink.configure({ titles: page.links }),
 				DatabaseBlock.configure({ access: page.access }),
@@ -617,6 +746,9 @@
 				marks = { bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'), code: e.isActive('code'), link: e.isActive('link') };
 				// card 29: the bar follows the plugin's selection; the gutter follows the rendered block heights
 				sel = blockSelection(e.state);
+				// card 30: the phone Block sheet's reminder row follows the caret (a derived would cache the selection)
+				sheetTodo =
+					page.access === 'owner' ? todoAt(e.state.selection.$from.index(0), e.state) : null;
 				if (e.isEditable) requestAnimationFrame(measure);
 			},
 		}); // prettier-ignore
@@ -869,6 +1001,9 @@
 	>
 		<button role="menuitem" type="button" onclick={() => deleteBlock(i)}>Delete</button>
 		<button role="menuitem" type="button" onclick={() => duplicateBlock(i)}>Duplicate</button>
+		{#if menuTodo}
+			<button role="menuitem" type="button" onclick={() => openTodoFromMenu(i)}>Remind me…</button>
+		{/if}
 		{#if !menuDatabase}
 			<button
 				role="menuitem"
@@ -904,11 +1039,66 @@
 	</div>
 {/if}
 
+{#if picker && page.access === 'owner'}
+	{@const p = picker}
+	{#if $finePointer}
+		<div
+			class="rempop card"
+			role="dialog"
+			aria-label="Reminders"
+			tabindex="-1"
+			bind:this={pickerEl}
+			style:left="{p.x}px"
+			style:top="{p.y}px"
+			use:backCloses={() => (picker = null)}
+			onkeydown={(e) => {
+				if (e.key !== 'Escape') return;
+				e.preventDefault();
+				e.stopPropagation();
+				picker = null;
+			}}
+		>
+			<button class="remclose" type="button" aria-label="Close reminders" onclick={() => (picker = null)}
+				>×</button
+			>
+			<Reminders
+				source="page_todo"
+				sourceId={todoSourceId(page.id, p.nodeId)}
+				{tz}
+				relative={false}
+				onchange={(list) => setTodoList(p.nodeId, list)}
+			/>
+		</div>
+	{:else}
+		<BottomSheet label="Reminders" onclose={() => (picker = null)}>
+			<Reminders
+				source="page_todo"
+				sourceId={todoSourceId(page.id, p.nodeId)}
+				{tz}
+				relative={false}
+				onchange={(list) => setTodoList(p.nodeId, list)}
+			/>
+		</BottomSheet>
+	{/if}
+{/if}
+
 {#if blockMenu && editor}
 	{@const run = (f: () => unknown) => () => (f(), editor?.commands.focus())}
 	<ActionSheet
 		title="Block"
 		actions={[
+			// card 30: reminders are owner-only, on a to-do block with the caret in one of its items
+			...(sheetTodo
+				? [
+						{
+							label: 'Remind me…',
+							run: () => {
+								const t = sheetTodo;
+								if (t) void openTodoPicker(t.id, { left: innerWidth / 2, bottom: innerHeight / 2 });
+							},
+						},
+					]
+				: []),
 			// card 18: the phone path for a callout's tone, only while it can be written
 			...(inCallout && editor.isEditable ? [{ label: 'Colour', run: () => (colourMenu = true) }] : []),
 			{ label: 'Move up', run: run(() => editor && blockOps.move(editor.view, -1)) },
@@ -1033,6 +1223,51 @@
 		padding-left: 6px;
 		border-left: 1.5px solid var(--rule);
 	}
+	/* card 30 (DESIGN §2.9): the 🔔 chip after a to-do's text, and the desktop reminder picker */
+	.doc :global(.todo-chip) {
+		display: inline-flex;
+		align-items: center;
+		min-height: 24px;
+		margin-left: 6px;
+		padding: 0 8px;
+		border: 1px solid var(--rule);
+		border-radius: 999px;
+		background: var(--ground);
+		color: var(--ink);
+		font: inherit;
+		font-size: 12px;
+		white-space: nowrap;
+		cursor: pointer;
+		vertical-align: middle;
+	}
+	.doc :global(.todo-chip.done) {
+		text-decoration: line-through;
+		color: var(--quiet);
+	}
+	.rempop {
+		position: fixed;
+		z-index: 95;
+		width: 320px;
+		max-width: calc(100vw - 16px);
+		max-height: calc(100vh - 16px);
+		overflow: auto;
+		padding: 10px 12px 12px;
+	}
+	.remclose {
+		position: absolute;
+		top: 4px;
+		right: 4px;
+		min-width: 24px;
+		min-height: 24px;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--ink);
+		font: inherit;
+		font-size: 18px;
+		line-height: 1;
+		cursor: pointer;
+	}
 	.bhbar {
 		/* card 29: sits at the editor's bottom (sticky in the page column), never floating over a short page */
 		position: sticky;
@@ -1072,6 +1307,10 @@
 		}
 		.bhbar .btn {
 			min-height: 48px;
+		}
+		.doc :global(.todo-chip) {
+			min-height: 48px;
+			padding: 0 12px;
 		}
 	}
 	.t {

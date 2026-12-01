@@ -15,6 +15,8 @@ import { Suggestion, exitSuggestion } from '@tiptap/suggestion';
 import { mount, unmount } from 'svelte';
 import SlashMenu from './SlashMenu.svelte';
 import LinkMenu from './LinkMenu.svelte';
+import { chipLabel, newNodeId, NODE_ID } from '$lib/block-ids';
+import type { ReminderDTO } from '$lib/types';
 import {
 	duplicatePlan,
 	deletePlan,
@@ -439,6 +441,175 @@ export const BlockSelection = Extension.create({
 		];
 	},
 });
+
+// ---------- card 30 (D-V4-46): block ids and to-do reminder chips ----------
+
+const ID_TYPES = [
+	'paragraph', 'heading', 'bulletList', 'orderedList', 'listItem', 'taskList', 'taskItem',
+	'horizontalRule', 'blockquote', 'codeBlock', 'image', 'pageLink', 'database', 'callout',
+	'toggle', 'toc', 'table', 'tableRow', 'tableCell', 'tableHeader',
+]; // prettier-ignore
+
+/** a cheap pre-check: only pay for the full fill when a top-level block or the caret's to-do lacks/duplicates an id */
+function hasIdProblem(state: EditorState, focus: number): boolean {
+	if (!state.doc.childCount) return true;
+	const seen: Record<string, true> = {};
+	for (let i = 0; i < state.doc.childCount; i++) {
+		const n = state.doc.child(i);
+		const id = typeof n.attrs.id === 'string' ? n.attrs.id : '';
+		if (!NODE_ID.test(id) || seen[id]) return true;
+		seen[id] = true;
+	}
+	const block = state.doc.child(Math.max(0, Math.min(focus, state.doc.childCount - 1)));
+	let bad = false;
+	block.descendants((n) => {
+		if (bad || n.type.name !== 'taskItem') return;
+		const id = typeof n.attrs.id === 'string' ? n.attrs.id : '';
+		if (!NODE_ID.test(id) || seen[id]) bad = true;
+		else seen[id] = true;
+	});
+	return bad;
+}
+
+/** assign a missing/duplicate id to every top-level block and every to-do; never in the undo history */
+function fillBlockIds(state: EditorState): Transaction | null {
+	const seen: Record<string, true> = {};
+	let tr: Transaction | null = null;
+	const assign = (pos: number) => {
+		const node = state.doc.nodeAt(pos);
+		if (!node) return;
+		const cur = typeof node.attrs.id === 'string' ? node.attrs.id : '';
+		if (cur && NODE_ID.test(cur) && !seen[cur]) {
+			seen[cur] = true;
+			return;
+		}
+		const id = newNodeId();
+		seen[id] = true;
+		tr = (tr ?? state.tr).setNodeMarkup(pos, undefined, { ...node.attrs, id });
+	};
+	let pos = 0;
+	for (let i = 0; i < state.doc.childCount; i++) {
+		const n = state.doc.child(i);
+		assign(pos);
+		pos += n.nodeSize;
+	}
+	state.doc.descendants((node, p) => {
+		if (node.type.name === 'taskItem') assign(p);
+	});
+	return tr === null ? null : (tr as Transaction).setMeta('addToHistory', false);
+} // prettier-ignore
+
+/** page to-do identity (card 30): top-level blocks and task items carry a compact `id` in the saved JSON */
+export const BlockIds = Extension.create({
+	name: 'blockIds',
+	addGlobalAttributes() {
+		return [
+			{
+				types: ID_TYPES,
+				attributes: {
+					id: {
+						default: null,
+						parseHTML: (el) => (el as HTMLElement).getAttribute('data-id'),
+						renderHTML: (attrs) =>
+							typeof attrs.id === 'string' && NODE_ID.test(attrs.id) ? { 'data-id': attrs.id } : {},
+					},
+				},
+			},
+		];
+	},
+	addProseMirrorPlugins() {
+		return [
+			new Plugin({
+				key: new PluginKey('blockIds'),
+				appendTransaction: (trs, _old, newState) =>
+					trs.some((tr) => tr.docChanged) && hasIdProblem(newState, newState.selection.$from.index(0))
+						? fillBlockIds(newState)
+						: null,
+				view: (view) => {
+					// also ids in a doc saved before this card: a transaction the mount does not save (no surprise write)
+					if (view.editable)
+						queueMicrotask(() => {
+							const tr = fillBlockIds(view.state);
+							if (tr && !view.isDestroyed) view.dispatch(tr.setMeta('preventUpdate', true));
+						});
+					return {};
+				},
+			}),
+		];
+	},
+});
+
+/** the one 🔔 chip after a to-do's text; the map updates without a page reload (add/remove/tick) */
+export const TodoChips = Extension.create<{
+	get: () => Record<string, ReminderDTO[]>;
+	tz: () => string;
+	open: (nodeId: string, rect: DOMRect) => void;
+}>({
+	name: 'todoChips',
+	addProseMirrorPlugins() {
+		const opts = this.options;
+		return [
+			new Plugin({
+				key: new PluginKey('todoChips'),
+				props: {
+					decorations(state) {
+						const map = opts.get();
+						if (!map) return null;
+						const out: Decoration[] = [];
+						state.doc.descendants((node, pos) => {
+							if (node.type.name !== 'taskItem') return;
+							const id = typeof node.attrs.id === 'string' ? node.attrs.id : '';
+							const list = id ? map[id] : undefined;
+							if (!list?.length) return;
+							const pick =
+								list
+									.filter((r) => r.status === 'scheduled' || r.status === 'processing')
+									.sort((a, b) => (a.dueAt ?? '').localeCompare(b.dueAt ?? ''))[0] ??
+								list.find((r) => r.status === 'cancelled');
+							if (!pick?.dueAt) return;
+							const para = node.firstChild;
+							if (!para) return;
+							const at = pos + 2 + para.content.size; // inside the first paragraph, after its text
+							const done = pick.status === 'cancelled';
+							out.push(
+								Decoration.widget(at, () => todoChip(pick.dueAt as string, done, id, opts), {
+									side: 1,
+									key: `todo-${id}-${pick.id}-${done ? 'x' : 'o'}`,
+								}),
+							);
+						});
+						return DecorationSet.create(state.doc, out);
+					},
+				},
+			}),
+		];
+	},
+});
+
+function todoChip(
+	dueAt: string,
+	done: boolean,
+	nodeId: string,
+	opts: { tz: () => string; open: (nodeId: string, rect: DOMRect) => void },
+): HTMLElement {
+	const b = document.createElement('button');
+	b.type = 'button';
+	b.className = done ? 'todo-chip done' : 'todo-chip';
+	b.contentEditable = 'false';
+	b.draggable = false;
+	b.textContent = chipLabel(dueAt, opts.tz());
+	b.setAttribute('aria-label', `Reminder ${b.textContent.replace('🔔 ', '')}`);
+	b.onmousedown = (e) => {
+		e.preventDefault(); // don't move the text caret
+		e.stopPropagation();
+	};
+	b.onclick = (e) => {
+		e.preventDefault();
+		e.stopPropagation();
+		opts.open(nodeId, b.getBoundingClientRect());
+	};
+	return b;
+}
 
 /** replace the whole top-level content with the given source order (one history step) */
 function reorder(view: EditorView, order: number[], select?: number) {
