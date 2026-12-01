@@ -551,7 +551,7 @@ test.describe('route-mocked states', () => {
 			new Promise((r) => setTimeout(r, 1200)).then(() => route.continue());
 		await page.route(dbPath, slow);
 		await page.goto(`/pages/${f.pageId}`);
-		await expect(page.getByText('Loading database…')).toBeVisible();
+		await expect(page.getByText('Loading database…')).toBeAttached(); // screen-reader status beside the skeleton (UX #533);
 		await expect(page.getByRole('table')).toBeVisible(); // the default Table view arrives
 		await page.unroute(dbPath, slow);
 		await tab(page, 'Gallery').click();

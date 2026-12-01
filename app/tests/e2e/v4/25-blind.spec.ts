@@ -515,7 +515,7 @@ test('C9 desktop: loading / unavailable / offline / read-only each show the desi
 		await route.continue();
 	});
 	await page.goto(`/pages/${f.pageId}`);
-	await expect(page.getByText('Loading database…', { exact: true })).toBeVisible();
+	await expect(page.getByText('Loading database…', { exact: true })).toBeAttached();
 	release();
 	await expect(page.locator('section.dbv')).toBeVisible();
 	await page.unroute(match);

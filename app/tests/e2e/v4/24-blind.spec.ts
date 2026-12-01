@@ -625,7 +625,7 @@ test('C11 desktop: loading, empty, no date property, stale property, unavailable
 	try {
 		// domcontentloaded, not load: a slow machine must not spend the held fetch before the assertion starts
 		await page.goto(`/pages/${f1.pageId}`, { waitUntil: 'domcontentloaded' });
-		await expect(page.getByText('Loading database…')).toBeVisible();
+		await expect(page.getByText('Loading database…')).toBeAttached(); // screen-reader status beside the skeleton (UX #533);
 		await loaded;
 	} finally {
 		await page.unroute('**/api/databases/**', slow);

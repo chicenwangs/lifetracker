@@ -739,7 +739,7 @@ test('C12 desktop: loading, empty, no select, missing database, offline and view
 	});
 	try {
 		await page.goto(`/pages/${loading.pageId}`);
-		await expect(page.getByText('Loading database…')).toBeVisible();
+		await expect(page.getByText('Loading database…')).toBeAttached(); // screen-reader status beside the skeleton (UX #533);
 		const db = page.locator('section.dbv').first();
 		await expect(db).toBeVisible({ timeout: 15_000 });
 		await db.getByRole('tab', { name: /Board/ }).click();
