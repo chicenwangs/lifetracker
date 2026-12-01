@@ -306,7 +306,7 @@ test('C2 desktop: a png uploads through POST /api/attachments then PATCH {coverA
 	try {
 		const big = Buffer.concat([PNG, Buffer.alloc(1_100_000, 7)]);
 		await choose(page, changeCover(), file('big.png', 'image/png', big));
-		await expect(page.locator('.toast.error')).toContainText(/too big \(max 1 MB\)/i);
+		await expect(page.locator('.toast.error')).toContainText(/files can be up to 1 MB/i);
 		expect(posts).toBe(0);
 		expect((await getPage(p.id)).coverAttachmentId).toBe(first);
 	} finally {

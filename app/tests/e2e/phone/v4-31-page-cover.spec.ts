@@ -68,6 +68,25 @@ test('C1 C3 C11 the page actions sheet adds a cover at 48 dp, the banner is 120 
 	expect(Math.round(icon.height)).toBeLessThanOrEqual(50); // 44 px visual + line box
 	await expectTargets48(page);
 
+	// C11: Change cover uploads a new image in one step; Undo puts the previous image back
+	const first = (await page.locator('.cover img').getAttribute('src'))!;
+	await page.getByRole('button', { name: 'Page cover' }).tap();
+	await expect(sheet()).toBeVisible();
+	const chooser = page.waitForEvent('filechooser');
+	await sheet().getByRole('menuitem', { name: 'Change cover' }).tap();
+	(await chooser).setFiles({
+		name: `changed${stamp()}.png`,
+		mimeType: 'image/png',
+		buffer: png(),
+	});
+	await expect(page.locator('.cover img')).not.toHaveAttribute('src', first);
+	const changed = await page.locator('.cover img').getAttribute('src');
+	await expect(page.locator('.toast')).toContainText('Cover changed');
+	await expectTargets48(page);
+	await page.locator('.toast').getByRole('button', { name: 'Undo' }).tap();
+	await expect(page.locator('.cover img')).toHaveAttribute('src', first);
+	expect(changed).not.toBe(first);
+
 	// tapping the banner opens the page actions sheet with Change cover · Remove; Back closes it first
 	await page.getByRole('button', { name: 'Page cover' }).tap();
 	await expect(sheet()).toBeVisible();

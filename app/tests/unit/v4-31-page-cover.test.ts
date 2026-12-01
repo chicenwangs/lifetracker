@@ -10,6 +10,7 @@ import * as pages from '../../src/lib/server/repo/pages';
 import * as attachments from '../../src/lib/server/attachments';
 import * as shares from '../../src/lib/server/repo/shares';
 import * as dbs from '../../src/lib/server/repo/databases';
+import * as duplicate from '../../src/lib/server/repo/duplicate';
 import { undo } from '../../src/lib/server/undo';
 
 let me: string;
@@ -151,5 +152,52 @@ describe('card 31 · page cover image', () => {
 		expect(dbs.getRecord(me, rec.id).row.coverId).toBe(a.id);
 		pages.setCover(me, pageId, { coverAttachmentId: null });
 		expect(dbs.get(me, db.id).rows.find((r) => r.id === rec.id)?.coverId).toBeNull();
+	});
+
+	it('C5 C6 a foreign id is 404 before the kind check, and only a page_block/page_cover ref opens a foreign file', async () => {
+		const p = page();
+		shares.put('page', me, p.id, { username: 'neina', permission: 'edit' });
+		const mine = await attachments.save(
+			me,
+			new Blob([new Uint8Array(Buffer.from('hello'))]).stream(),
+			'private.txt',
+			5,
+		);
+		// a foreign non-image gets the same 404 as any foreign id; my own non-image is a 400
+		expect(() => pages.setCover(me, p.id, { coverAttachmentId: mine.id }, other)).toThrow(/Not found/);
+		expect(() => pages.setCover(me, p.id, { coverAttachmentId: mine.id })).toThrow(/PNG, JPG/);
+
+		// a ref from another source type does not grant the cover; a page_block ref on this page does
+		const theirs = await upload(other, 'theirs.png');
+		attachments.addRef(other, theirs.id, 'keep_note', p.id);
+		expect(() => pages.setCover(me, p.id, { coverAttachmentId: theirs.id })).toThrow(/Not found/);
+		attachments.addRef(other, theirs.id, 'page_block', p.id);
+		expect(pages.setCover(me, p.id, { coverAttachmentId: theirs.id }).page.coverAttachmentId).toBe(theirs.id);
+	});
+
+	it('D-V4-47 a duplicate or template copy keeps the cover only when the copy owner owns the file', async () => {
+		// foreign: my cover on a page shared with neina -> her copy has no cover and no ref
+		const src = page();
+		const mine = await upload();
+		pages.setCover(me, src.id, { coverAttachmentId: mine.id });
+		shares.put('page', me, src.id, { username: 'neina', permission: 'view' });
+		const foreign = duplicate.duplicate(other, src.id);
+		expect(foreign.coverAttachmentId).toBeNull();
+		expect(ref(foreign.id)).toBeNull();
+
+		// owned: her own page and own file survive the copy
+		const ownPage = pages.create(other, pages.createSchema.parse({ title: 'Neina cover' }));
+		const theirs = await upload(other, 'theirs.png');
+		pages.setCover(other, ownPage.id, { coverAttachmentId: theirs.id });
+		const kept = duplicate.duplicate(other, ownPage.id);
+		expect(kept.coverAttachmentId).toBe(theirs.id);
+		expect(ref(kept.id)).toBeTruthy();
+		expect(attachments.readable(other, theirs.id).inline).toBe(true);
+
+		// a page made from that template takes the same rule
+		pages.setTemplate(other, ownPage.id, true);
+		const fromTpl = duplicate.createFromTemplate(other, ownPage.id, null);
+		expect(fromTpl.coverAttachmentId).toBe(theirs.id);
+		expect(ref(fromTpl.id)).toBeTruthy();
 	});
 });

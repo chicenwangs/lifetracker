@@ -213,13 +213,14 @@
 	}
 	async function saveCover(id: string | null) {
 		if ((await editor?.flush()) === false) return;
-		const was = pg.coverAttachmentId;
+		// a title still inside its 500 ms window would otherwise land after the cover PATCH with an old revision
+		if (!(await flushTitle())) return;
 		const r = await patch<{ page: PageDTO; undo: UndoRef }>(`/api/pages/${pg.id}`, {
 			coverAttachmentId: id,
 		});
 		editor?.setRevision(r.page.revision);
 		await invalidateAll().catch(() => {});
-		showToast(id === null ? 'Cover removed' : was ? 'Cover changed' : 'Cover set', {
+		showToast(r.undo.label, {
 			undo: async () => void ((await undoLast(r.undo.id)) && (await invalidateAll())),
 		});
 		focusCover(id);
@@ -232,12 +233,17 @@
 		if (!online) return showToast("You're offline. Not saved.", { kind: 'error' });
 		coverBusy = true;
 		try {
-			const lim = await get<{ maxBytes: number; inlineTypes: string[] }>('/api/attachments');
+			// the cap can change on a deploy: never read it from the HTTP cache
+			const limRes = await fetch('/api/attachments', { cache: 'no-store', credentials: 'same-origin' });
+			if (!limRes.ok) throw new Error('Could not read the upload limits');
+			const lim = (await limRes.json()) as { maxBytes: number; inlineTypes: string[] };
 			const ext = (/\.([a-z0-9]+)$/i.exec(f.name)?.[1] ?? '').toLowerCase();
 			if (!lim.inlineTypes.includes(ext))
-				return showToast(`${f.name}: this file type isn't allowed.`, { kind: 'error' });
+				return showToast(`This file type isn't allowed. Allowed: ${lim.inlineTypes.join(', ')}.`, {
+					kind: 'error',
+				});
 			if (f.size > lim.maxBytes)
-				return showToast(`${f.name} is too big (max ${Math.round(lim.maxBytes / 1048576)} MB).`, {
+				return showToast(`Files can be up to ${Math.round(lim.maxBytes / 1048576)} MB.`, {
 					kind: 'error',
 				});
 			const r = await fetch(`/api/attachments?name=${encodeURIComponent(f.name)}`, {
@@ -584,15 +590,17 @@
 		</div>
 	</div>
 	<div class="body" class:has-cover={!!pg.coverAttachmentId}>
-		<input
-			class="sr-only"
-			type="file"
-			aria-label="Cover image"
-			bind:this={coverInput}
-			accept=".png,.jpg,.jpeg,.gif,.webp,image/png,image/jpeg,image/gif,image/webp"
-			disabled={!online || coverBusy}
-			onchange={uploadCover}
-		/>
+		{#if canEdit}
+			<input
+				class="sr-only"
+				type="file"
+				aria-label="Cover image"
+				bind:this={coverInput}
+				accept=".png,.jpg,.jpeg,.gif,.webp,image/png,image/jpeg,image/gif,image/webp"
+				disabled={!online || coverBusy}
+				onchange={uploadCover}
+			/>
+		{/if}
 		{#if starterHint}
 			<p class="starterhint" role="status">This is a template copy. Rename it and start adding.</p>
 		{/if}

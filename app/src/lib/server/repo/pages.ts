@@ -363,12 +363,15 @@ function save(
 					{ owner_id: string; status: string; deleted_at: string | null; original_name: string } | undefined;
 				if (!att) throw new ApiFail(404, 'not_found', 'Not found');
 				if (att.status !== 'ready' || att.deleted_at) throw new ApiFail(404, 'not_found', 'Not found');
-				if (!attachments.isInlineName(att.original_name))
-					throw new ApiFail(400, 'bad_cover', 'Covers must be PNG, JPG, GIF or WebP.');
+				// access first: a foreign non-image id must look exactly like a foreign image (404, never 400)
 				const onPage = !!db()
-					.prepare(`SELECT 1 FROM attachment_refs WHERE attachment_id = ? AND source_id = ? LIMIT 1`)
+					.prepare(
+						`SELECT 1 FROM attachment_refs WHERE attachment_id = ? AND source_id = ? AND source_type IN ('page_block', 'page_cover') LIMIT 1`,
+					)
 					.get(p.coverAttachmentId, id);
 				if (att.owner_id !== actor && !onPage) throw new ApiFail(404, 'not_found', 'Not found');
+				if (!attachments.isInlineName(att.original_name))
+					throw new ApiFail(400, 'bad_cover', 'Covers must be PNG, JPG, GIF or WebP.');
 				cover = { id: p.coverAttachmentId, owner: att.owner_id };
 			}
 		}

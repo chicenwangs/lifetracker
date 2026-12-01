@@ -78,11 +78,17 @@ function copyOf(
 		const doc = structuredClone(src.doc) as unknown as Node & { type: 'doc'; content: unknown[] };
 		const atts = [...new Set(JSON.stringify(doc).match(/att_[0-9a-z]{16}/g) ?? [])];
 		stripImages(doc, attachments.ownedBy(viewerId, atts));
+		// D-V4-47: the cover travels only when the duplicator owns the file (else the copy would show a broken banner)
+		const cover =
+			src.coverAttachmentId &&
+			attachments.ownedBy(viewerId, [src.coverAttachmentId]).has(src.coverAttachmentId)
+				? src.coverAttachmentId
+				: null;
 		const copy = pages.create(viewerId, { parentId, title: cutTitle(o.title(src.title)) });
 		const ids = new Map<string, string>();
 		for (const old of databaseIds(doc)) ids.set(old, databases.copySchema(viewerId, old, copy.id));
 		useDatabases(doc, ids);
-		const page = pages.update(viewerId, copy.id, { icon: src.icon, doc });
+		const page = pages.update(viewerId, copy.id, { icon: src.icon, doc, coverAttachmentId: cover });
 		if (o.below) {
 			// SQL siblings, not tree(): a template is hidden from the tree but still has a position (card 22 review)
 			const sibs = pages.siblingIds(viewerId, parentId).filter((x) => x !== copy.id);

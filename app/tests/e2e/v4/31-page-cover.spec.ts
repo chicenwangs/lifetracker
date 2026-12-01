@@ -172,11 +172,27 @@ test('C1 C2 C3 C4 Add cover uploads a png, shows the 180 px banner over the icon
 test('C9 C10 a cover set between edits does not 409 the editor; a failed PATCH keeps the old cover', async ({
 	page,
 }) => {
-	const id = await mkPage(page, `Cover editor ${stamp()}`);
+	const name = `Cover editor ${stamp()}`;
+	const id = await mkPage(page, name);
 	await page.goto(`/pages/${id}`);
+	// C9: a title save still in flight must land before the cover PATCH, or it would hand the editor an
+	// old revision and the next text save would be a 409
+	await page.route('**/api/pages/*', async (route) => {
+		const b = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+		if (route.request().method() === 'PATCH' && 'title' in b && !('doc' in b) && !('coverAttachmentId' in b))
+			await new Promise((r) => setTimeout(r, 1200));
+		await route.continue();
+	});
+	const title = page.getByLabel('Page title');
+	await title.click();
+	await page.keyboard.press('End');
+	await page.keyboard.type(' retitled');
+	await page.waitForTimeout(600); // the title timer has fired: its PATCH is in flight and delayed
 	await upload(page, 'first.png');
 	await expect(coverImg(page)).toBeVisible();
 	const firstSrc = await coverImg(page).getAttribute('src');
+	await expect(page.locator('.toast')).toContainText('Cover set');
+	await page.unroute('**/api/pages/*');
 
 	// the open editor's revision was moved with the cover PATCH: the next text save is not a conflict
 	await page.locator('.pm').click();
@@ -184,6 +200,7 @@ test('C9 C10 a cover set between edits does not 409 the editor; a failed PATCH k
 	await expect(page.locator('.pagev .state')).toContainText('Saved');
 	await page.reload();
 	await expect(coverImg(page)).toHaveAttribute('src', firstSrc!);
+	await expect(title).toHaveValue(`${name} retitled`);
 	await expect(page.locator('.pm')).toContainText('after the cover');
 
 	// a failed PATCH after a successful upload keeps the old banner and shows the server message
@@ -213,7 +230,16 @@ test('C2 C10 a wrong type is refused before upload, a server refusal is shown, a
 		mimeType: 'text/plain',
 		buffer: Buffer.from('hello'),
 	});
-	await expect(page.locator('.toast')).toContainText("this file type isn't allowed");
+	await expect(page.locator('.toast')).toContainText("This file type isn't allowed. Allowed:");
+	await expect(cover(page)).toHaveCount(0);
+
+	// an over-limit file is refused before uploading, with the server's own wording
+	await input(page).setInputFiles({
+		name: 'big.png',
+		mimeType: 'image/png',
+		buffer: Buffer.concat([png(), Buffer.alloc(26_214_401, 7)]),
+	});
+	await expect(page.locator('.toast')).toContainText('Files can be up to 25 MB.');
 	await expect(cover(page)).toHaveCount(0);
 
 	// the server's upload refusal keeps the old layout and shows its message
@@ -260,6 +286,7 @@ test('C1 C6 a view-only share sees the banner but no cover controls; their PATCH
 			await viewer.p.locator('.cover img').evaluate((n) => (n as HTMLImageElement).naturalWidth),
 		).toBeGreaterThan(0); // readable through page access
 		await expect(viewer.p.getByRole('button', { name: 'Add cover' })).toHaveCount(0);
+		await expect(viewer.p.getByLabel('Cover image')).toHaveCount(0); // no focusable picker on a read-only page
 		await expect(viewer.p.getByRole('button', { name: /Change cover|^Remove$/ })).toHaveCount(0);
 		const refused = await viewer.p.evaluate(
 			async (pid) =>
