@@ -126,11 +126,17 @@ export function sourceInfo(ownerId: string, type: Source, rawId: string): Source
 		);
 	}
 	if (type === 'planner_block') {
-		const r = db().prepare(`SELECT b.label, b.start_at, b.deleted_at FROM blocks b JOIN calendars c ON c.id = b.calendar_id WHERE b.id = ? AND c.owner_id = ?`).get(id, ownerId) as { label: string; start_at: string; deleted_at: string | null } | undefined; // prettier-ignore
+		const r = db().prepare(`SELECT b.label, b.start_at, b.rrule, b.exdates, b.deleted_at FROM blocks b JOIN calendars c ON c.id = b.calendar_id WHERE b.id = ? AND c.owner_id = ?`).get(id, ownerId) as { label: string; start_at: string; rrule: string | null; exdates: string | null; deleted_at: string | null } | undefined; // prettier-ignore
+		const at = r ? utcToLocal(r.start_at, tz) : null;
 		return (
 			r && {
 				title: r.label,
 				ref: r.start_at,
+				// a repeating block (timetable) reminds before every date, like a repeating item
+				repeat:
+					r.rrule && at
+						? { date: at.date, time: at.time, rrule: r.rrule, exdates: parseExdates(r.exdates), tz }
+						: undefined,
 				live: !r.deleted_at,
 				route: `/?d=${utcToLocal(r.start_at, tz).date}`, // owner's day, not the UTC one
 				kind: 'planner',
@@ -613,8 +619,9 @@ export function act(
 			}
 		} else {
 			markSent();
+			// a repeating block's series status is every date's: Done from a reminder leaves it alone
 			if (r.source_type === 'planner_block')
-				db().prepare(`UPDATE blocks SET status = 'done', updated_at = ? WHERE id = ? AND calendar_id IN (SELECT id FROM calendars WHERE owner_id = ?)`).run(t, r.source_id, ownerId); // prettier-ignore
+				db().prepare(`UPDATE blocks SET status = 'done', updated_at = ? WHERE id = ? AND rrule IS NULL AND calendar_id IN (SELECT id FROM calendars WHERE owner_id = ?)`).run(t, r.source_id, ownerId); // prettier-ignore
 		}
 		return null;
 	}

@@ -54,6 +54,7 @@ export function quickAdd(
 					itemId: item?.id ?? null,
 					startAt: localToUtc(r.date, r.startMinutes, me.timezone),
 					endAt: localToUtc(r.date, r.endMinutes, me.timezone),
+					rrule: r.rrule ?? null, // a repeat repeats the planner block too (timetable)
 				}),
 			);
 			block = blocks.toDTO(b, item?.type ?? null);

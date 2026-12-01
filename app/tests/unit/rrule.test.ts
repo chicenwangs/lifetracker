@@ -46,7 +46,7 @@ describe('rrule pure expansion', () => {
 			ok: true,
 			title: 'standup',
 			rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
-			target: 'both',
+			target: 'planner', // owner timetable: a timed repeat is a repeating planner block
 		});
 		expect(parseQuickAdd('gym 6pm every mon,wed,fri', ctx)).toMatchObject({
 			ok: true,

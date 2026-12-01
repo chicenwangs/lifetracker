@@ -39,5 +39,16 @@ export async function removeItem(
 	return true;
 }
 
-export const removeBlock = (id: string, label: string, onchanged: () => void | Promise<void>) =>
-	removeWithUndo(`/api/blocks/${id}`, label, onchanged);
+/** a repeating block's date (`blk@date`) asks which dates a change is for; undefined = not repeating,
+ *  null = the user cancelled */
+export async function blockScope(id: string, text: string, ok: string, danger = false) {
+	if (!id.includes('@')) return undefined;
+	return askScope(text, { ok, danger });
+}
+
+export async function removeBlock(id: string, label: string, onchanged: () => void | Promise<void>) {
+	const scope = await blockScope(id, `Delete repeating block "${label}"?`, 'Delete', true);
+	if (scope === null) return false;
+	await removeWithUndo(`/api/blocks/${encodeURIComponent(id)}${scope ? `?scope=${scope}` : ''}`, label, onchanged);
+	return true;
+}

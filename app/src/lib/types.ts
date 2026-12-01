@@ -76,6 +76,9 @@ export interface BlockDTO {
 	itemId: string | null;
 	itemType: ItemType | null;
 	editable: boolean;
+	/** a repeating block (timetable): the series rule; occurrences carry id `blk@date` and seriesId */
+	rrule?: string | null;
+	seriesId?: string | null;
 	theirs?: boolean;
 	owner?: PartnerTag;
 	busy?: boolean;

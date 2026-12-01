@@ -298,7 +298,7 @@
 					col.innerHTML = '';
 					const l = document.createElement('span');
 					l.className = 'lt-title';
-					l.textContent = b.label;
+					l.textContent = b.rrule ? `↻ ${b.label}` : b.label; // a repeating (timetable) block
 					const tm = document.createElement('span');
 					tm.className = 'lt-time';
 					tm.textContent = `${prettyTime(s.time, us)} – ${prettyTime(e.time, us)}`;

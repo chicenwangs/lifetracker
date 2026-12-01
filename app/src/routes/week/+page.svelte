@@ -18,7 +18,7 @@
 	import WeekMap from '$lib/components/WeekMap.svelte';
 	import OverlapToggle from '$lib/components/OverlapToggle.svelte';
 	import { del } from '$lib/client/api';
-	import { removeBlock, removeItem } from '$lib/client/remove';
+	import { blockScope, removeBlock, removeItem } from '$lib/client/remove';
 	import type { QAParse } from '$lib/quickadd';
 	import { patch, post } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
@@ -69,6 +69,13 @@
 	const noYear = (d: string) => prettyDate(d).split(' ').slice(1, 3).join(' ');
 	const weekLabel = (from: string) => `${noYear(from)} – ${noYear(addDays(from, 6))}`;
 	const go = (w: string) => goto(`/week?w=${w}`, { keepFocus: true, noScroll: true, replaceState: true });
+	/** a repeating block's date asks which dates move (owner timetable); Cancel leaves it where it was */
+	async function moveBlock(id: string, startAt: string, endAt: string) {
+		const label = data.cal.blocks.find((b) => b.id === id)?.label ?? '';
+		const scope = await blockScope(id, `Move repeating block "${label}"?`, 'Move');
+		if (scope === null) return void (await refresh());
+		await wrap(() => patch(`/api/blocks/${encodeURIComponent(id)}`, { startAt, endAt, ...(scope ? { scope } : {}) }));
+	}
 	const wrap = async (fn: () => Promise<unknown>) => {
 		try {
 			await fn();
@@ -303,7 +310,7 @@
 				}}
 				oncycleblock={(id) => wrap(() => post(`/api/blocks/${id}/cycle`)).catch(() => {})}
 				onmoveitem={moveItem}
-				onmoveblock={(id, s, e) => wrap(() => patch(`/api/blocks/${id}`, { startAt: s, endAt: e }))}
+				onmoveblock={moveBlock}
 				oncreateblock={createBlock}
 				ondropitem={dropItem}
 				onopen={openItem}
