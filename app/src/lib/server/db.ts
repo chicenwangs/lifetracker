@@ -41,7 +41,9 @@ function appliedMigrations(h: Handle): number {
 	const has = h.sqlite
 		.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'`)
 		.get();
-	return has ? (h.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get() as { n: number }).n : 0;
+	return has
+		? (h.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get() as { n: number }).n
+		: 0;
 }
 
 /**
@@ -54,7 +56,9 @@ export function backupBeforeMigrate(h: Handle, folder: string, now = new Date())
 	const path = h.sqlite.name;
 	if (!path || path === ':memory:') return null;
 	if (!pendingMigrations(h, folder)) return null;
-	const hasData = h.sqlite.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'`).get();
+	const hasData = h.sqlite
+		.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'`)
+		.get();
 	if (!hasData) return null; // a fresh install: nothing to lose
 	const dir = resolve(dirname(resolve(path)), 'backups');
 	const stamp = now.toISOString().replace(/[:.]/g, '-');
@@ -78,6 +82,7 @@ export function backupBeforeMigrate(h: Handle, folder: string, now = new Date())
 		throw new Error(
 			`Refusing to migrate: could not write a backup to ${out} (${e instanceof Error ? e.message : String(e)}). ` +
 				'Free some disk space or fix the data folder permissions, then start again. Nothing was changed.',
+			{ cause: e },
 		);
 	}
 	console.log(`[migrate] backup before migration: ${out}`);
