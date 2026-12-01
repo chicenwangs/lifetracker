@@ -154,9 +154,10 @@
 								type="button"
 								class="newday"
 								aria-label="New record on {prettyDate(day)}"
+								title="New record"
 								disabled={!online}
-								onclick={() => create(day)}
-							></button>
+								onclick={() => create(day)}>+</button
+							>
 						{/if}
 						{#if day.startsWith(`${monthKey}-`)}
 							<button
@@ -323,8 +324,7 @@
 		font-weight: 600;
 		color: var(--muted);
 	}
-	.newday,
-	.sel {
+		.sel {
 		position: absolute;
 		inset: 0;
 		z-index: 0;
@@ -332,6 +332,36 @@
 		border: 0;
 		padding: 0;
 		cursor: pointer;
+	}
+	/* owner review: a click on a day no longer creates; a "+" in the corner does (Notion's month view) */
+	.newday {
+		position: absolute;
+		top: 2px;
+		right: 2px;
+		z-index: 2;
+		width: 24px;
+		height: 24px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border: 0;
+		border-radius: 6px;
+		background: var(--card);
+		color: var(--quiet);
+		font: inherit;
+		font-size: 16px;
+		line-height: 1;
+		cursor: pointer;
+		opacity: 0;
+		transition: opacity 100ms;
+	}
+	.cell:hover .newday,
+	.newday:focus-visible {
+		opacity: 1;
+	}
+	.newday:hover {
+		background: var(--hover);
+		color: var(--ink);
 	}
 	.sel {
 		display: none;

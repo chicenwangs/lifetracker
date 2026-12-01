@@ -297,6 +297,17 @@
 	const toggle = (p: typeof panel) => (panel = panel === p ? null : p);
 </script>
 
+{#snippet viewActions()}
+	{#if owner}
+		<div class="colrow">
+			<button type="button" class="btn sm" onclick={renameView}>Rename view</button>
+			{#if d && d.views.length > 1}
+				<button type="button" class="btn sm danger" onclick={deleteView}>Delete view</button>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
 {#if gone}
 	<p class="hint dbv">This database is unavailable.</p>
 {:else if !d}
@@ -318,6 +329,8 @@
 		{:else}
 			<p class="dbtitle">{d.title || 'Untitled database'}</p>
 		{/if}
+		<!-- owner review (Notion-like): one toolbar — views on the left, tools on the right, New on the end;
+		     filters/sorts in use show as pills under it; view rename/delete live in ⚙ -->
 		<div class="tabs">
 			<div class="tl" role="tablist" aria-label="Views">
 				{#each d.views as v (v.id)}
@@ -337,60 +350,78 @@
 					type="button"
 					class="soft"
 					aria-label="New view"
+					title="Add a view: table, board, calendar or gallery"
 					aria-expanded={panel === 'view'}
 					onclick={addView}>+</button
 				>
 			{/if}
 			<span class="grow"></span>
-			{#if (view?.type === 'board' || view?.type === 'calendar' || view?.type === 'gallery') && access !== 'edit'}
-				<button
-					type="button"
-					class="soft"
-					aria-label="View settings"
-					aria-expanded={panel === 'settings'}
-					onclick={() => toggle('settings')}>⚙</button
-				>
-			{/if}
-			{#if owner}
-				<button type="button" class="soft" onclick={renameView}>Rename view</button>
-				{#if d.views.length > 1}
-					<button type="button" class="soft" onclick={deleteView}>Delete view</button>
+			<div class="tools">
+				{#if owner}
+					<button type="button" class="tool" aria-expanded={panel === 'filter'} onclick={() => toggle('filter')}
+						>+ Filter</button
+					>
+					<button type="button" class="tool" aria-expanded={panel === 'sort'} onclick={() => toggle('sort')}
+						>+ Sort</button
+					>
+					<button type="button" class="tool" aria-expanded={panel === 'add'} onclick={() => toggle('add')}
+						>+ Property</button
+					>
+					<button type="button" class="tool" aria-expanded={panel === 'cols'} onclick={() => toggle('cols')}
+						>Columns</button
+					>
 				{/if}
-			{/if}
+				{#if access !== 'edit'}
+					<button
+						type="button"
+						class="tool"
+						aria-label="View settings"
+						title="View settings"
+						aria-expanded={panel === 'settings'}
+						onclick={() => toggle('settings')}>⚙</button
+					>
+				{/if}
+				{#if writable}
+					<button
+						type="button"
+						class="btn sm primary"
+						disabled={view?.type === 'gallery' && !online}
+						onclick={addRecord}>New record</button
+					>
+				{/if}
+			</div>
 		</div>
 
-		<div class="bar">
-			{#each cfg.filters ?? [] as f, i (i)}
-				{#if owner}
-					<button
-						type="button"
-						class="pill on"
-						aria-label="Remove filter: {filterText(f)}"
-						onclick={() => saveView({ ...cfg, filters: (cfg.filters ?? []).filter((_, j) => j !== i) })}
-						>{filterText(f)} ✕</button
-					>
-				{:else}
-					<span class="pill on">{filterText(f)}</span>
+		{#if (cfg.filters ?? []).length || (cfg.sort && prop(cfg.sort.prop))}
+			<div class="bar">
+				{#each cfg.filters ?? [] as f, i (i)}
+					{#if owner}
+						<button
+							type="button"
+							class="pill on"
+							aria-label="Remove filter: {filterText(f)}"
+							onclick={() => saveView({ ...cfg, filters: (cfg.filters ?? []).filter((_, j) => j !== i) })}
+							>{filterText(f)} ✕</button
+						>
+					{:else}
+						<span class="pill on">{filterText(f)}</span>
+					{/if}
+				{/each}
+				{#if cfg.sort && prop(cfg.sort.prop)}
+					{#if owner}
+						<button
+							type="button"
+							class="pill on"
+							aria-label="Remove sort: {prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'}"
+							onclick={() => saveView({ ...cfg, sort: null })}
+							>{prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'} ✕</button
+						>
+					{:else}
+						<span class="pill on">{prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'}</span>
+					{/if}
 				{/if}
-			{/each}
-			{#if cfg.sort && prop(cfg.sort.prop)}
-				{#if owner}
-					<button
-						type="button"
-						class="pill on"
-						aria-label="Remove sort: {prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'}"
-						onclick={() => saveView({ ...cfg, sort: null })}
-						>{prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'} ✕</button
-					>
-				{:else}
-					<span class="pill on">{prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'}</span>
-				{/if}
-			{/if}
-			{#if owner}
-				{#if (cfg.filters ?? []).length > 1}
-					<button type="button" class="pill" onclick={() => saveView({ ...cfg, filters: [] })}
-						>Clear all</button
-					>
+				{#if owner && (cfg.filters ?? []).length > 1}
+					<button type="button" class="pill" onclick={() => saveView({ ...cfg, filters: [] })}>Clear all</button>
 					<button
 						type="button"
 						class="pill"
@@ -399,30 +430,8 @@
 						>Match {cfg.conj === 'or' ? 'any' : 'all'}</button
 					>
 				{/if}
-				<button type="button" class="pill" aria-expanded={panel === 'filter'} onclick={() => toggle('filter')}
-					>+ Filter</button
-				>
-				<button type="button" class="pill" aria-expanded={panel === 'sort'} onclick={() => toggle('sort')}
-					>+ Sort</button
-				>
-				<button type="button" class="pill" aria-expanded={panel === 'add'} onclick={() => toggle('add')}
-					>+ Property</button
-				>
-				<span class="grow"></span>
-				<button type="button" class="btn sm" aria-expanded={panel === 'cols'} onclick={() => toggle('cols')}
-					>Columns</button
-				>
-			{/if}
-			<span class="grow"></span>
-			{#if writable}
-				<button
-					type="button"
-					class="btn sm primary"
-					disabled={view?.type === 'gallery' && !online}
-					onclick={addRecord}>New record</button
-				>
-			{/if}
-		</div>
+			</div>
+		{/if}
 		{#if view?.type === 'gallery' && !online}
 			<p class="hint" role="status">You're offline</p>
 		{/if}
@@ -564,8 +573,14 @@
 				/>
 				<button class="btn sm primary" type="submit">Add view</button>
 			</form>
+		{:else if panel === 'settings' && (!view || view.type === 'table')}
+			<div class="panel col vset" role="group" aria-label="View settings">
+				{@render viewActions()}
+				{#if !owner}<p class="hint">Only the page owner changes views.</p>{/if}
+			</div>
 		{:else if panel === 'settings' && view?.type === 'board'}
 			<div class="panel col vset" role="group" aria-label="View settings">
+				{@render viewActions()}
 				<label
 					>Group by
 					<select
@@ -600,6 +615,7 @@
 			</div>
 		{:else if panel === 'settings' && view?.type === 'calendar'}
 			<div class="panel col vset" role="group" aria-label="View settings">
+				{@render viewActions()}
 				{#if dateCols.length}
 					<label
 						>Date property
@@ -622,6 +638,7 @@
 			</div>
 		{:else if panel === 'settings' && view?.type === 'gallery'}
 			<div class="panel col vset" role="group" aria-label="View settings">
+				{@render viewActions()}
 				<label
 					>Card size
 					<select
@@ -983,6 +1000,38 @@
 		min-height: 32px;
 		padding: 0 8px;
 		cursor: pointer;
+	}
+	.tools {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 2px;
+	}
+	.tool {
+		font: inherit;
+		font-size: 13px;
+		color: var(--quiet);
+		background: transparent;
+		border: 0;
+		border-radius: 6px;
+		min-height: 28px;
+		padding: 0 8px;
+		cursor: pointer;
+	}
+	.tool:hover,
+	.tool[aria-expanded='true'] {
+		background: var(--hover);
+		color: var(--ink);
+	}
+	@media (hover: hover) and (pointer: fine) {
+		tbody tr td.act .mini {
+			opacity: 0;
+			transition: opacity 100ms;
+		}
+		tbody tr:hover td.act .mini,
+		tbody tr:focus-within td.act .mini {
+			opacity: 1;
+		}
 	}
 	.mini {
 		font: inherit;
