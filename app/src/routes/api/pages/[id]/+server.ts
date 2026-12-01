@@ -21,7 +21,13 @@ export const PATCH = api(async (e) => {
 	let page: PageDTO;
 	let undo: UndoRef | undefined;
 	let todoCancelled: string[] | undefined;
-	if (p.icon === undefined) {
+	if (p.coverAttachmentId !== undefined) {
+		// card 31 (D-V4-22 special case): the cover + its page_cover ref are one journal entry; revision is kept
+		const cover = p.coverAttachmentId;
+		const r = pages.setCover(owner, id, { ...p, coverAttachmentId: cover }, u.id);
+		page = r.page;
+		undo = r.undo;
+	} else if (p.icon === undefined) {
 		// card 30: the save settles the page's to-do reminders (ticked = one undo entry, deleted = cancelled)
 		const saved = pages.updateWithTodoReminders(owner, id, p, u.id);
 		page = saved.page;

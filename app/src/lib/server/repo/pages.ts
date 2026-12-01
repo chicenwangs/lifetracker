@@ -9,7 +9,7 @@ import * as fts from '../search';
 import * as attachments from '../attachments';
 import { accessOf, level } from './shares';
 import { recalcOwner, hasOpenTodoReminders, syncPageTodos } from '../reminders';
-import type { UndoRef } from '../undo';
+import { undoable, type Target, type UndoRef } from '../undo';
 import { NODE_ID } from '$lib/block-ids';
 import { nowUtcIso } from '$lib/time';
 import type { PageDTO, PageNode, BacklinkDTO } from '$lib/types';
@@ -23,7 +23,7 @@ export const MAX_DOC_BYTES = 1_000_000;
 export const MAX_BLOCKS = 5000;
 
 const db = () => handle().sqlite;
-type Row = { id: string; owner_id: string; parent_page_id: string | null; title: string; icon: string | null; is_template: number; position: number; archived_at: string | null; archived_batch: string | null; last_opened_at: string | null; deleted_at: string | null; deleted_batch: string | null; created_at: string; updated_at: string; revision: number }; // prettier-ignore
+type Row = { id: string; owner_id: string; parent_page_id: string | null; title: string; icon: string | null; cover_attachment_id: string | null; is_template: number; position: number; archived_at: string | null; archived_batch: string | null; last_opened_at: string | null; deleted_at: string | null; deleted_batch: string | null; created_at: string; updated_at: string; revision: number }; // prettier-ignore
 
 const row = (ownerId: string, id: string): Row | undefined =>
 	db().prepare(`SELECT * FROM pages WHERE id = ? AND owner_id = ?`).get(id, ownerId) as Row | undefined;
@@ -134,6 +134,7 @@ export function get(ownerId: string, id: string, opened = true, viewer = ownerId
 		parentId: r.parent_page_id,
 		title: r.title,
 		icon: r.icon,
+		coverAttachmentId: r.cover_attachment_id,
 		isTemplate: !!r.is_template,
 		archived: !!r.archived_at,
 		revision: r.revision,
@@ -254,6 +255,8 @@ export const patchSchema = z
 	.object({
 		title: z.string().max(300),
 		icon: z.string().max(8).nullable(),
+		/** card 31: an attachment id (inline image) or null to remove the cover */
+		coverAttachmentId: z.string().max(40).nullable(),
 		doc: z.object({ type: z.literal('doc'), content: z.array(z.unknown()).max(MAX_BLOCKS) }).passthrough(),
 		/** optimistic lock (409 on mismatch, DESIGN §18) */
 		revision: z.number().int(),
@@ -349,6 +352,29 @@ function save(
 		// block ids at all is a stale client, not "every to-do was deleted"
 		const canDiff = !!p.doc && hasAnyBlockId(p.doc) && hasOpenTodoReminders(ownerId, id);
 		const todoBefore = canDiff ? savedTodoState(id) : new Map<string, boolean>();
+		// card 31: a cover is an inline image owned by the actor or already on this page; undefined = not touched
+		let cover: { id: string; owner: string } | null | undefined;
+		if (p.coverAttachmentId !== undefined) {
+			if (p.coverAttachmentId === null) cover = null;
+			else {
+				const att = db()
+					.prepare(`SELECT owner_id, status, deleted_at, original_name FROM attachments WHERE id = ?`)
+					.get(p.coverAttachmentId) as
+					{ owner_id: string; status: string; deleted_at: string | null; original_name: string } | undefined;
+				if (!att) throw new ApiFail(404, 'not_found', 'Not found');
+				if (att.status !== 'ready' || att.deleted_at) throw new ApiFail(404, 'not_found', 'Not found');
+				// access first: a foreign non-image id must look exactly like a foreign image (404, never 400)
+				const onPage = !!db()
+					.prepare(
+						`SELECT 1 FROM attachment_refs WHERE attachment_id = ? AND source_id = ? AND source_type IN ('page_block', 'page_cover') LIMIT 1`,
+					)
+					.get(p.coverAttachmentId, id);
+				if (att.owner_id !== actor && !onPage) throw new ApiFail(404, 'not_found', 'Not found');
+				if (!attachments.isInlineName(att.original_name))
+					throw new ApiFail(400, 'bad_cover', 'Covers must be PNG, JPG, GIF or WebP.');
+				cover = { id: p.coverAttachmentId, owner: att.owner_id };
+			}
+		}
 		if (p.doc) {
 			db().prepare(`DELETE FROM page_blocks WHERE page_id = ?`).run(id);
 			db().prepare(`DELETE FROM page_links WHERE source_page_id = ?`).run(id);
@@ -371,10 +397,15 @@ function save(
 			const atts = [...new Set(JSON.stringify(p.doc).match(/att_[0-9a-z]{16}/g) ?? [])].filter((a) => had.has(a) || ownerOf(a) === actor); // prettier-ignore
 			attachments.syncRefs('page_block', id, ownerId, atts, atts.map(ownerOf));
 		}
+		if (cover !== undefined) {
+			if (cover) attachments.syncRefs('page_cover', id, ownerId, [cover.id], [cover.owner]);
+			else attachments.dropRefs('page_cover', id);
+		}
 		const set: string[] = ['updated_at = @now', 'updated_by = @me', 'revision = revision + 1'];
 		if (p.title !== undefined) set.push('title = @title');
 		if (p.icon !== undefined) set.push('icon = @icon');
-		db().prepare(`UPDATE pages SET ${set.join(', ')} WHERE id = @id`).run({ now, me: actor, title: p.title ?? null, icon: p.icon ?? null, id }); // prettier-ignore
+		if (cover !== undefined) set.push('cover_attachment_id = @cover');
+		db().prepare(`UPDATE pages SET ${set.join(', ')} WHERE id = @id`).run({ now, me: actor, title: p.title ?? null, icon: p.icon ?? null, cover: cover ? cover.id : null, id }); // prettier-ignore
 		reindex(ownerId, id);
 		// card 30 C4/C5: the saved doc decides which page to-do reminders survive
 		const todo =
@@ -407,6 +438,32 @@ export function updateWithTodoReminders(
 	actor = ownerId,
 ): SaveResult {
 	return save(ownerId, id, p, actor);
+}
+
+/**
+ * Card 31 (D-V4-22 special case): the cover is one journaled mutation over the pages row and its `page_cover` ref;
+ * the undo keeps the page's current `revision` (withoutVolatile) so the open editor's next save is not a 409.
+ */
+export function setCover(
+	ownerId: string,
+	id: string,
+	p: z.infer<typeof patchSchema> & { coverAttachmentId: string | null },
+	actor = ownerId,
+): { page: PageDTO; undo: UndoRef } {
+	const prev = get(ownerId, id, false).coverAttachmentId;
+	const oldRef = attachments.refId('page_cover', id);
+	const targets: Target[] = [{ t: 'pages', id }];
+	if (oldRef) targets.push({ t: 'attachment_refs', id: oldRef });
+	const label = p.coverAttachmentId === null ? 'Cover removed' : prev ? 'Cover changed' : 'Cover set';
+	const r = undoable(actor, label, targets, () => {
+		const page = update(ownerId, id, p, actor);
+		const newRef = attachments.refId('page_cover', id);
+		return {
+			result: page,
+			created: newRef && newRef !== oldRef ? [{ t: 'attachment_refs' as const, id: newRef }] : [],
+		};
+	});
+	return { page: r.result, undo: r.undo };
 }
 
 /** move under a new parent (null = root), placed above `before` or at the end. No self-parent, no move under a descendant. */
@@ -550,6 +607,7 @@ export function purgeTrash(now: number = Date.now()): void {
 	for (const r of ids) {
 		fts.unindex('page', r.id);
 		attachments.dropRefs('page_block', r.id);
+		attachments.dropRefs('page_cover', r.id);
 	}
 	db().prepare(`DELETE FROM pages WHERE deleted_at IS NOT NULL AND deleted_at < ?`).run(cut);
 }

@@ -43,6 +43,12 @@
 	let templating = $state(false);
 	let iconBtn: HTMLButtonElement | undefined = $state();
 	let menuBtn: HTMLButtonElement | undefined = $state();
+	// card 31 (D-V4-47): the cover banner, its hidden picker and busy state
+	let coverBtn: HTMLButtonElement | undefined = $state();
+	let coverArea: HTMLDivElement | undefined = $state();
+	let coverInput: HTMLInputElement | undefined = $state();
+	let coverBusy = $state(false);
+	const coverUrl = $derived(pg.coverAttachmentId ? `/api/attachments/${pg.coverAttachmentId}` : null);
 	const mine = $derived(pg.access === 'owner');
 	const canEdit = $derived(pg.access !== 'view');
 	// card 28 (D-V4-44): a page with accessible children exports its subtree as one file; the server counts them
@@ -194,6 +200,78 @@
 		} catch (e) {
 			showError(e);
 			await invalidateAll(); // C9: show what the server really has
+		}
+	}
+
+	// card 31 (D-V4-47): the cover is one journaled pages mutation; a failed upload/PATCH keeps the old cover
+	function focusCover(id: string | null) {
+		requestAnimationFrame(() => (id ? coverArea : coverBtn)?.focus());
+	}
+	function pickCover() {
+		if (!canEdit || !online || coverBusy) return;
+		coverInput?.click();
+	}
+	async function saveCover(id: string | null) {
+		if ((await editor?.flush()) === false) return;
+		// a title still inside its 500 ms window would otherwise land after the cover PATCH with an old revision
+		if (!(await flushTitle())) return;
+		const r = await patch<{ page: PageDTO; undo: UndoRef }>(`/api/pages/${pg.id}`, {
+			coverAttachmentId: id,
+		});
+		editor?.setRevision(r.page.revision);
+		await invalidateAll().catch(() => {});
+		showToast(r.undo.label, {
+			undo: async () => void ((await undoLast(r.undo.id)) && (await invalidateAll())),
+		});
+		focusCover(id);
+	}
+	async function uploadCover(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const f = input.files?.[0];
+		input.value = '';
+		if (!f || !canEdit) return;
+		if (!online) return showToast("You're offline. Not saved.", { kind: 'error' });
+		coverBusy = true;
+		try {
+			// the cap can change on a deploy: never read it from the HTTP cache
+			const limRes = await fetch('/api/attachments', { cache: 'no-store', credentials: 'same-origin' });
+			if (!limRes.ok) throw new Error('Could not read the upload limits');
+			const lim = (await limRes.json()) as { maxBytes: number; inlineTypes: string[] };
+			const ext = (/\.([a-z0-9]+)$/i.exec(f.name)?.[1] ?? '').toLowerCase();
+			if (!lim.inlineTypes.includes(ext))
+				return showToast(`This file type isn't allowed. Allowed: ${lim.inlineTypes.join(', ')}.`, {
+					kind: 'error',
+				});
+			if (f.size > lim.maxBytes)
+				return showToast(`Files can be up to ${Math.round(lim.maxBytes / 1048576)} MB.`, {
+					kind: 'error',
+				});
+			const r = await fetch(`/api/attachments?name=${encodeURIComponent(f.name)}`, {
+				method: 'POST',
+				headers: { 'content-type': f.type || 'application/octet-stream' },
+				body: f,
+			});
+			const j = await r.json().catch(() => ({}));
+			if (!r.ok) throw new Error((j as { error?: { message?: string } }).error?.message ?? 'Upload failed');
+			await saveCover((j as { attachment: { id: string } }).attachment.id);
+		} catch (err) {
+			showError(err);
+			await invalidateAll().catch(() => {}); // show what the server really has
+		} finally {
+			coverBusy = false;
+		}
+	}
+	async function removeCover() {
+		if (!canEdit || !pg.coverAttachmentId || coverBusy) return;
+		if (!online) return showToast("You're offline. Not saved.", { kind: 'error' });
+		coverBusy = true;
+		try {
+			await saveCover(null);
+		} catch (e) {
+			showError(e);
+			await invalidateAll().catch(() => {});
+		} finally {
+			coverBusy = false;
 		}
 	}
 
@@ -419,6 +497,21 @@
 					<button role="menuitem" type="button" onclick={() => ((menu = false), (iconOpen = true))}
 						>Add icon</button
 					>
+					<button
+						role="menuitem"
+						type="button"
+						disabled={!online || coverBusy}
+						onclick={() => ((menu = false), pickCover())}
+						>{pg.coverAttachmentId ? 'Change cover' : 'Add cover'}</button
+					>
+					{#if pg.coverAttachmentId}
+						<button
+							role="menuitem"
+							type="button"
+							disabled={!online || coverBusy}
+							onclick={() => ((menu = false), removeCover())}>Remove</button
+						>
+					{/if}
 				{/if}
 				{#if mine}
 					{#if mobile}
@@ -496,12 +589,55 @@
 			{/if}
 		</div>
 	</div>
-	<div class="body">
+	<div class="body" class:has-cover={!!pg.coverAttachmentId}>
+		{#if canEdit}
+			<input
+				class="sr-only"
+				type="file"
+				aria-label="Cover image"
+				bind:this={coverInput}
+				accept=".png,.jpg,.jpeg,.gif,.webp,image/png,image/jpeg,image/gif,image/webp"
+				disabled={!online || coverBusy}
+				onchange={uploadCover}
+			/>
+		{/if}
 		{#if starterHint}
 			<p class="starterhint" role="status">This is a template copy. Rename it and start adding.</p>
 		{/if}
 		{#if pg.isTemplate}
 			<p class="tplpill">Template · edits don't change pages made from it</p>
+		{/if}
+		{#if pg.coverAttachmentId || coverBusy}
+			<!-- card 31 (D-V4-47): decorative banner, previous cover / --ground placeholder while uploading -->
+			<div class="cover" class:loading={coverBusy} bind:this={coverArea} tabindex="-1">
+				{#if pg.coverAttachmentId && coverUrl}<img src={coverUrl} alt="" />{/if}
+				{#if coverBusy && !pg.coverAttachmentId}<span class="coverph">Uploading…</span>{/if}
+				{#if phone && canEdit}
+					<button
+						class="coverhit"
+						type="button"
+						aria-label="Page cover"
+						disabled={!online}
+						onclick={(e) => (e.stopPropagation(), (menu = true))}
+					></button>
+				{/if}
+				{#if canEdit && !phone}
+					<div class="coverctl" role="group" aria-label="Page cover">
+						<button
+							type="button"
+							disabled={!online || coverBusy}
+							title={!online ? "You're offline" : undefined}
+							onclick={pickCover}>Change cover</button
+						>
+						<button
+							type="button"
+							disabled={!online || coverBusy}
+							title={!online ? "You're offline" : undefined}
+							onclick={removeCover}>Remove</button
+						>
+					</div>
+				{/if}
+			</div>
 		{/if}
 		{#if pg.icon}<span class="picon" role="img" aria-label="Page icon">{pg.icon}</span>{/if}
 		<div class="head">
@@ -520,6 +656,16 @@
 					<span class="iconbtn shown" role="img" aria-label="Page icon">{pg.icon}</span>
 				{/if}
 			</div>
+			{#if canEdit && !phone && !pg.coverAttachmentId}
+				<button
+					class="coveradd"
+					type="button"
+					bind:this={coverBtn}
+					disabled={!online || coverBusy}
+					title={!online ? "You're offline" : undefined}
+					onclick={pickCover}>Add cover</button
+				>
+			{/if}
 			<input
 				class="title"
 				autocomplete="off"
@@ -731,6 +877,97 @@
 		margin: 0 auto;
 		padding: 32px 56px 48px;
 	}
+	/* card 31 (DESIGN §2.1): 180 px cover, the icon overlaps its bottom edge by 28 px; controls on hover */
+	.cover {
+		position: relative;
+		z-index: 1;
+		height: 180px;
+		margin: 0 0 0;
+		overflow: hidden;
+		border-radius: 10px;
+		background: var(--card);
+	}
+	.cover img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	.cover.loading {
+		opacity: 0.75;
+	}
+	.coverph {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background: var(--ground);
+		color: var(--quiet);
+		font-size: 13px;
+	}
+	.coverctl {
+		position: absolute;
+		right: 12px;
+		bottom: 10px;
+		display: flex;
+		gap: 8px;
+		opacity: 0;
+		transition: opacity 100ms;
+	}
+	.cover:hover .coverctl,
+	.cover:focus-within .coverctl {
+		opacity: 1;
+	}
+	.coverctl button {
+		min-height: 24px;
+		padding: 0 10px;
+		border: 1px solid var(--rule);
+		border-radius: 6px;
+		background: var(--card);
+		color: var(--ink);
+		font: inherit;
+		font-size: 12.5px;
+		cursor: pointer;
+	}
+	.coverctl button:hover {
+		background: var(--hover);
+	}
+	.coverctl button:disabled,
+	.coveradd:disabled {
+		opacity: 0.55;
+		cursor: default;
+	}
+	.coverhit {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		border: 0;
+		background: transparent;
+		cursor: pointer;
+	}
+	.coveradd {
+		min-height: 24px;
+		padding: 0 6px;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--faint);
+		font: inherit;
+		font-size: 13px;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.coveradd:hover {
+		color: var(--ink);
+		background: var(--hover);
+	}
+	.body.has-cover .iconwrap {
+		position: relative;
+		top: -28px;
+		z-index: 2;
+	}
 	/* database pages need the room for columns (wireframe Database) */
 	.body:has(:global(section[data-db])) {
 		max-width: none;
@@ -817,6 +1054,14 @@
 			margin: 0 0 4px;
 			font-size: 44px;
 			line-height: 1;
+		}
+		.cover {
+			height: 120px;
+		}
+		.body.has-cover .picon {
+			position: relative;
+			top: -28px;
+			z-index: 2;
 		}
 		.crumbs a {
 			display: inline-flex;
