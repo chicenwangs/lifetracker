@@ -214,7 +214,7 @@ it('C8 a repeat add never duplicates: the same preset twice is one row (the seco
 });
 
 // ---- C9 ---------------------------------------------------------------------------------------------------
-it('C9 server invariants: an 11th type is type_cap, rows stay scoped to the caller, a partner is untouched, built-ins stay undeletable', () => {
+it('C9 server invariants: an 11th type is type_cap, rows stay scoped to the caller, a partner is untouched, a built-in can be deleted', () => {
 	for (const p of TYPE_PRESETS) typeRepo.createPreset(me, p.slug);
 	const atCap = myRows().length;
 	expect(atCap).toBe(10);
@@ -249,12 +249,10 @@ it('C9 server invariants: an 11th type is type_cap, rows stay scoped to the call
 	expect(list(me)).toHaveLength(10);
 	expect(list(partner)).toHaveLength(6);
 
-	// built-ins stay undeletable (card: the delete rules do not change)
+	// owner 2026-12-01: a built-in can be deleted like any type, which frees a slot under the cap
 	const builtin = list().find((t) => t.builtin)!;
-	const del = fail(() => typeRepo.remove(me, builtin.id, null));
-	expect(del.status).toBe(400);
-	expect(del.code).toBe('builtin');
-	expect(list(me).find((t) => t.id === builtin.id)).toBeTruthy();
+	typeRepo.remove(me, builtin.id, null);
+	expect(list(me).find((t) => t.id === builtin.id)).toBeFalsy();
 });
 
 // ---- C11 --------------------------------------------------------------------------------------------------

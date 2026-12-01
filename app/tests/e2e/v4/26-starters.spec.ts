@@ -107,30 +107,23 @@ test('C1 New page ▾ lists Starter templates ▸ after From template ▸; exact
 	const sub = pop.getByRole('menu', { name: 'Starter templates' });
 	await expect(sub).toBeVisible();
 	const rows = sub.getByRole('menuitem');
-	await expect(rows).toHaveCount(3);
-	const names = await rows.evaluateAll((els) =>
-		els.map((e) => ({
-			name: (e.firstChild?.textContent ?? '').trim(),
-			view: (e.querySelector('small')?.textContent ?? '').trim(),
-		})),
-	);
-	expect(names).toEqual([
-		{ name: 'Watch list', view: 'gallery' },
-		{ name: 'Workout log', view: 'table + calendar' },
-		{ name: 'Dev tracker', view: 'board' },
-	]);
+	await expect(rows).toHaveCount(5);
+	const names = await rows.evaluateAll((els) => els.map((e) => (e.firstChild?.textContent ?? '').trim()));
+	expect(names).toEqual(['Log', 'Board', 'Collection', 'Schedule', 'Directory']);
+	// each row says what it could be used for (owner review)
+	await expect(rows.nth(0).locator('small')).toContainText('habits, spending');
 	for (const r of await rows.all()) expect((await r.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
 });
 
-test('C2 Watch list opens a page with a selected gallery, Status + Rating cards, the hint once', async ({
+test('C2 Collection opens a page with a selected gallery, Status + Rating cards, the hint once', async ({
 	page,
 }) => {
-	const id = await create(page, 'Watch list');
+	const id = await create(page, 'Collection');
 	await expect(hint(page)).toBeVisible(); // C7: immediately, before any reload
-	await expect(page.getByLabel('Page title')).toHaveValue('Watch list');
+	await expect(page.getByLabel('Page title')).toHaveValue('Collection');
 	await expect(page.getByRole('tab', { name: 'Gallery' })).toHaveAttribute('aria-selected', 'true');
 	const { page: pg, db } = await dbOf(page, id);
-	expect(pg.title).toBe('Watch list');
+	expect(pg.title).toBe('Collection');
 	expect(JSON.stringify(pg.doc)).not.toContain('template copy'); // the hint is never stored
 	expect(db.props.map((p) => [p.name, p.type])).toEqual([
 		['Name', 'title'],
@@ -158,22 +151,22 @@ test('C2 Watch list opens a page with a selected gallery, Status + Rating cards,
 	// a later visit is clean too
 	await page.goto('/pages');
 	await page.goto(`/pages/${id}`);
-	await expect(page.getByLabel('Page title')).toHaveValue('Watch list');
+	await expect(page.getByLabel('Page title')).toHaveValue('Collection');
 	await expect(hint(page)).toHaveCount(0);
 });
 
-test('C3 Workout log opens on the table with a calendar view on Date', async ({ page }) => {
-	const id = await create(page, 'Workout log');
-	await expect(page.getByLabel('Page title')).toHaveValue('Workout log');
+test('C3 Log opens on the table with a calendar view on Date', async ({ page }) => {
+	const id = await create(page, 'Log');
+	await expect(page.getByLabel('Page title')).toHaveValue('Log');
 	await expect(page.getByRole('tab', { name: 'Table' })).toHaveAttribute('aria-selected', 'true');
 	await expect(page.getByRole('table')).toBeVisible();
 	const { db } = await dbOf(page, id);
 	expect(db.props.map((p) => [p.name, p.type])).toEqual([
-		['Exercise', 'title'],
+		['Entry', 'title'],
 		['Date', 'date'],
-		['Sets', 'number'],
-		['Reps', 'number'],
-		['Weight kg', 'number'],
+		['Amount', 'number'],
+		['Tag', 'select'],
+		['Note', 'text'],
 	]);
 	expect(db.views.map((v) => v.type)).toEqual(['table', 'calendar']);
 	expect(db.viewId).toBe(db.views[0]?.id); // the table opens the page
@@ -197,20 +190,20 @@ test('C3 Workout log opens on the table with a calendar view on Date', async ({ 
 	await expect(page.getByLabel('Date property')).toHaveValue(db.props[1]!.id);
 });
 
-test('C4 Dev tracker opens on a board grouped by Status with the four columns and + New', async ({
+test('C4 Board opens on a board grouped by Status with the four columns and + New', async ({
 	page,
 }) => {
-	const id = await create(page, 'Dev tracker');
-	await expect(page.getByLabel('Page title')).toHaveValue('Dev tracker');
+	const id = await create(page, 'Board');
+	await expect(page.getByLabel('Page title')).toHaveValue('Board');
 	await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
 	expect(await page.locator('.board .ch .nm').allInnerTexts()).toEqual([
-		'Backlog',
+		'To do',
 		'Doing',
-		'Review',
+		'Waiting',
 		'Done',
 		'No value',
 	]);
-	for (const label of ['Backlog', 'Doing', 'Review', 'Done'])
+	for (const label of ['To do', 'Doing', 'Waiting', 'Done'])
 		await expect(
 			page.locator(`.col[data-column="${label}"]`).getByRole('button', { name: '+ New' }),
 		).toBeVisible();
@@ -219,10 +212,10 @@ test('C4 Dev tracker opens on a board grouped by Status with the four columns an
 		['Name', 'title'],
 		['Status', 'select'],
 		['Priority', 'select'],
-		['Link', 'url'],
+		['Due', 'date'],
 	]);
-	expect(db.props[1]?.config.options?.map((o) => o.label)).toEqual(['Backlog', 'Doing', 'Review', 'Done']);
-	expect(db.props[2]?.config.options?.map((o) => o.label)).toEqual(['Low', 'Med', 'High']);
+	expect(db.props[1]?.config.options?.map((o) => o.label)).toEqual(['To do', 'Doing', 'Waiting', 'Done']);
+	expect(db.props[2]?.config.options?.map((o) => o.label)).toEqual(['Low', 'Medium', 'High']);
 	expect(db.views.map((v) => v.type)).toEqual(['board']);
 	expect(db.views[0]?.config.groupBy).toBe(db.props[1]?.id);
 	// the starter's board works: + New puts a card in Backlog
@@ -238,10 +231,10 @@ test('C6/C9 one call makes one page; the toast Undo trashes it and Trash restore
 		if (new URL(r.url()).pathname === '/api/pages/starter') calls++;
 	});
 	const before = (await pageIds(page)).length;
-	const id = await create(page, 'Watch list');
+	const id = await create(page, 'Collection');
 	expect(calls).toBe(1); // one server call builds everything
 	expect((await pageIds(page)).length).toBe(before + 1);
-	const toast = page.getByRole('status').filter({ hasText: 'Created Watch list' });
+	const toast = page.getByRole('status').filter({ hasText: 'Created Collection' });
 	await expect(toast).toBeVisible();
 	await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible();
 	await toast.getByRole('button', { name: 'Undo' }).click();
@@ -249,8 +242,8 @@ test('C6/C9 one call makes one page; the toast Undo trashes it and Trash restore
 	await expect(page.getByRole('tree').locator(`a[href="/pages/${id}"]`)).toHaveCount(0);
 	expect((await api(page, 'GET', `/api/pages/${id}`)).s).toBe(404);
 	// the Undo endpoint takes every created root at once and Trash restores the one batch (D-V4-42)
-	const one = await create(page, 'Watch list');
-	const two = await create(page, 'Dev tracker');
+	const one = await create(page, 'Collection');
+	const two = await create(page, 'Board');
 	const del = (await api(page, 'DELETE', '/api/pages/starter', { ids: [one, two] })).j as {
 		batch: string;
 		count: number;
@@ -261,7 +254,7 @@ test('C6/C9 one call makes one page; the toast Undo trashes it and Trash restore
 	expect((await api(page, 'GET', `/api/pages/${two}`)).s).toBe(404);
 	expect((await api(page, 'POST', `/api/pages/trash/${del.batch}/restore`)).s).toBe(200);
 	await page.goto(`/pages/${one}`);
-	await expect(page.getByLabel('Page title')).toHaveValue('Watch list');
+	await expect(page.getByLabel('Page title')).toHaveValue('Collection');
 });
 
 test('C7 a cancelled navigation keeps the Created toast and drops the hint marker', async ({ page }) => {
@@ -277,10 +270,10 @@ test('C7 a cancelled navigation keeps the Created toast and drops the hint marke
 		);
 		await route.fulfill({ response: res, json: body });
 	});
-	await sub.getByRole('menuitem', { name: /^Watch list/ }).click();
+	await sub.getByRole('menuitem', { name: /^Collection/ }).click();
 	await expect.poll(() => created).not.toBe('');
 	// the page exists, so the Created/Undo toast stays instead of being replaced by an error
-	const toast = page.getByRole('status').filter({ hasText: 'Created Watch list' });
+	const toast = page.getByRole('status').filter({ hasText: 'Created Collection' });
 	await expect(toast).toBeVisible();
 	await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible();
 	await expect(page.getByRole('menu', { name: 'New page' })).toHaveCount(0); // the call settled
@@ -288,7 +281,7 @@ test('C7 a cancelled navigation keeps the Created toast and drops the hint marke
 	// the failed navigation left no hint marker: a later visit to the existing page is clean
 	await page.unroute(`**/pages/${created}/__data.json*`);
 	await page.goto(`/pages/${created}`);
-	await expect(page.getByLabel('Page title')).toHaveValue('Watch list');
+	await expect(page.getByLabel('Page title')).toHaveValue('Collection');
 	await expect(page.getByText(HINT, { exact: true })).toHaveCount(0);
 });
 
@@ -303,13 +296,13 @@ test('C11 the tapped row is disabled while the one call runs (a double tap makes
 	});
 	const before = (await pageIds(page)).length;
 	const { sub } = await starters(page);
-	const watch = sub.getByRole('menuitem', { name: /^Watch list/ });
+	const watch = sub.getByRole('menuitem', { name: /^Collection/ });
 	await watch.click();
 	await expect(watch).toBeDisabled();
 	await watch.click({ force: true }).catch(() => {});
 	release();
 	await expect(page).toHaveURL(/\/pages\/pg_/);
-	await expect(page.getByLabel('Page title')).toHaveValue('Watch list');
+	await expect(page.getByLabel('Page title')).toHaveValue('Collection');
 	expect((await pageIds(page)).length).toBe(before + 1); // one page, never two
 	await page.unroute('**/api/pages/starter');
 });
@@ -329,7 +322,7 @@ test.describe('route-mocked and offline states', () => {
 			}),
 		);
 		const { sub } = await starters(page);
-		await sub.getByRole('menuitem', { name: /^Watch list/ }).click();
+		await sub.getByRole('menuitem', { name: /^Collection/ }).click();
 		await expect(page.getByRole('alert')).toContainText('Disk full');
 		await expect(page).toHaveURL(/\/pages$/);
 		expect((await pageIds(page)).length).toBe(before);
@@ -339,7 +332,7 @@ test.describe('route-mocked and offline states', () => {
 		await expect(again.sub.getByRole('menuitem')).toHaveCount(3);
 		// offline: the menu is already open, the usual toast, nothing written
 		await page.context().setOffline(true);
-		await again.sub.getByRole('menuitem', { name: /^Workout log/ }).click();
+		await again.sub.getByRole('menuitem', { name: /^Log/ }).click();
 		await expect(page.getByRole('alert')).toContainText("You're offline. Not saved.");
 		await page.context().setOffline(false);
 		expect((await pageIds(page)).length).toBe(before);

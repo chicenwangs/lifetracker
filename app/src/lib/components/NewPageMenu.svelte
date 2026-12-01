@@ -150,7 +150,7 @@
 						<div class="sub" role="menu" aria-label="Starter templates">
 							{#each STARTERS as s (s.kind)}
 								<button role="menuitem" type="button" disabled={busy} onclick={() => starter(s.kind)}
-									>{s.name}<small>{s.view}</small></button
+									>{s.name}<small>{s.desc}</small></button
 								>
 							{/each}
 						</div>

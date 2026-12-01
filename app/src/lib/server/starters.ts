@@ -22,7 +22,8 @@ type Def = {
 	/** the title property's name ('Name', the database default, unless the starter names it) */
 	title: string;
 	props: { name: string; type: PropType; options?: string[] }[];
-	view: {
+	/** a second view next to the default Table; none = the Table alone */
+	view?: {
 		name: string;
 		type: 'gallery' | 'calendar' | 'board';
 		config: (id: (name: string) => string) => ViewConfig;
@@ -32,42 +33,62 @@ type Def = {
 };
 
 const DEFS: Record<StarterKind, Def> = {
-	// card 26 C2 / DESIGN line 150: gallery card = Status + Rating (the first two non-title properties)
-	watch: {
-		name: 'Watch list',
-		title: 'Name',
-		props: [
-			{ name: 'Status', type: 'select', options: ['Want', 'Watching', 'Done'] },
-			{ name: 'Rating', type: 'number' },
-			{ name: 'Type', type: 'select', options: ['Film', 'Series', 'Anime', 'Book'] },
-		],
-		view: { name: 'Gallery', type: 'gallery', config: (id) => ({ cardProps: [id('Status'), id('Rating')] }) },
-		selected: 'view',
-	},
-	// card 26 C3 / DESIGN line 151: table selected, a calendar on Date
-	workout: {
-		name: 'Workout log',
-		title: 'Exercise',
+	log: {
+		name: 'Log',
+		title: 'Entry',
 		props: [
 			{ name: 'Date', type: 'date' },
-			{ name: 'Sets', type: 'number' },
-			{ name: 'Reps', type: 'number' },
-			{ name: 'Weight kg', type: 'number' },
+			{ name: 'Amount', type: 'number' },
+			{ name: 'Tag', type: 'select', options: ['A', 'B', 'C'] },
+			{ name: 'Note', type: 'text' },
 		],
 		view: { name: 'Calendar', type: 'calendar', config: (id) => ({ dateProp: id('Date') }) },
 		selected: 'table',
 	},
-	// card 26 C4 / DESIGN line 152: board selected, grouped by Status
-	dev: {
-		name: 'Dev tracker',
+	board: {
+		name: 'Board',
 		title: 'Name',
 		props: [
-			{ name: 'Status', type: 'select', options: ['Backlog', 'Doing', 'Review', 'Done'] },
-			{ name: 'Priority', type: 'select', options: ['Low', 'Med', 'High'] },
+			{ name: 'Status', type: 'select', options: ['To do', 'Doing', 'Waiting', 'Done'] },
+			{ name: 'Priority', type: 'select', options: ['Low', 'Medium', 'High'] },
+			{ name: 'Due', type: 'date' },
+		],
+		view: { name: 'Board', type: 'board', config: (id) => ({ groupBy: id('Status'), cardProps: [id('Priority'), id('Due')] }) }, // prettier-ignore
+		selected: 'view',
+	},
+	collection: {
+		name: 'Collection',
+		title: 'Name',
+		props: [
+			{ name: 'Status', type: 'select', options: ['Want', 'In progress', 'Done'] },
+			{ name: 'Rating', type: 'number' },
+			{ name: 'Category', type: 'select', options: ['One', 'Two', 'Three'] },
 			{ name: 'Link', type: 'url' },
 		],
-		view: { name: 'Board', type: 'board', config: (id) => ({ groupBy: id('Status') }) },
+		view: { name: 'Gallery', type: 'gallery', config: (id) => ({ cardProps: [id('Status'), id('Rating')] }) },
 		selected: 'view',
+	},
+	schedule: {
+		name: 'Schedule',
+		title: 'Name',
+		props: [
+			{ name: 'Date', type: 'date' },
+			{ name: 'Where', type: 'text' },
+			{ name: 'Kind', type: 'select', options: ['Plan', 'Booked', 'Done'] },
+		],
+		view: { name: 'Calendar', type: 'calendar', config: (id) => ({ dateProp: id('Date') }) },
+		selected: 'view',
+	},
+	directory: {
+		name: 'Directory',
+		title: 'Name',
+		props: [
+			{ name: 'Tags', type: 'multi_select', options: ['Work', 'Personal'] },
+			{ name: 'Contact', type: 'text' },
+			{ name: 'Link', type: 'url' },
+			{ name: 'Notes', type: 'text' },
+		],
+		selected: 'table',
 	},
 };
 
@@ -93,10 +114,12 @@ export function createStarter(ownerId: string, kind: StarterKind): { page: PageD
 					config: p.options ? { options: options(p.options) } : {},
 				}),
 			).id;
-		const view = dbs.addView(ownerId, created.id, def.view.name, def.view.type);
-		dbs.patchView(ownerId, view.id, { config: def.view.config((name) => ids[name] ?? '') });
+		if (def.view) {
+			const view = dbs.addView(ownerId, created.id, def.view.name, def.view.type);
+			dbs.patchView(ownerId, view.id, { config: def.view.config((name) => ids[name] ?? '') });
+		}
 		// the view that was not asked for must not open the page: the default Table goes when the starter names another
-		if (def.selected === 'view') {
+		if (def.selected === 'view' && def.view) {
 			const table = fresh.views.find((v) => v.type === 'table');
 			if (table) dbs.deleteView(ownerId, table.id);
 		}

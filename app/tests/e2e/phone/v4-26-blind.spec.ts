@@ -29,7 +29,7 @@ test('C10 phone: Add sheet Page tab lists the three starters at >= 48 dp, Back c
 	await sheet.getByRole('tab', { name: 'Page' }).click();
 
 	await expect(sheet.getByText('Starter templates', { exact: true })).toBeVisible();
-	const rows = ['Watch list', 'Workout log', 'Dev tracker'].map((name) =>
+	const rows = ['Collection', 'Log', 'Board'].map((name) =>
 		sheet.getByRole('button', { name: new RegExp(`^${name}`) }),
 	);
 	for (const [i, row] of rows.entries()) {
@@ -58,10 +58,10 @@ test('C10 phone: Add sheet Page tab lists the three starters at >= 48 dp, Back c
 	await page.getByRole('dialog', { name: 'Add' }).getByRole('tab', { name: 'Page' }).click();
 	await page
 		.getByRole('dialog', { name: 'Add' })
-		.getByRole('button', { name: /^Workout log/ })
+		.getByRole('button', { name: /^Log/ })
 		.click();
 	await expect(page).toHaveURL(/\/pages\/[^/]+$/);
-	await expect(page.getByLabel('Page title')).toHaveValue('Workout log');
+	await expect(page.getByLabel('Page title')).toHaveValue('Log');
 	await expect(page.getByText(HINT)).toBeVisible();
 	await noDesktopHints(page);
 });

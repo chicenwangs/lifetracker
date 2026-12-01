@@ -33,11 +33,13 @@ async function openPageTab() {
 
 test('C1/C10 the Add sheet Page tab lists the three starters with their views, every row 48 dp', async () => {
 	const add = await openPageTab();
-	const rows = [
-		['Watch list', 'gallery'],
-		['Workout log', 'table + calendar'],
-		['Dev tracker', 'board'],
-	] as const;
+	const rows = Object.entries({
+		Log: 'habits, spending',
+		Board: 'tasks, applications',
+		Collection: 'books, films',
+		Schedule: 'trips, events',
+		Directory: 'contacts, suppliers',
+	});
 	for (const [name, view] of rows) {
 		const row = add.getByRole('button', { name: new RegExp(`^${name}`) });
 		await expect(row).toBeVisible();
@@ -50,16 +52,16 @@ test('C1/C10 the Add sheet Page tab lists the three starters with their views, e
 	await noDesktopHints(page);
 });
 
-test('C2/C7/C10 tapping Watch list opens its page with the gallery selected and the one-time hint', async () => {
+test('C2/C7/C10 tapping Collection opens its page with the gallery selected and the one-time hint', async () => {
 	const add = await openPageTab();
-	await add.getByRole('button', { name: /^Watch list/ }).click();
+	await add.getByRole('button', { name: /^Collection/ }).click();
 	await expect(page).toHaveURL(/\/pages\/pg_/);
-	await expect(page.getByLabel('Page title')).toHaveValue('Watch list');
+	await expect(page.getByLabel('Page title')).toHaveValue('Collection');
 	await expect(page.getByText(HINT, { exact: true })).toBeVisible();
 	await expect(page.getByRole('tab', { name: 'Gallery' })).toHaveAttribute('aria-selected', 'true');
 	await noDesktopHints(page);
 	await page.reload();
-	await expect(page.getByLabel('Page title')).toHaveValue('Watch list');
+	await expect(page.getByLabel('Page title')).toHaveValue('Collection');
 	await expect(page.getByText(HINT, { exact: true })).toHaveCount(0); // a reload never shows it again
 });
 

@@ -230,7 +230,7 @@
 				<div class="pagelist">
 					{#each STARTERS as s (s.kind)}
 						<button class="btn" type="button" disabled={starterBusy} onclick={() => starter(s.kind)}
-							>{s.name}<span class="sview">{s.view}</span></button
+							>{s.name}<span class="sview">{s.desc}</span></button
 						>
 					{/each}
 				</div>
