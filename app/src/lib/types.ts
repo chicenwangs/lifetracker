@@ -161,6 +161,8 @@ export interface PageNode {
 	icon: string | null;
 }
 export interface PageDTO extends PageNode {
+	/** card 31: the page cover's attachment id (an inline image), null = none */
+	coverAttachmentId: string | null;
 	isTemplate: boolean;
 	archived: boolean;
 	revision: number;

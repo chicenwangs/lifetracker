@@ -47,6 +47,11 @@ export function cleanName(name: string): string {
 	return s || 'file';
 }
 const extOf = (name: string) => (/\.([a-z0-9]{1,5})$/i.exec(name)?.[1] ?? '').toLowerCase();
+/** card 31: the attachment kinds a page cover may use (the inline images) */
+export const INLINE_EXT = Object.entries(KINDS)
+	.filter(([, k]) => k.inline)
+	.map(([e]) => e);
+export const isInlineName = (name: string) => INLINE_EXT.includes(extOf(name));
 
 import type { AttachmentDTO } from '$lib/types';
 import { accessOf, type Kind } from './repo/shares';
@@ -145,7 +150,7 @@ export function readable(userId: string, id: string): { row: Row; path: string; 
 	return { row: r, path: pathOf(r.storage_key), inline: !!KINDS[extOf(r.original_name)]?.inline };
 }
 
-const SOURCE_KIND: Record<string, Kind> = { keep_note: 'note', page_block: 'page' };
+const SOURCE_KIND: Record<string, Kind> = { keep_note: 'note', page_block: 'page', page_cover: 'page' };
 function viaSource(userId: string, id: string): boolean {
 	const refs = db().prepare(`SELECT source_type, source_id FROM attachment_refs WHERE attachment_id = ?`).all(id) as { source_type: string; source_id: string }[]; // prettier-ignore
 	return refs.some((x) => { const k = SOURCE_KIND[x.source_type]; return !!k && !!accessOf(k, userId, x.source_id); }); // prettier-ignore
@@ -190,6 +195,16 @@ export function dropRefs(sourceType: string, sourceId: string): void {
 	db()
 		.prepare(`DELETE FROM attachment_refs WHERE source_type = ? AND source_id = ?`)
 		.run(sourceType, sourceId);
+}
+
+/** card 31: the one ref of a source (a page cover), for the undo journal's targets */
+export function refId(sourceType: string, sourceId: string): string | null {
+	const r = db()
+		.prepare(
+			`SELECT id FROM attachment_refs WHERE source_type = ? AND source_id = ? ORDER BY created_at LIMIT 1`,
+		)
+		.get(sourceType, sourceId) as { id: string } | undefined;
+	return r?.id ?? null;
 }
 
 /** hourly: stale uploads + .tmp leftovers; unreferenced files past the grace (D-12) */
