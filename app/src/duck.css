@@ -57,7 +57,7 @@
 	--exam-ink: #ffffff;
 	--exam-edge: #e3242b;
 	--event-bg: #ffffff;
-	--event-line: #ffffff;
+	--event-line: #1a1410; /* white chips need an ink edge on the white grid */
 	--event-ink: #1a1410;
 	--event-edge: #1a1410;
 	--hobby-bg: #ff8a1f;
@@ -151,7 +151,7 @@
 	--exam-ink: #15120e;
 	--exam-edge: #ff4a3d;
 	--event-bg: #221e18;
-	--event-line: #221e18;
+	--event-line: #fff4d6;
 	--event-ink: #fff4d6;
 	--event-edge: #fff4d6;
 	--hobby-bg: #ff9a3c;

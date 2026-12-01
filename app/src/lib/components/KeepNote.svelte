@@ -1,6 +1,7 @@
 <!-- Keep note editor (FEATURES §5 K-NOTE, K-CHECK, K-IMG, K-LABEL, K-BINDER, K-PIN). Autosave ~600 ms + on close.
      A new note is only created once it has content; an empty one is simply dropped on close. -->
 <script lang="ts">
+	const OFFLINE = "Offline: will save when you're back"; // one line: tests match it whole
 	import { askConfirm } from '$lib/client/dialog.svelte';
 	import { modal } from '$lib/client/modal';
 	import Reminders from './Reminders.svelte';
@@ -803,8 +804,7 @@
 			{/if}
 		{/if}
 		<span class="state" role="status">
-			{#if saveState === 'saving'}Saving…{:else if saveState === 'saved'}Saved{:else if saveState === 'offline'}Offline:
-				will save when you're back{:else if saveState === 'failed'}<button
+			{#if saveState === 'saving'}Saving…{:else if saveState === 'saved'}Saved{:else if saveState === 'offline'}{OFFLINE}{:else if saveState === 'failed'}<button
 					class="mini wide"
 					type="button"
 					onclick={() => ((dirty = true), flush())}>Save failed · Retry</button

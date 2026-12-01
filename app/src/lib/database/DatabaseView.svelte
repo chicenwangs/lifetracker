@@ -1092,7 +1092,7 @@
 		cursor: pointer;
 	}
 	.pill.on {
-		animation: lt-pop 140ms var(--ease) both;
+		animation: lt-fade 140ms var(--ease) both; /* opacity only: no scale, so 48 dp checks never catch it small */
 		border-style: solid;
 		border-color: var(--ink);
 		background: var(--pill);

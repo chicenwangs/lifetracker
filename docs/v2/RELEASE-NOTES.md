@@ -1,6 +1,6 @@
 # Life Tracker v2 — release notes
 
-## v4.0.0 (2026-11-26) — the planner, Keep and wiki release: every v3.2 + v3.3 + v4.0 feature in one version, migration (0011, 0012)
+## v4.0.0 (2026-12-02) — the planner, Keep and wiki release: every v3.2 + v3.3 + v4.0 feature in one version, migration (0011, 0012)
 Back up first (`sudo ./backup.sh`), then unpack `deploy-v4.0.0.tar.gz`, set `APP_VERSION=4.0.0` in `.env` and run `docker compose pull app && docker compose up -d app`. First boot runs **migrations 0011 + 0012** (seconds). `/healthz` should report `"version":"4.0.0"`; if the app does not start or health is 503, restore the backup. Migrations are forward-only, so rollback = set `APP_VERSION=3.1.2` **and** `sudo ./restore.sh <the pre-upgrade backup>`. Android: `life-tracker-4.0.0.apk` on the release; installed apps offer it as an update.
 
 - **Planner actions + Slipped.** One Postpone list — Today · Tomorrow · Next weekday · +1 week · Pick date… — beside the date on desktop and in the phone row sheet; `Skip this one` on a repeating occurrence writes one excluded date. Postpone keeps the time, moves a multi-day span and detaches an occurrence; Skip cancels that occurrence's reminder. Undo restores the date or the occurrence. An overdue one-off item (and an overdue from-completion series) appears in a collapsible **Slipped · N** strip on Home and Today, with the same actions and `Move all to today` as one undo batch.
@@ -24,6 +24,17 @@ Back up first (`sudo ./backup.sh`), then unpack `deploy-v4.0.0.tar.gz`, set `APP
 - **Databases: board, calendar and gallery views.** `+` offers Table · Board · Calendar · Gallery. A board groups by a select property with drag, card `⋯` → `Move to`, `+ New` and Undo; a calendar picks a date property, shows records on their stored days and creates one from the `+` in a day's corner; a gallery shows page-cover cards at S/M/L with two chosen properties. Every view keeps its filter and sort, asks for 500 rows and says `Showing N of M`; record pages never leak into the planner. One toolbar holds the views and Filter · Sort · Property · Columns · ⚙ · New record; rename/delete view live in ⚙; row Open/✕ show on hover.
 - **Safe auto-upgrade.** Before any migration runs on a database that holds data, the app writes a checked copy to `data/backups/pre-migrate-<NNNN>-<time>.db`. If that copy cannot be written and checked, it refuses to migrate and stays on the old schema. So a server that pulls releases on its own still has a rollback point (`restore.sh` takes the `.db`).
 - **Duck Pond look (optional).** Settings › Preferences › `Look`: Classic (default, unchanged) or Duck Pond: a yellow header band with a wavy edge, Fredoka / Lilita One type, ink outlines and a duck mascot. The duck sits in the header, perches on the Home month card with what is left today, and shows in toasts and on the error page. It is set per device and is cosmetic only.
+- **Clearer screens (UX audit #532–#536).** Pages, databases, the planner, Keep, Settings and sign-in now say what they are for and what to do next. Changes include:
+  - Empty states with one action, and skeletons while a database loads.
+  - Plainer words: `New` and `+ Column` instead of record / property; `Save as template`; `Move to Trash`; `My templates` / `Ready-made templates`.
+  - Days left in Trash.
+  - One-click `Add a Status column` / `Add a Date column`.
+  - Busy labels on sign-in and sign-up, and Show password.
+  - An error page with Try again.
+  - Press feedback on every button.
+  - Toasts that pause while you hover them or the tab is hidden; error toasts stay 8 s.
+  - Desktop-only tips hidden on phone.
+  Full list: `docs/v4/UX-AUDIT.md`.
 - **Owner review fixes (2026-12-01).** A database block can no longer vanish from a page: a click inside it plus Backspace/Delete/typing used to replace it (records stayed, but the page lost them); now only the block menu removes it, after a confirm. The `/` and `[[` menus scroll with the arrow keys; the editor hint names `[[`; the page header lines up (icon, then `Add icon · Add cover`, then the title) and a cover no longer pushes `Add icon` up. A repeat's end is set in one place (`Repeat ends`; `Custom…` sets only the pattern) and rule edits queue; the multi-day field is `Last day`.
 - Owner-review round verified locally (2026-12-01): lint + types, 943 unit, 512 desktop e2e on four clean shards, full phone + landscape run with its 14 failures fixed and those specs re-run green; a monkey test of random clicks + keys inside a database block no longer removes it. Real-data migration rehearsal still owed.
 - Verified (R1): 944 unit tests, 510 desktop e2e, 650 phone e2e runs (332 phone + 318 landscape, 14 skipped), migrations on an empty DB + an upgraded v3.1.2 copy + a new seed, Android build and production smoke on the R1 site gate. No deployment or live data touched.

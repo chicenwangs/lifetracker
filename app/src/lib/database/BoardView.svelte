@@ -484,7 +484,7 @@
 		display: none;
 	}
 	.card {
-		animation: lt-pop 140ms var(--ease) both;
+		animation: lt-fade 140ms var(--ease) both; /* opacity only: no scale, so 48 dp checks never catch it small */
 		position: relative;
 		background: var(--card);
 		border: 1.5px solid var(--card-edge);
