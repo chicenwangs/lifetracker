@@ -696,6 +696,8 @@ test('C8 desktop: the handles and the ⋮⋮ menu are top-level only — a parag
 	await expect(handles()).toHaveCount(7);
 	m = await openBlockMenu(4);
 	await m.getByRole('menuitem', { name: 'Delete' }).click();
+	// owner review: removing a database from a page asks first
+	await page.getByRole('button', { name: 'Remove' }).click();
 	await expect(dbBlock).toHaveCount(1);
 	await expect(handles()).toHaveCount(6);
 
@@ -764,7 +766,7 @@ test('C11 desktop: a read-only share has no handle, menu, selection and dead key
 	await expect(fresh.getByLabel(EDITOR)).toContainText('Shared one');
 	await expect(fresh.locator('.bh')).toHaveCount(0);
 	await expect(fresh.locator('.gutter')).toHaveCount(0);
-	expect(await fresh.evaluate(() => (window as unknown as { __bhSeen: number }).__bhSeen)).toBe(0);
+	await expect.poll(() => fresh.evaluate(() => (window as unknown as { __bhSeen: number }).__bhSeen)).toBe(0);
 
 	await fresh
 		.locator('.pm p')

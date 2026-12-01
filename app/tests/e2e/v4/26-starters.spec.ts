@@ -124,10 +124,10 @@ test('C2 Collection opens a page with a selected gallery, Status + Rating cards,
 		['Name', 'title'],
 		['Status', 'select'],
 		['Rating', 'number'],
-		['Type', 'select'],
+		['Category', 'select'],
+		['Link', 'url'],
 	]);
-	expect(db.props[1]?.config.options?.map((o) => o.label)).toEqual(['Want', 'Watching', 'Done']);
-	expect(db.props[3]?.config.options?.map((o) => o.label)).toEqual(['Film', 'Series', 'Anime', 'Book']);
+	expect(db.props[1]?.config.options?.map((o) => o.label)).toEqual(['Want', 'In progress', 'Done']);
 	expect(db.views.map((v) => v.type)).toEqual(['gallery']);
 	expect(db.viewId).toBe(db.views[0]?.id);
 	expect(db.views[0]?.config.cardProps).toEqual([db.props[1]?.id, db.props[2]?.id]);
@@ -138,7 +138,7 @@ test('C2 Collection opens a page with a selected gallery, Status + Rating cards,
 	expect(rec.s).toBe(201);
 	await page.reload();
 	await expect(page.getByRole('tab', { name: 'Gallery' })).toHaveAttribute('aria-selected', 'true');
-	await expect(page.locator('.gal .gcard .chip')).toHaveText(['Watching', '4']);
+	await expect(page.locator('.gal .gcard .chip')).toHaveText(['In progress', '4']);
 	await expect(hint(page)).toHaveCount(0); // C7: a reload never shows it again
 	await page.getByRole('button', { name: 'View settings' }).click();
 	await expect(page.getByLabel('Card shows 1')).toHaveValue(db.props[1]!.id);
@@ -175,7 +175,7 @@ test('C3 Log opens on the table with a calendar view on Date', async ({ page }) 
 		day: '2-digit',
 	}).format(new Date());
 	const rec = await api(page, 'POST', `/api/databases/${db.id}/records`, {
-		values: { [db.props[1]!.id]: day, [db.props[2]!.id]: 3, [db.props[3]!.id]: 10 },
+		values: { [db.props[1]!.id]: day, [db.props[2]!.id]: 3 },
 	});
 	expect(rec.s).toBe(201);
 	await page.reload();
@@ -211,9 +211,9 @@ test('C4 Board opens on a board grouped by Status with the four columns and + Ne
 	expect(db.props[2]?.config.options?.map((o) => o.label)).toEqual(['Low', 'Medium', 'High']);
 	expect(db.views.map((v) => v.type)).toEqual(['board']);
 	expect(db.views[0]?.config.groupBy).toBe(db.props[1]?.id);
-	// the starter's board works: + New puts a card in Backlog
-	await page.locator('.col[data-column="Backlog"]').getByRole('button', { name: '+ New' }).click();
-	await expect(page.locator('.col[data-column="Backlog"] article.card')).toHaveCount(1);
+	// the starter's board works: + New puts a card in To do
+	await page.locator('.col[data-column="To do"]').getByRole('button', { name: '+ New' }).click();
+	await expect(page.locator('.col[data-column="To do"] article.card')).toHaveCount(1);
 });
 
 test('C6/C9 one call makes one page; the toast Undo trashes it and Trash restores the batch', async ({
@@ -322,7 +322,7 @@ test.describe('route-mocked and offline states', () => {
 		await page.unroute('**/api/pages/starter');
 		// the menu still lists all three after the failure
 		const again = await starters(page);
-		await expect(again.sub.getByRole('menuitem')).toHaveCount(3);
+		await expect(again.sub.getByRole('menuitem')).toHaveCount(5);
 		// offline: the menu is already open, the usual toast, nothing written
 		await page.context().setOffline(true);
 		await again.sub.getByRole('menuitem', { name: /^Log/ }).click();

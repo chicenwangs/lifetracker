@@ -225,7 +225,7 @@ test('C3 a chip on its stored day; a record from another month shows nothing', a
 	await expect(page.getByText('Undated', { exact: true })).toHaveCount(1); // the No date rail only
 });
 
-test('C4/C9 an empty-day click creates the record there (not opened); Undo deletes it; a double click makes one', async ({
+test('C4/C9 the corner + of a day creates the record there (not opened); Undo deletes it; a double click makes one', async ({
 	page,
 }) => {
 	const ym = todayKL().slice(0, 7);
@@ -269,11 +269,17 @@ test('C4/C9 an empty-day click creates the record there (not opened); Undo delet
 	expect(all.filter((r) => r.values[f.day] === day)).toHaveLength(1);
 	// a double click is one record (wait out the 400 ms same-day guard of the previous click first)
 	await page.waitForTimeout(450);
-	await cell(page, dbl).dblclick({ position: { x: 6, y: 6 } });
+	await cell(page, dbl).locator('.newday').dblclick(); // owner review: only the corner + creates
 	await expect(toast(page, 'Created')).toBeVisible();
 	await expect(cell(page, dbl).locator('.chip')).toHaveCount(1);
 	all = await rows(page, f.dbId);
 	expect(all.filter((r) => r.values[f.day] === dbl)).toHaveLength(1);
+	// a plain click on a day's empty space creates nothing (owner review: it used to)
+	const plain = `${ym}-18`;
+	const n = all.length;
+	await cell(page, plain).click({ position: { x: 8, y: 40 } });
+	await page.waitForTimeout(500);
+	expect((await rows(page, f.dbId)).length).toBe(n);
 });
 
 test('C4 an out-of-month day cannot create a record (no chip could ever show it)', async ({ page }) => {

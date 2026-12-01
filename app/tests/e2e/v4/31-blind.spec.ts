@@ -679,7 +679,7 @@ test('C12 desktop: the banner sits on --card, its placeholder on --ground and th
 			await choose(page, addCover());
 			const ph = page.locator('.coverph');
 			await expect(ph).toBeVisible();
-			expect(await ph.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(ground);
+			await expect.poll(() => ph.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(ground);
 			await expect(coverImg()).toBeVisible({ timeout: 15_000 });
 		} finally {
 			await page.unroute('**/api/attachments**', slow);
@@ -687,12 +687,12 @@ test('C12 desktop: the banner sits on --card, its placeholder on --ground and th
 
 		// the banner itself: --card; its controls: --card on --rule; the geometry is unchanged
 		await expect(cover()).toBeVisible();
-		expect(await cover().evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(card);
+		await expect.poll(() => cover().evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(card);
 		await cover().hover();
 		await expect(coverGroup()).toBeVisible();
 		for (const b of [changeCover(), removeCover()]) {
-			expect(await b.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(card);
-			expect(await b.evaluate((n) => getComputedStyle(n).borderTopColor)).toBe(rule);
+			await expect.poll(() => b.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(card);
+			await expect.poll(() => b.evaluate((n) => getComputedStyle(n).borderTopColor)).toBe(rule);
 		}
 		const cb = await box(cover());
 		expect(Math.round(cb.height)).toBe(180);

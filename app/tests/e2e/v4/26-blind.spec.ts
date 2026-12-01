@@ -190,9 +190,9 @@ test('C6 desktop: no starter page exists until a row is tapped, the rows are lis
 	const pageTree = page.getByRole('tree', { name: 'Page tree' });
 	await expect(pageTree.getByRole('link', { name: /^(Collection|Log|Board)$/ })).toHaveCount(0);
 
-	// the rows are menu entries, not saved pages: still all three with no starter page in the tree
+	// the rows are menu entries, not saved pages: still all five with no starter page in the tree
 	const sub = await openStarters();
-	await expect(sub.getByRole('menuitem')).toHaveCount(3);
+	await expect(sub.getByRole('menuitem')).toHaveCount(5);
 	await page.keyboard.press('Escape');
 
 	await page.goto('/pages');
@@ -242,9 +242,9 @@ test('C8 desktop: nothing leaks into From template / findByTitle / tree / search
 	await page.keyboard.press('Escape');
 
 	// findByTitle, the tree and search know only the two tapped pages
-	const find = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/pages/find?q=Watch');
+	const find = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/pages/find?q=Collection');
 	expect(find.hits.map((h) => h.id).sort()).toEqual([a, b].sort());
-	const hits = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/search?q=Watch%20list&kind=page');
+	const hits = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/search?q=Collection&kind=page');
 	expect(hits.hits.map((h) => h.id).sort()).toEqual([a, b].sort());
 	const nodes = (await tree()).filter((n) => NAMES.includes(n.title));
 	expect(nodes.map((n) => n.id).sort()).toEqual([a, b].sort());
@@ -263,8 +263,8 @@ test('C8 desktop: nothing leaks into From template / findByTitle / tree / search
 	await expect(page.getByLabel('Page title')).toHaveValue(unique);
 
 	// only the tapped pages exist under those titles; the definitions never became pages
-	const byWatch = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/pages/find?q=Watch');
-	expect(byWatch.hits.map((h) => h.id)).toEqual([b]);
+	const byName = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/pages/find?q=Collection');
+	expect(byName.hits.map((h) => h.id)).toEqual([b]);
 	const byEdited = await getJson<{ hits: { id: string }[] }>(page, 'GET', '/api/pages/find?q=Blind26');
 	expect(byEdited.hits.map((h) => h.id)).toEqual([a]);
 });

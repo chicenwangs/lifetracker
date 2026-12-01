@@ -110,8 +110,11 @@ test('C1 C2 C3 C4 Add cover uploads a png, shows the 180 px banner over the icon
 	const addBox = (await add.boundingBox())!;
 	const addIcon = (await page.getByRole('button', { name: 'Page icon 📄' }).boundingBox())!;
 	expect(addBox.height).toBeGreaterThanOrEqual(24);
-	expect(addBox.x).toBeGreaterThan(addIcon.x + addIcon.width);
-	expect(Math.abs(addBox.y + addBox.height / 2 - (addIcon.y + addIcon.height / 2))).toBeLessThanOrEqual(2);
+	// owner review 2026-12-01: the Add cover row sits under the icon and above the title
+	expect(addBox.y).toBeGreaterThanOrEqual(addIcon.y + addIcon.height - 1);
+	expect(addBox.y + addBox.height).toBeLessThanOrEqual(
+		(await page.getByLabel('Page title').boundingBox())!.y + 1,
+	);
 
 	await upload(page, 'first.png');
 	await expect(coverImg(page)).toBeVisible();

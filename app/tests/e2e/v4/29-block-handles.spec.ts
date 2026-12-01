@@ -508,6 +508,7 @@ test('C8 a database block is atomic: one handle for the block, none inside it, a
 	// and its menu deletes it; the editor's own history brings it back
 	await handleAt(page, 0).click();
 	await blockMenu(page).getByRole('menuitem', { name: 'Delete' }).click();
+	await page.getByRole('button', { name: 'Remove' }).click(); // owner review: asks first
 	await expect(db).toHaveCount(0);
 	await page.keyboard.press('Control+z');
 	await expect(page.locator('.pm section[data-db]')).toHaveCount(1);
