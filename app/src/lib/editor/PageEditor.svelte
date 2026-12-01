@@ -2,7 +2,7 @@
      destroyed on teardown; only its reference is raw state, so the template can read it and Tiptap never sees a proxy (ADR-002).
      Autosave ~600 ms after the last change; failed save keeps the text. -->
 <script lang="ts">
-	import { askText } from '$lib/client/dialog.svelte';
+	import { askConfirm, askText } from '$lib/client/dialog.svelte';
 	import { invalidateAll } from '$lib/client/refresh';
 	import { finePointer, PHONE_MQ } from '$lib/client/phone';
 	import { backCloses } from '$lib/client/layers';
@@ -166,8 +166,15 @@
 		editor?.commands.focus();
 		requestAnimationFrame(measure);
 	}
-	function deleteBlock(i: number) {
-		if (editor) blockOps.deleteSelection(editor.view, [i]);
+	async function deleteBlock(i: number) {
+		if (!editor) return;
+		// the records stay on the server, but the page loses its only way in: ask first
+		if (
+			editor.state.doc.child(i)?.type.name === 'database' &&
+			!(await askConfirm('Remove this database from the page? Ctrl+Z puts it back while the page is open.', { ok: 'Remove', danger: true }))
+		)
+			return afterOp();
+		blockOps.deleteSelection(editor.view, [i]);
 		afterOp();
 	}
 	function duplicateBlock(i: number) {
@@ -727,7 +734,11 @@
 				TodoChips.configure({ get: () => todos, tz: () => tz, open: openTodoPicker }),
 				Image.configure({ inline: false }),
 				PageLink.configure({ titles: page.links }),
-				DatabaseBlock.configure({ access: page.access }),
+				DatabaseBlock.configure({
+					access: page.access,
+					// a key or cut that would remove a database is refused; say how to delete it on purpose
+					onBlocked: () => showToast(phoneEnv ? 'To remove a database, long-press it, then Delete.' : 'To remove a database, use ⋮⋮ › Delete on its block.'),
+				}),
 				Callout,
 				Toggle,
 				TableOfContents,
