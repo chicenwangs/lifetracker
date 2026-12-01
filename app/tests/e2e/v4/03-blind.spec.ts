@@ -494,11 +494,12 @@ test('C13 a refused save shows the server message and leaves the date; the list 
 		await expect(list).toBeVisible();
 		await expect(list.getByRole('button')).toHaveCount(5); // no loading row, the real list at once
 		await list.getByRole('button', { name: 'Tomorrow', exact: true }).click();
-		expect(await page.locator('.toast').count()).toBe(0); // the toast follows the response
+		// scope to the error variant: a status toast (e.g. one still fading out) is not this response's toast
+		const alert = page.locator('.toast[role=alert]');
+		expect(await alert.count()).toBe(0); // the alert follows the response
 		release();
-		const toast = page.locator('.toast');
-		await expect(toast).toHaveAttribute('role', 'alert');
-		await expect(toast).toContainText('Blind refused save.');
+		await expect(alert).toBeVisible(); // the response-driven toast appears
+		await expect(alert).toContainText('Blind refused save.');
 		await expect.poll(async () => (await getItem(it.id)).date).toBe('2030-12-20');
 		await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2030-12-20');
 	} finally {

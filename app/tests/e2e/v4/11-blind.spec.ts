@@ -410,6 +410,9 @@ test('C10 the import is one undo entry and the toast Undo removes every inserted
 	await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/settings/import'), importBtn(3).click()]); // prettier-ignore
 	const toast = page.locator('.toast');
 	await expect(toast).toContainText('Imported 3 events');
+	// one button, by role and exact name: the message must never carry the action word too
+	const undo = toast.getByRole('button', { name: 'Undo', exact: true });
+	await expect(undo).toBeVisible();
 	expect(journalTotal()).toBe(totalBefore + 1); // one entry for the whole import
 	expect(journalLive()).toBe(liveBefore + 1);
 	expect(
@@ -419,7 +422,7 @@ test('C10 the import is one undo entry and the toast Undo removes every inserted
 
 	await Promise.all([
 		page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/undo')),
-		toast.getByRole('button', { name: 'Undo' }).click(),
+		undo.click(),
 	]);
 	expect(rowByUid(uid('undo-new1'))).toBeUndefined(); // every inserted row is gone
 	expect(rowByUid(uid('undo-new2'))).toBeUndefined();
