@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35   # 16 min on a fast day; slow runners + flaky retries need headroom (v4.0.0 release was killed at 20)
     defaults:
       run:
         working-directory: app
