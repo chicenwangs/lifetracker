@@ -42,7 +42,14 @@
 			if (bot <= top) continue;
 			const s = utcToLocal(b.startAt, data.tz).time;
 			const e = utcToLocal(b.endAt, data.tz).time;
-			out.push({ b, top: (top / span) * 100, h: ((bot - top) / span) * 100, time: `${s}–${e}`, lane: 0, lanes: 1 });
+			out.push({
+				b,
+				top: (top / span) * 100,
+				h: ((bot - top) / span) * 100,
+				time: `${s}–${e}`,
+				lane: 0,
+				lanes: 1,
+			});
 		}
 		// overlapping blocks sit side by side: greedy lanes, each piece as wide as the busiest moment allows
 		out.sort((x, y) => x.top - y.top);
@@ -53,7 +60,8 @@
 			ends[p.lane] = p.top + p.h;
 		}
 		for (const p of out)
-			p.lanes = Math.max(...out.filter((q) => q.top < p.top + p.h && p.top < q.top + q.h).map((q) => q.lane)) + 1;
+			p.lanes =
+				Math.max(...out.filter((q) => q.top < p.top + p.h && p.top < q.top + q.h).map((q) => q.lane)) + 1;
 		return out;
 	}
 	const fmt = (d: string) => `${WD[weekdayOf(d) - 1]} ${Number(d.slice(8))}`;
@@ -70,9 +78,10 @@
 	<label>From <input type="date" bind:value={from} onchange={apply} /></label>
 	<label>To <input type="date" bind:value={last} min={from} onchange={apply} /></label>
 	<span class="note"
-		>{prettyDate(data.from)} – {prettyDate(data.last)} · hours {String(data.startH).padStart(2, '0')}:00–{String(
-			data.endH,
-		).padStart(2, '0')}:00, cropped to your first and last entry · up to {data.maxDays} days</span
+		>{prettyDate(data.from)} – {prettyDate(data.last)} · hours {String(data.startH).padStart(
+			2,
+			'0',
+		)}:00–{String(data.endH).padStart(2, '0')}:00, cropped to your first and last entry · up to {data.maxDays} days</span
 	>
 	<span class="grow"></span>
 	<a class="btn sm" href="/week">Back</a>
@@ -107,7 +116,8 @@
 			</div>
 			{#each days as d (d)}
 				<div class="col">
-					{#each hours as h (h)}<i style:top="{((h - data.startH) / (data.endH - data.startH)) * 100}%"></i>{/each}
+					{#each hours as h (h)}<i style:top="{((h - data.startH) / (data.endH - data.startH)) * 100}%"
+						></i>{/each}
 					{#each piecesOn(d) as p (p.b.id)}
 						{@const c = colorsFor(blockType(p.b))}
 						<div

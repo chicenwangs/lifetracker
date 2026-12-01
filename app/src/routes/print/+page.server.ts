@@ -26,7 +26,9 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	for (let d = from; d < to; d = addDays(d, 1)) {
 		for (const b of blocks) {
 			const c = clipToDay(b.startAt, b.endAt, d, me.timezone);
-			if (c) (lo = Math.min(lo, c.top)), (hi = Math.max(hi, c.bottom));
+			if (!c) continue;
+			lo = Math.min(lo, c.top);
+			hi = Math.max(hi, c.bottom);
 		}
 	}
 	for (const i of items)

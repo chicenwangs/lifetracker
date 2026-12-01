@@ -36,7 +36,10 @@ const api = (page: Page, m: string, p: string, b?: unknown) =>
 				headers: b ? { 'content-type': 'application/json' } : undefined,
 				body: b ? JSON.stringify(b) : undefined,
 			});
-			return { s: r.status, j: (await r.json().catch(() => null)) as Record<string, any> | null };
+			return {
+				s: r.status,
+				j: (await r.json().catch(() => null)) as { page: { id: string; doc: unknown } } | null,
+			};
 		},
 		[m, p, b] as const,
 	);

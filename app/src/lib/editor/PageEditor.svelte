@@ -171,7 +171,10 @@
 		// the records stay on the server, but the page loses its only way in: ask first
 		if (
 			editor.state.doc.child(i)?.type.name === 'database' &&
-			!(await askConfirm('Remove this database from the page? Ctrl+Z puts it back while the page is open.', { ok: 'Remove', danger: true }))
+			!(await askConfirm('Remove this database from the page? Ctrl+Z puts it back while the page is open.', {
+				ok: 'Remove',
+				danger: true,
+			}))
 		)
 			return afterOp();
 		blockOps.deleteSelection(editor.view, [i]);

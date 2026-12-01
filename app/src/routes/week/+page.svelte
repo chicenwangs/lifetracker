@@ -74,7 +74,9 @@
 		const label = data.cal.blocks.find((b) => b.id === id)?.label ?? '';
 		const scope = await blockScope(id, `Move repeating block "${label}"?`, 'Move');
 		if (scope === null) return void (await refresh());
-		await wrap(() => patch(`/api/blocks/${encodeURIComponent(id)}`, { startAt, endAt, ...(scope ? { scope } : {}) }));
+		await wrap(() =>
+			patch(`/api/blocks/${encodeURIComponent(id)}`, { startAt, endAt, ...(scope ? { scope } : {}) }),
+		);
 	}
 	const wrap = async (fn: () => Promise<unknown>) => {
 		try {
@@ -288,8 +290,10 @@
 				{#if menu}
 					<div use:backCloses={() => (menu = false)} class="menu card" role="menu">
 						<!-- owner review: pick a date range; hours crop to the first and last entry -->
-						<a role="menuitem" href="/print?from={data.from}&to={addDays(data.to, -1)}" onclick={() => (menu = false)}
-							>Print…</a
+						<a
+							role="menuitem"
+							href="/print?from={data.from}&to={addDays(data.to, -1)}"
+							onclick={() => (menu = false)}>Print…</a
 						>
 					</div>
 				{/if}

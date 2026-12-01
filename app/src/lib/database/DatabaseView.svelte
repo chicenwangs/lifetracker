@@ -358,8 +358,11 @@
 			<span class="grow"></span>
 			<div class="tools">
 				{#if owner}
-					<button type="button" class="tool" aria-expanded={panel === 'filter'} onclick={() => toggle('filter')}
-						>+ Filter</button
+					<button
+						type="button"
+						class="tool"
+						aria-expanded={panel === 'filter'}
+						onclick={() => toggle('filter')}>+ Filter</button
 					>
 					<button type="button" class="tool" aria-expanded={panel === 'sort'} onclick={() => toggle('sort')}
 						>+ Sort</button
@@ -421,7 +424,9 @@
 					{/if}
 				{/if}
 				{#if owner && (cfg.filters ?? []).length > 1}
-					<button type="button" class="pill" onclick={() => saveView({ ...cfg, filters: [] })}>Clear all</button>
+					<button type="button" class="pill" onclick={() => saveView({ ...cfg, filters: [] })}
+						>Clear all</button
+					>
 					<button
 						type="button"
 						class="pill"

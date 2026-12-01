@@ -46,6 +46,7 @@
 	// owner review: paste Markdown (from another app or an AI chat) as well as picking a file
 	let pasted = $state('');
 	let copied = $state(false);
+	const SAMPLE = '# First page\nSome text…\n\n# Second page\n- [ ] a to-do';
 	const PROMPT = `Turn my notes into one Markdown document I can import into Life Tracker.
 Rules:
 - Start with one short paragraph. It becomes the top page.
@@ -253,10 +254,9 @@ Rules:
 				<textarea
 					rows="5"
 					aria-label="Markdown text"
-					placeholder={'# First page\nSome text…\n\n# Second page\n- [ ] a to-do'}
+					placeholder={SAMPLE}
 					disabled={!online || busy}
-					bind:value={pasted}
-				></textarea>
+					bind:value={pasted}></textarea>
 			</label>
 			<div class="row">
 				<button class="btn" type="button" disabled={!online || !pasted.trim()} onclick={usePasted}
@@ -269,7 +269,9 @@ Rules:
 					<li>Text before the first <code>#</code> heading is the top page.</li>
 					<li>Every <code># Heading</code> becomes its own page under it.</li>
 					<li><code>##</code> and <code>###</code> stay headings inside a page.</li>
-					<li><code>- [ ]</code> / <code>- [x]</code> become to-dos; <code>&gt; [!tip]</code> becomes a callout.</li>
+					<li>
+						<code>- [ ]</code> / <code>- [x]</code> become to-dos; <code>&gt; [!tip]</code> becomes a callout.
+					</li>
 					<li><code>[[Page title]]</code> links to a page with that exact title (new or existing).</li>
 					<li>Lists, quotes, tables, code and <code>&lt;details&gt;</code> toggles come across too.</li>
 				</ul>

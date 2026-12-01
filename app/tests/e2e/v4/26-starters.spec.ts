@@ -190,9 +190,7 @@ test('C3 Log opens on the table with a calendar view on Date', async ({ page }) 
 	await expect(page.getByLabel('Date property')).toHaveValue(db.props[1]!.id);
 });
 
-test('C4 Board opens on a board grouped by Status with the four columns and + New', async ({
-	page,
-}) => {
+test('C4 Board opens on a board grouped by Status with the four columns and + New', async ({ page }) => {
 	const id = await create(page, 'Board');
 	await expect(page.getByLabel('Page title')).toHaveValue('Board');
 	await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');

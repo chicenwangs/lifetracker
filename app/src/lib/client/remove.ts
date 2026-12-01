@@ -49,6 +49,10 @@ export async function blockScope(id: string, text: string, ok: string, danger = 
 export async function removeBlock(id: string, label: string, onchanged: () => void | Promise<void>) {
 	const scope = await blockScope(id, `Delete repeating block "${label}"?`, 'Delete', true);
 	if (scope === null) return false;
-	await removeWithUndo(`/api/blocks/${encodeURIComponent(id)}${scope ? `?scope=${scope}` : ''}`, label, onchanged);
+	await removeWithUndo(
+		`/api/blocks/${encodeURIComponent(id)}${scope ? `?scope=${scope}` : ''}`,
+		label,
+		onchanged,
+	);
 	return true;
 }

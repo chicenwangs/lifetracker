@@ -91,7 +91,15 @@ function rowsInRange(calendarId: string, fromZ: string, toZ: string) {
 		.select(sel)
 		.from(blocks)
 		.leftJoin(items, join)
-		.where(and(eq(blocks.calendarId, calendarId), live, isNull(blocks.rrule), lt(blocks.startAt, toZ), gt(blocks.endAt, fromZ))) // prettier-ignore
+		.where(
+			and(
+				eq(blocks.calendarId, calendarId),
+				live,
+				isNull(blocks.rrule),
+				lt(blocks.startAt, toZ),
+				gt(blocks.endAt, fromZ),
+			),
+		) // prettier-ignore
 		.all();
 	const series = db()
 		.select(sel)
@@ -113,16 +121,16 @@ export function inRange(calendarId: string, fromZ: string, toZ: string): BlockDT
 /** for sharing filters: blocks in range + their linked item's type and private flag (null = unlinked/deleted) */
 export function inRangeForShare(calendarId: string, fromZ: string, toZ: string) {
 	return rowsInRange(calendarId, fromZ, toZ).map((r) => ({
-			block: toDTO(r.b, r.itemType),
-			// linked to an item we can't see (deleted) or a step: treat as private (Busy / hidden)
-			linked: r.b.itemId
-				? {
-						type: r.itemType,
-						title: r.itemTitle ?? '',
-						private: !r.itemId || !!r.itemPrivate || !!r.itemParent,
-					}
-				: null,
-		}));
+		block: toDTO(r.b, r.itemType),
+		// linked to an item we can't see (deleted) or a step: treat as private (Busy / hidden)
+		linked: r.b.itemId
+			? {
+					type: r.itemType,
+					title: r.itemTitle ?? '',
+					private: !r.itemId || !!r.itemPrivate || !!r.itemParent,
+				}
+			: null,
+	}));
 }
 
 /** `id` may be an occurrence (`blk@date`): the series row comes back */
@@ -265,7 +273,8 @@ function addExdate(meId: string, cur: BlockRow, occDate: string, now: string) {
 /** the occurrence row of `occDate`, or 404 when the series has no such date */
 function mustOccur(cur: BlockRow, occDate: string, tz: string): BlockRow {
 	const first = utcToLocal(cur.startAt, tz).date;
-	if (!cur.rrule || !expandRRule(first, cur.rrule, [], occDate, addDays(occDate, 1)).includes(occDate)) notFound();
+	if (!cur.rrule || !expandRRule(first, cur.rrule, [], occDate, addDays(occDate, 1)).includes(occDate))
+		notFound();
 	return occurrenceRow(cur, occDate, tz);
 }
 
@@ -311,7 +320,13 @@ export function patch(meId: string, rawId: string, p: BlockPatch): BlockRow {
 				const left = r?.count ? formatRRule({ ...r, count: Math.max(1, r.count - countBefore(first, rule, occDate)) }) : rule; // prettier-ignore
 				db().update(blocks).set({ rrule: withUntil(rule, addDays(occDate, -1)), updatedAt: nowUtcIso(), updatedBy: meId }).where(eq(blocks.id, cur.id)).run(); // prettier-ignore
 				const moved = set.startAt ? utcToLocal(set.startAt, tz).date : occDate;
-				return single(meId, cur, occ, set, set.rrule !== undefined ? set.rrule : retargetRRule(left, occDate, moved));
+				return single(
+					meId,
+					cur,
+					occ,
+					set,
+					set.rrule !== undefined ? set.rrule : retargetRRule(left, occDate, moved),
+				);
 			})();
 		// all (or following from the first date): move the series by what this occurrence moved
 		const dS = set.startAt ? ms(set.startAt) - ms(occ.startAt) : 0;
@@ -357,7 +372,11 @@ export function cycle(meId: string, rawId: string): BlockRow {
 
 /** blocks: soft delete single (own batch so restore works). An occurrence: 'this' (default) skips the date,
  *  'following' ends the series the day before, 'all' deletes the series. */
-export function softDelete(meId: string, rawId: string, scope?: 'this' | 'following' | 'all'): { batch: string } {
+export function softDelete(
+	meId: string,
+	rawId: string,
+	scope?: 'this' | 'following' | 'all',
+): { batch: string } {
 	const { id, occDate } = splitOccId(rawId);
 	const cur = mustOwn(meId, id);
 	const now = nowUtcIso();

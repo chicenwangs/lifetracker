@@ -348,7 +348,9 @@
 						...p,
 						// #296: a later date, not the start date (that would cut the series to one occurrence)
 						until:
-							kind === 'until' ? (p.until ?? (seriesStart ? addDays(seriesStart, 30) : undefined)) : undefined,
+							kind === 'until'
+								? (p.until ?? (seriesStart ? addDays(seriesStart, 30) : undefined))
+								: undefined,
 						count: kind === 'count' ? p.count || 5 : undefined,
 					}),
 		);
@@ -362,7 +364,9 @@
 			input.value = parseRRule(it?.rrule ?? '')?.until ?? ''; // put the input back
 			return;
 		}
-		await saveRule((q) => (q ? formatRRule({ ...q, until: date ?? undefined, count: undefined }) : undefined));
+		await saveRule((q) =>
+			q ? formatRRule({ ...q, until: date ?? undefined, count: undefined }) : undefined,
+		);
 	}
 	async function setRepeatCount(n: number) {
 		await saveRule((p) =>

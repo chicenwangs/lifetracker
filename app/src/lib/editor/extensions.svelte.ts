@@ -107,8 +107,8 @@ export const DatabaseBlock = Node.create<{ access: 'owner' | 'edit' | 'view'; on
 					if (!tr.docChanged || tr.getMeta(DB_DELETE) || isHistoryTransaction(tr)) return true;
 					const before = dbIds(state.doc);
 					if (!before.length) return true;
-					const after = new Set(dbIds(tr.doc));
-					if (before.every((id) => after.has(id))) return true;
+					const after = dbIds(tr.doc);
+					if (before.every((id) => after.includes(id))) return true;
 					onBlocked();
 					return false;
 				},
@@ -671,7 +671,10 @@ export const blockOps = {
 		const para = view.state.schema.nodes.paragraph;
 		// last block: leave an empty paragraph, never an empty doc
 		if (view.state.doc.childCount === 1 && para)
-			return send(view, view.state.tr.replaceWith(pos, pos + node.nodeSize, para.create()).setMeta(DB_DELETE, true));
+			return send(
+				view,
+				view.state.tr.replaceWith(pos, pos + node.nodeSize, para.create()).setMeta(DB_DELETE, true),
+			);
 		send(view, view.state.tr.delete(pos, pos + node.nodeSize).setMeta(DB_DELETE, true));
 	},
 	/** -1 up, +1 down; no-op at the edges */

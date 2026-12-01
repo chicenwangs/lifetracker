@@ -56,10 +56,7 @@ test('C10 phone: Add sheet Page tab lists the three starters at >= 48 dp, Back c
 	// one row creates its page and opens it; the one-time hint and no desktop wording show there
 	await bottomBar(page).getByRole('button', { name: 'Add' }).click();
 	await page.getByRole('dialog', { name: 'Add' }).getByRole('tab', { name: 'Page' }).click();
-	await page
-		.getByRole('dialog', { name: 'Add' })
-		.getByRole('button', { name: /^Log/ })
-		.click();
+	await page.getByRole('dialog', { name: 'Add' }).getByRole('button', { name: /^Log/ }).click();
 	await expect(page).toHaveURL(/\/pages\/[^/]+$/);
 	await expect(page.getByLabel('Page title')).toHaveValue('Log');
 	await expect(page.getByText(HINT)).toBeVisible();

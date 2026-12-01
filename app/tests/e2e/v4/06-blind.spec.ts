@@ -9,8 +9,6 @@ const RESET_PW = 'reset pass phrase 1'; // flow.spec.ts resets jeremy's password
 const PREFIX = 'Blind06';
 const A4 = { width: 1123, height: 794 };
 
-type PrintWindow = Window & { printCalls?: number };
-
 let page: Page;
 const madeItems: string[] = [];
 const madeBlocks: string[] = [];

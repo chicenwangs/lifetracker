@@ -324,7 +324,7 @@
 		font-weight: 600;
 		color: var(--muted);
 	}
-		.sel {
+	.sel {
 		position: absolute;
 		inset: 0;
 		z-index: 0;

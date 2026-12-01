@@ -126,7 +126,9 @@ const eventStyle = (loc: Locator) =>
 	});
 
 // owner review (2026-12-01): the ⋯ item opens a print page for a chosen range, hours cropped to the entries
-test('C1 desktop week bar ⋯ has one item, Print…, that opens the print page for this week', async ({ page }) => {
+test('C1 desktop week bar ⋯ has one item, Print…, that opens the print page for this week', async ({
+	page,
+}) => {
 	await signIn(page);
 	await page.goto('/week');
 	await page.getByRole('button', { name: 'Week menu' }).click();

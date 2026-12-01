@@ -95,7 +95,10 @@ describe('item types', () => {
 
 	it('a built-in can be deleted like any type (owner 2026-12-01); a starred custom type can too', () => {
 		const work = types.list(me).find((t) => t.key === 'Work');
-		const it0 = items.create(me, items.itemCreateSchema.parse({ title: 'w', type: 'Work', date: '2026-12-01' }));
+		const it0 = items.create(
+			me,
+			items.itemCreateSchema.parse({ title: 'w', type: 'Work', date: '2026-12-01' }),
+		);
 		expect(types.remove(me, work?.id ?? '', 'Event').moved).toBe(1);
 		expect(items.getOwn(me, it0.id)?.type).toBe('Event');
 		expect(types.list(me).some((x) => x.key === 'Work')).toBe(false);

@@ -536,7 +536,10 @@
 						{/if}
 						<StatusSquare status={p.b.status} size={20} ink={c.ink} oncycle={() => oncycle(p.b.id)} />
 						<div class="txt">
-							<span class="lbl">{#if p.b.rrule}<span class="rep" title="Repeats" aria-label="Repeats">↻ </span>{/if}{p.b.label}</span>
+							<span class="lbl"
+								>{#if p.b.rrule}<span class="rep" title="Repeats" aria-label="Repeats">↻ </span>{/if}{p.b
+									.label}</span
+							>
 							{#if (p.vb - p.vt) * PX_MIN >= 34}<span class="tm">{fmt(p)}</span>{/if}
 						</div>
 						{#if !p.clippedEnd && !p.cutBot && p.b.editable}
@@ -613,7 +616,13 @@
 									>
 									{#if menuEnds === 'count'}
 										<label
-											>Times <input type="number" min="1" max="999" aria-label="Repeat times" bind:value={menuCount} /></label
+											>Times <input
+												type="number"
+												min="1"
+												max="999"
+												aria-label="Repeat times"
+												bind:value={menuCount}
+											/></label
 										>
 									{:else if menuEnds === 'until'}
 										<label>Last <input type="date" aria-label="Repeat until" bind:value={menuUntil} /></label>

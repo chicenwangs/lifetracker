@@ -16,7 +16,12 @@ const week = (from: string, to: string) => blocks.inRange(cal, at(from, '00:00')
 
 beforeEach(() => {
 	freshDb();
-	me = usersRepo.createWithCalendar({ username: 'jeremy', displayName: 'J', passwordHash: 'x', role: 'member' }).id;
+	me = usersRepo.createWithCalendar({
+		username: 'jeremy',
+		displayName: 'J',
+		passwordHash: 'x',
+		role: 'member',
+	}).id;
 	cal = calendars.defaultFor(me).id;
 });
 
