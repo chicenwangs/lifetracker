@@ -81,7 +81,7 @@ test('C1 Page ⋯ gets Import Markdown… in the last group before Archive/Delet
 	await page.goto(`/pages/${host}`);
 	await menu(page).click();
 	const rows = await page.getByRole('menuitem').allInnerTexts();
-	expect(rows.slice(-3)).toEqual(['Import Markdown…', 'Archive', 'Delete…']);
+	expect(rows.slice(-3)).toEqual(['Import Markdown…', 'Archive', 'Move to Trash']);
 	expect(rows.indexOf('Import Markdown…')).toBeGreaterThan(rows.indexOf('Copy link'));
 	await page.getByRole('menuitem', { name: 'Import Markdown…' }).click();
 	await expect(dialog(page)).toBeVisible();

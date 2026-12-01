@@ -244,7 +244,7 @@ test('C1 desktop: + offers Gallery, the view stores view_type gallery, ⚙ shows
 	await openDb(f.pageId);
 
 	// card 23's + picker, widened by card 25
-	await page.getByRole('button', { name: 'New view' }).click();
+	await page.getByRole('button', { name: '+ Add view' }).click();
 	const panel = page.getByRole('group', { name: 'New view' });
 	await expect(panel).toBeVisible();
 	expect(await panel.locator('.types button').allInnerTexts()).toEqual([
@@ -475,7 +475,9 @@ test('C7 desktop: no records shows No records yet. + New record; an all-filtered
 	await addGallery(f.dbId);
 	await openDb(f.pageId);
 	await openGallery();
-	await expect(page.getByText('No records yet.', { exact: true })).toBeVisible();
+	await expect(
+		page.getByText('No cards yet. Use New (top right) to add one.', { exact: true }),
+	).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New record' })).toBeVisible();
 
 	// one record, then a filter that excludes it
@@ -487,7 +489,9 @@ test('C7 desktop: no records shows No records yet. + New record; an all-filtered
 	await page.getByLabel('Filter value').fill('nothing matches this');
 	await page.getByRole('button', { name: 'Add filter' }).click();
 	await expect(cards()).toHaveCount(0);
-	await expect(page.getByText('No records yet.', { exact: true })).toBeVisible();
+	await expect(
+		page.getByText('No cards yet. Use New (top right) to add one.', { exact: true }),
+	).toBeVisible();
 	await expect(page.getByRole('button', { name: /^Remove filter: .*nothing matches this/ })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New record' })).toBeVisible();
 });

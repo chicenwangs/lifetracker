@@ -623,7 +623,21 @@
 	</header>
 
 	{#if !v || !it}
-		<div class="loading">{failed ? 'Could not load this item.' : 'Loading…'}</div>
+		<div class="loading">
+			{#if failed}
+				Could not load this item.
+				<button
+					class="btn sm"
+					type="button"
+					onclick={() => {
+						failed = false;
+						void load();
+					}}>Try again</button
+				>
+			{:else}
+				Loading…
+			{/if}
+		</div>
 	{:else}
 		<div class="cols">
 			<section class="main" aria-label="Item">
@@ -830,6 +844,7 @@
 							onchange={(e) => save({ private: e.currentTarget.checked })}
 						/>
 						<span>Keep secret</span>
+						<span class="hint">Shows as Busy to anyone you share with</span>
 					</label>
 				</div>
 				{#if it.rrule && it.repeatFromCompletion}
@@ -913,7 +928,7 @@
 									endNotes();
 								}
 							}}
-							placeholder="Write anything. Markdown works: # heading, - list, **bold**, [link](https://…)"
+							placeholder={phone ? 'Add notes' : 'Write anything. Use - for a list, # for a heading.'}
 						></textarea>
 						<div class="savestate" aria-live="polite">
 							{saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : ''} · {phone
@@ -928,7 +943,7 @@
 						<button class="btn sm ghost editbtn" type="button" onclick={() => startNotes()}>Edit</button>
 					{:else}
 						<button class="empty" type="button" onclick={() => startNotes()}>
-							{phone ? 'Tap to write notes' : 'Click to write. Markdown works.'}
+							{phone ? 'Tap to write notes' : 'Click to write. Use - for a list, # for a heading.'}
 						</button>
 					{/if}
 				</div>

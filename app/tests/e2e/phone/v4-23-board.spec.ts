@@ -248,7 +248,7 @@ test('C12 phone: a view-only share has no database write controls and its card s
 		await expect(db).toBeVisible();
 		// no title edit, no view buttons, no record writes
 		await expect(db.getByLabel('Database name')).toHaveCount(0);
-		for (const name of ['New view', 'Rename view', 'Delete view', 'New record']) {
+		for (const name of ['+ Add view', 'Rename view', 'Delete view', 'New record']) {
 			await expect(db.getByRole('button', { name, exact: true })).toHaveCount(0);
 		}
 		await db.getByRole('tab', { name: /Board/ }).click();

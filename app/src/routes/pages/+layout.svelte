@@ -57,10 +57,10 @@
 		new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 	const pinned = $derived(new Set(((page.data.pins ?? []) as { id: string }[]).map((p) => p.id)));
 	const tools = [
-		{ href: '/pages/graph', label: 'Knowledge graph' },
-		{ href: '/pages/shared', label: 'Shared with me' },
-		{ href: '/pages/archive', label: 'Archive' },
-		{ href: '/pages/trash', label: 'Trash' },
+		{ href: '/pages/graph', label: 'Knowledge graph', tip: 'Every page and its links' },
+		{ href: '/pages/shared', label: 'Shared with me', tip: 'Pages from other people' },
+		{ href: '/pages/archive', label: 'Archive', tip: 'Hidden but kept' },
+		{ href: '/pages/trash', label: 'Trash', tip: 'Deleted, restorable for 30 days' },
 	];
 </script>
 
@@ -75,6 +75,10 @@
 					bind:value={q}
 				/></label
 			>
+			<p class="hint">
+				In a page, type / for blocks and [[ to link a page. Tap Search in the top bar to search the text
+				inside pages.
+			</p>
 			{#if q.trim()}
 				<ul class="hits" aria-label="Matching pages">
 					{#each hits as n (n.id)}<li><a href="/pages/{n.id}">{n.title || 'Untitled'}</a></li>{:else}<li
@@ -102,8 +106,12 @@
 		<nav class="tree card" aria-label="Pages">
 			<div class="head">
 				<NewPageMenu {templates} pages={nodes} />
-				<button class="mini" type="button" aria-label="New database" title="New database" onclick={createDb}
-					>▤</button
+				<button
+					class="mini db"
+					type="button"
+					aria-label="New database"
+					title="A table you can filter, or view as a board or calendar"
+					onclick={createDb}>+ Database</button
 				>
 				<button
 					class="mini"
@@ -156,10 +164,15 @@
 					{/each}
 				</ul>
 			{/snippet}
-			{#if nodes.length}{@render branch(null, 0)}{:else}<p class="hint">No pages yet.</p>{/if}
+			{#if nodes.length}{@render branch(null, 0)}{:else}<div class="hint">
+					<p>No pages yet. Pages are notes that can link to each other and nest. Tap New page to start.</p>
+					<button class="btn primary sm" type="button" onclick={() => create(null)}>New page</button>
+				</div>{/if}
 			<div class="foot">
 				{#each tools as t (t.href)}
-					<a href={t.href} aria-current={page.url.pathname === t.href ? 'page' : undefined}>{t.label}</a>
+					<a href={t.href} title={t.tip} aria-current={page.url.pathname === t.href ? 'page' : undefined}
+						>{t.label}<span class="tip" aria-hidden="true">{t.tip}</span></a
+					>
 				{/each}
 			</div>
 		</nav>
@@ -268,6 +281,13 @@
 		font-size: 13px;
 		font-weight: 600;
 	}
+	.mini.db {
+		padding: 0 8px;
+		white-space: nowrap;
+	}
+	.foot .tip {
+		display: none;
+	}
 	.mini.tw,
 	.mini.add {
 		min-width: 24px;
@@ -343,6 +363,15 @@
 		.row a,
 		.foot a {
 			min-height: 48px;
+			flex-direction: column;
+			align-items: flex-start;
+			justify-content: center;
+		}
+		.foot .tip {
+			display: block;
+			font-size: max(var(--fs-min), 11px);
+			font-weight: 400;
+			color: var(--quiet);
 		}
 		.phonehead {
 			display: flex;

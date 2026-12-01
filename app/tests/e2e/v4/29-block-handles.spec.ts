@@ -556,7 +556,7 @@ test('C11 an empty page shows its prompt and no handle; a view-only page renders
 	await page.goto(`/pages/${empty}`);
 	await expect(page.locator('.pm > p')).toHaveCount(1);
 	expect(await page.locator('.pm > p').evaluate((n) => getComputedStyle(n, '::before').content)).toContain(
-		'Type / to add a block',
+		'Write something, or type / for blocks',
 	);
 	await expect(page.locator('.gutter .bh')).toHaveCount(0);
 

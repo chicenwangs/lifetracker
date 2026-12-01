@@ -193,7 +193,7 @@ test('C1 desktop: Export Markdown is its own third menu group after Duplicate/te
 	const names = await labels(m);
 	expect(names).toContain('Export Markdown');
 	// group 2 (Duplicate / template / Local graph) is before it, Archive after it
-	expect(names.indexOf('Export Markdown')).toBeGreaterThan(names.indexOf('Local graph'));
+	expect(names.indexOf('Export Markdown')).toBeGreaterThan(names.indexOf('Show links around this page'));
 	expect(names.indexOf('Export Markdown')).toBeLessThan(names.indexOf('Archive'));
 	// its own group: a rule above it, and a rule after it before the next group
 	const row = m.getByRole('menuitem', { name: 'Export Markdown' });
@@ -213,7 +213,7 @@ test('C1 desktop: Export Markdown is its own third menu group after Duplicate/te
 	// archived page: still offered (DESIGN line 165)
 	await getJson(page, 'POST', `/api/pages/${own}/archive`);
 	await page.goto(`/pages/${own}`);
-	await expect(page.getByText(/Archived · it's out of the sidebar/)).toBeVisible();
+	await expect(page.getByText(/Archived. Hidden from the page list/)).toBeVisible();
 	const m3 = await menu();
 	const archivedRow = m3.getByRole('menuitem', { name: 'Export Markdown' });
 	await expect(archivedRow).toBeVisible();
@@ -231,8 +231,8 @@ test('C1 desktop: Export Markdown is its own third menu group after Duplicate/te
 	const names4 = await labels(m4);
 	expect(names4).toContain('Export Markdown');
 	expect(names4).not.toContain('Archive');
-	expect(names4).not.toContain('Delete…');
-	expect(names4).not.toContain('Make template');
+	expect(names4).not.toContain('Move to Trash');
+	expect(names4).not.toContain('Save as template');
 	await expect(m4.getByRole('menuitem', { name: 'Export Markdown' })).toBeEnabled();
 	await closeMenu(viewer);
 
@@ -248,7 +248,7 @@ test('C1 desktop: Export Markdown is its own third menu group after Duplicate/te
 	// an id I cannot open is a 404 page
 	await page.goto('/pages/pg_0123456789abcdef');
 	await expect(page.getByRole('heading', { name: 'Not found' })).toBeVisible();
-	await expect(page.getByText("This page doesn't exist, or you can't open it.")).toBeVisible();
+	await expect(page.getByText("We can't find that page.", { exact: false })).toBeVisible();
 });
 
 test('C2 desktop: a childless page downloads one file named <title>.md (illegal characters replaced, an empty title is Untitled.md) with text/markdown; charset=utf-8 and attachment; the body is the mapping and carries no # title line', async () => {
@@ -553,7 +553,11 @@ test('C7 desktop: exporting writes nothing — revision unchanged, no journal en
 
 	expect(await recent(), 'export must not move last_opened_at').toBe(opened);
 	expect((await docOf(id)).revision, 'export must not bump revision').toBe(revision);
-	await expect(page.locator('.toast'), 'export shows no toast').toHaveCount(0);
+	// UX audit #532: an "Exported" note is fine; it must never offer Undo (nothing was written)
+	await expect(
+		page.locator('.toast').getByRole('button', { name: 'Undo' }),
+		'export offers no Undo',
+	).toHaveCount(0);
 
 	// Ctrl+Z undoes the previous mutation, not the export. The page editor owns Ctrl+Z on a page
 	// (PageEditor.svelte: one page = the page's own history), so drive the app-wide journal from /today.
@@ -637,7 +641,9 @@ test('C10 desktop empty: an empty page still downloads a file with an empty body
 	const file = await exportViaMenu(page);
 	expect(file.name).toBe(`Blind28 empty ${stamp}.md`);
 	expect(file.body).toBe('');
-	await expect(page.locator('.toast')).toHaveCount(0);
+	// UX audit #532: the export confirms itself; still never an error
+	await expect(page.locator('.toast.error')).toHaveCount(0);
+	await expect(page.locator('.toast')).toContainText('Exported');
 });
 
 test("C10 desktop offline: the row is disabled with the You're offline helper", async () => {

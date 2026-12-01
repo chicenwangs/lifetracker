@@ -50,7 +50,7 @@
 		try {
 			await setPlanMode(v);
 			await invalidateAll();
-			showToast('Saved');
+			showToast('Saved: plan the day');
 		} catch (e) {
 			plan = prev;
 			showError(e);
@@ -63,7 +63,7 @@
 			await patch('/api/me/prefs', p);
 			await invalidateAll();
 			if ('timezone' in p) themeState.tz = String(p.timezone);
-			showToast('Saved');
+			showToast('timezone' in p ? 'Saved: timezone' : 'Saved');
 		} catch (e) {
 			showError(e);
 			await invalidateAll(); // put the control back to what the server has
@@ -72,7 +72,7 @@
 	async function theme(p: Parameters<typeof saveTheme>[0]) {
 		try {
 			await saveTheme(p);
-			showToast('Saved');
+			showToast('Saved: theme');
 		} catch {
 			/* saveTheme showed the error and rolled back */
 		}

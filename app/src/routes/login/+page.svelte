@@ -5,12 +5,21 @@
 	import { enhance } from '$app/forms';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	// success = a full page load, as before (the app shell starts fresh for the signed-in user)
-	const signedIn: SubmitFunction =
-		() =>
-		async ({ result, update }) => {
+	let busy = $state(false);
+	let shake = $state(false);
+	let showPw = $state(false);
+	const signedIn: SubmitFunction = () => {
+		busy = true;
+		return async ({ result, update }) => {
 			if (result.type === 'redirect') location.assign(result.location);
-			else await update();
+			else {
+				await update();
+				busy = false;
+				shake = true;
+				setTimeout(() => (shake = false), 400);
+			}
 		};
+	};
 	import AuthShell from '$lib/components/AuthShell.svelte';
 	let { data, form } = $props();
 	const remember = $derived(form ? form.remember : true);
@@ -19,7 +28,7 @@
 <svelte:head><title>Sign in · Life Tracker</title></svelte:head>
 
 <AuthShell tab="login">
-	<form method="post" use:enhance={signedIn}>
+	<form method="post" use:enhance={signedIn} class:shake>
 		<input type="hidden" name="next" value={data.next} />
 		{#if data.next}<p role="status">
 				Sign in to continue. Anything you had not sent is kept and sent after you sign in.
@@ -37,7 +46,15 @@
 		</div>
 		<div class="field">
 			<label for="p">Password</label>
-			<input id="p" class="input" name="password" type="password" autocomplete="current-password" required />
+			<input
+				id="p"
+				class="input"
+				name="password"
+				type={showPw ? 'text' : 'password'}
+				autocomplete="current-password"
+				required
+			/>
+			<label class="showpw"><input type="checkbox" bind:checked={showPw} /> Show password</label>
 		</div>
 		<label class="remember">
 			<input type="checkbox" name="remember" checked={remember} />
@@ -48,10 +65,12 @@
 				>
 			</span>
 		</label>
-		<button class="btn primary submit" type="submit">Sign in</button>
 		{#if form?.message}
 			<div class="alert" role="alert">{form.message}</div>
 		{/if}
+		<button class="btn primary submit" type="submit" disabled={busy}
+			>{busy ? 'Signing in…' : 'Sign in'}</button
+		>
 	</form>
 </AuthShell>
 
@@ -75,6 +94,14 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
+	}
+	.showpw {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 13px;
+		color: var(--quiet);
+		min-height: 24px;
 	}
 	.t {
 		font-weight: 600;

@@ -4,7 +4,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { bottomBar, expectTargets48, noDesktopHints, signIn } from './helpers';
 
-const HINT = 'This is a template copy. Rename it and start adding.';
+const HINT = 'New page from a template. Give it a title, then edit freely.';
 test.describe.configure({ mode: 'serial' });
 let page: Page;
 

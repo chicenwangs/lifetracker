@@ -60,6 +60,7 @@ Rules:
 	async function copyPrompt() {
 		await navigator.clipboard?.writeText(PROMPT).catch(() => {});
 		copied = true;
+		showToast('Prompt copied');
 		setTimeout(() => (copied = false), 2000);
 	}
 	function usePasted() {
@@ -211,6 +212,7 @@ Rules:
 			<p class="hint" role="status">Reading file…</p>
 		{:else if preview?.empty}
 			<p class="alert" role="alert">No pages found — nothing to import</p>
+			<p class="hint">Start each page with a # heading, then pick the file again.</p>
 			<div class="row">
 				<button class="btn" type="button" disabled={!online} onclick={chooseAnother}
 					>Choose another file</button
@@ -278,6 +280,7 @@ Rules:
 			</details>
 			<details class="guide">
 				<summary>Bring notes from ChatGPT, Claude or another app</summary>
+				<p class="hint">Copy this prompt into your AI app and paste its answer here.</p>
 				<ol>
 					<li>Copy this prompt.</li>
 					<li>Paste it into the other app, then paste or describe your notes.</li>

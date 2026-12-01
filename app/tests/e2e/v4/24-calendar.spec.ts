@@ -137,7 +137,7 @@ test('C1 Calendar in the + picker; view_type round trips; ⚙ Date property list
 	const f = await mkDb(page, [['Dated', `${ym}-10`]]);
 	await page.goto(`/pages/${f.pageId}`);
 	await tab(page, 'Table').click();
-	await page.getByRole('button', { name: 'New view' }).click();
+	await page.getByRole('button', { name: '+ Add view' }).click();
 	const pick = page.getByRole('group', { name: 'New view' });
 	expect(await pick.locator('.types button').allInnerTexts()).toEqual([
 		'Table',
@@ -414,9 +414,7 @@ test('C8 the view filter and sort decide chips and the No date count', async ({ 
 	await expect(cell(page, `${ym}-10`).locator('.chip')).toHaveText(['Alpha', 'Beta']);
 });
 
-test('C11 no date property: the empty state and Add a date property opens the + Property flow', async ({
-	page,
-}) => {
+test('C11 no date property: the empty state and Add a Date column adds it in one click', async ({ page }) => {
 	const title = `Cal bare ${stamp()}`;
 	const r = await api(page, 'POST', '/api/databases', { title });
 	const { id: dbId, pageId } = (r.j as { database: { id: string; pageId: string } }).database;
@@ -424,13 +422,9 @@ test('C11 no date property: the empty state and Add a date property opens the + 
 	expect(v.s).toBe(201);
 	await page.goto(`/pages/${pageId}`);
 	await tab(page, 'Calendar').click();
-	await expect(page.getByText('Calendar needs a date property.')).toBeVisible();
+	await expect(page.getByText('A calendar needs a column with dates.')).toBeVisible();
 	await expect(page.locator('.cal')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Add a date property' }).click();
-	const add = page.getByRole('group', { name: 'Add property' });
-	await expect(add).toBeVisible();
-	await add.getByLabel('Property name').fill('Done on');
-	await add.getByRole('button', { name: '▦ Date' }).click();
+	await page.getByRole('button', { name: 'Add a Date column' }).click();
 	await expect(page.locator('.cal .grid')).toBeVisible();
 });
 
@@ -538,7 +532,7 @@ test('C11 a view-only share: no day create, chips open only, the settings are re
 		await expect(cal.locator('.grid')).toBeVisible();
 		await expect(cal.locator('.newday')).toHaveCount(0); // no create
 		await expect(them.p.getByRole('button', { name: 'New record', exact: true })).toHaveCount(0);
-		await expect(them.p.getByRole('button', { name: 'New view' })).toHaveCount(0);
+		await expect(them.p.getByRole('button', { name: '+ Add view' })).toHaveCount(0);
 		// chips open only: the existing record page opens with read-only values
 		await cal.locator(`.cell[data-day="${ym}-10"] .chip`).click();
 		await expect(them.p).toHaveURL(new RegExp(`/pages/${rec.pageId}$`));

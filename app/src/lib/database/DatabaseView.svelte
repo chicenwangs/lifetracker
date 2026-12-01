@@ -1,14 +1,14 @@
 <!-- Database block (FEATURES PG-DB / PG-RECORDS / PG-VIEWS, wireframes Database + MDb / M-DB1): view tabs (each view's
      type decides the layout — Table, Board, Calendar or Gallery), filter + sort pills, Columns, the table with
      in-place cells or the board (BoardView.svelte), calendar (CalendarView.svelte) or gallery (GalleryView.svelte),
-     column menu, new record. Phone (≤700 px) = cards, or one board column at a time.
+     column menu, new row. Phone (≤700 px) = cards, or one board column at a time.
      Every action has a button or field: a board card also drags on desktop. -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { askConfirm, askText } from '$lib/client/dialog.svelte';
 	import { goto } from '$app/navigation';
 	import { del, get, patch, post, ApiError } from '$lib/client/api';
-	import { showError } from '$lib/client/toast.svelte';
+	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { asText, boardDefaults, cardDefaults, dateProps, NO_VALUE_OPS, OP_LABEL, OPTION_COLORS, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
 	import type { DatabaseDTO, DbProp, DbRow } from '$lib/types';
 	import BoardView from './BoardView.svelte';
@@ -33,10 +33,10 @@
 	};
 	// D-V4-35: the picker offered Table and Board; card 24 adds Calendar, card 25 Gallery
 	const NEW_VIEW_TYPES = [
-		{ type: 'table' as const, label: 'Table' },
-		{ type: 'board' as const, label: 'Board' },
-		{ type: 'calendar' as const, label: 'Calendar' },
-		{ type: 'gallery' as const, label: 'Gallery' },
+		{ type: 'table' as const, label: 'Table', cap: 'Rows and columns' },
+		{ type: 'board' as const, label: 'Board', cap: 'Cards in columns' },
+		{ type: 'calendar' as const, label: 'Calendar', cap: 'By date' },
+		{ type: 'gallery' as const, label: 'Gallery', cap: 'Cards with cover' },
 	];
 
 	let d = $state<DatabaseDTO | null>(null);
@@ -53,6 +53,8 @@
 	// a view config save is one whole config: two picks fired at once would race and drop the first
 	let saving = $state(false);
 	let online = $state(true);
+	let loadingMore = $state(false);
+	let optDraft = $state<Record<string, string | undefined>>({}); // live preview of the choices being typed
 
 	const view = $derived(d?.views.find((v) => v.id === d?.viewId));
 	const cfg = $derived<ViewConfig>(view?.config ?? {});
@@ -97,6 +99,7 @@
 	}
 	async function more() {
 		if (!d) return;
+		loadingMore = true;
 		try {
 			const r = await get<{ database: DatabaseDTO }>(
 				`/api/databases/${databaseId}?limit=100&offset=${d.rows.length}&view=${d.viewId}`,
@@ -104,6 +107,8 @@
 			d.rows.push(...r.database.rows);
 		} catch (e) {
 			showError(e);
+		} finally {
+			loadingMore = false;
 		}
 	}
 	$effect(() => {
@@ -121,24 +126,31 @@
 		};
 	});
 
-	async function run(f: () => Promise<unknown>, reload = true) {
+	async function run(f: () => Promise<unknown>, reload = true): Promise<boolean> {
 		try {
 			await f();
 			if (reload) await load();
+			return true;
 		} catch (e) {
 			showError(e);
+			return false;
 		}
 	}
 	/** D-19: the server answers 409 with what would be lost; ask, then send again with confirm */
-	async function confirmed(send: (confirm: boolean) => Promise<unknown>) {
+	async function confirmed(send: (confirm: boolean) => Promise<unknown>): Promise<boolean> {
 		try {
 			await send(false);
 		} catch (e) {
-			if (!(e instanceof ApiError) || e.code !== 'values_lost') return showError(e);
-			if (!(await askConfirm(`${e.message}\n\nGo ahead?`, { ok: 'Go ahead', danger: true }))) return;
-			await send(true).catch(showError);
+			if (!(e instanceof ApiError) || e.code !== 'values_lost') return (showError(e), false);
+			if (!(await askConfirm(`${e.message}\n\nGo ahead?`, { ok: 'Go ahead', danger: true }))) return false;
+			try {
+				await send(true);
+			} catch (x) {
+				return (showError(x), false);
+			}
 		}
 		await load();
+		return true;
 	}
 	const saveView = async (c: ViewConfig) => {
 		saving = true;
@@ -229,11 +241,34 @@
 		[ids[i], ids[j]] = [ids[j] as string, ids[i] as string];
 		void saveView({ ...cfg, order: ids });
 	}
-	function addProp(type: PropType) {
+	async function addProp(type: PropType) {
 		const name = np.trim() || TYPE_LABEL[type].replace(/^\S+ /, '');
 		np = '';
 		panel = null;
-		void run(() => post(`/api/databases/${databaseId}/properties`, { name, type }));
+		if (!(await run(() => post(`/api/databases/${databaseId}/properties`, { name, type })))) return;
+		showToast(`Added column "${name}"`);
+		await tick();
+		[...document.querySelectorAll<HTMLElement>('button.th')].find((b) => b.getAttribute('aria-label') === `Column ${name}`)?.focus(); // prettier-ignore
+	}
+	/** one click: a Status select (To do / Doing / Done) for a board, a Date column for a calendar */
+	async function quickAdd(kind: 'status' | 'date') {
+		const body =
+			kind === 'date'
+				? { name: 'Date', type: 'date' }
+				: {
+						name: 'Status',
+						type: 'select',
+						config: {
+							options: ['To do', 'Doing', 'Done'].map((label, i) => ({
+								id: crypto.randomUUID().slice(0, 8),
+								label,
+								color: OPTION_COLORS[i % OPTION_COLORS.length] as string,
+							})),
+						},
+					};
+		panel = null;
+		if (await run(() => post(`/api/databases/${databaseId}/properties`, body)))
+			showToast(`Added column "${body.name}"`);
 	}
 	function renameProp(p: DbProp, name: string) {
 		if (name.trim() && name.trim() !== p.name)
@@ -252,8 +287,12 @@
 					color: OPTION_COLORS[(old.length + i) % OPTION_COLORS.length] as string,
 				},
 		);
-		void confirmed((confirm) => patch(`/api/database-properties/${p.id}`, { config: { options }, confirm }));
+		optDraft[p.id] = undefined;
+		void confirmed((confirm) => patch(`/api/database-properties/${p.id}`, { config: { options }, confirm })).then((ok) => ok && showToast('Saved')); // prettier-ignore
 	}
+	/** chips under the choices box: what the typed text will become (existing colours kept) */
+	const previewOpts = (p: DbProp) =>
+		(optDraft[p.id] ?? '').split(',').map((x) => x.trim()).filter(Boolean).map((label, i) => ({ label, color: p.config.options?.find((o) => o.label === label)?.color ?? (OPTION_COLORS[((p.config.options?.length ?? 0) + i) % OPTION_COLORS.length] as string) })); // prettier-ignore
 	function deleteProp(p: DbProp) {
 		openProp = null;
 		void confirmed((c) => del(`/api/database-properties/${p.id}${c ? '?confirm=1' : ''}`));
@@ -311,7 +350,12 @@
 {#if gone}
 	<p class="hint dbv">This database is unavailable.</p>
 {:else if !d}
-	<p class="hint dbv">Loading database…</p>
+	<div class="dbv" aria-busy="true">
+		<p class="sr-only" role="status">Loading database…</p>
+		<div class="lt-skel" style="height: 22px; width: 40%; margin-bottom: 12px"></div>
+		<div class="lt-skel" style="height: 30px; width: 70%; margin-bottom: 12px"></div>
+		{#each [0, 1, 2, 3] as i (i)}<div class="lt-skel" style="height: 34px; margin-bottom: 6px"></div>{/each}
+	</div>
 {:else}
 	<section class="dbv" aria-label="Database {d.title || 'Untitled'}" data-db={d.id}>
 		{#if owner}
@@ -332,6 +376,7 @@
 		<!-- owner review (Notion-like): one toolbar — views on the left, tools on the right, New on the end;
 		     filters/sorts in use show as pills under it; view rename/delete live in ⚙ -->
 		<div class="tabs">
+			<span class="vlab">View:</span>
 			<div class="tl" role="tablist" aria-label="Views">
 				{#each d.views as v (v.id)}
 					<button
@@ -349,10 +394,9 @@
 				<button
 					type="button"
 					class="soft"
-					aria-label="New view"
 					title="Add a view: table, board, calendar or gallery"
 					aria-expanded={panel === 'view'}
-					onclick={addView}>+</button
+					onclick={addView}>+ Add view</button
 				>
 			{/if}
 			<span class="grow"></span>
@@ -368,10 +412,10 @@
 						>+ Sort</button
 					>
 					<button type="button" class="tool" aria-expanded={panel === 'add'} onclick={() => toggle('add')}
-						>+ Property</button
+						>+ Column</button
 					>
 					<button type="button" class="tool" aria-expanded={panel === 'cols'} onclick={() => toggle('cols')}
-						>Columns</button
+						>Show/hide columns</button
 					>
 				{/if}
 				{#if access !== 'edit'}
@@ -389,7 +433,8 @@
 						type="button"
 						class="btn sm primary"
 						disabled={view?.type === 'gallery' && !online}
-						onclick={addRecord}>New record</button
+						aria-label="New record"
+						onclick={addRecord}>New</button
 					>
 				{/if}
 			</div>
@@ -430,9 +475,9 @@
 					<button
 						type="button"
 						class="pill"
-						title="How filters combine"
+						title="Switch how filters combine"
 						onclick={() => saveView({ ...cfg, conj: cfg.conj === 'or' ? 'and' : 'or' })}
-						>Match {cfg.conj === 'or' ? 'any' : 'all'}</button
+						>{cfg.conj === 'or' ? 'Any filter can match' : 'All filters must match'}</button
 					>
 				{/if}
 			</div>
@@ -460,7 +505,7 @@
 							t?.type === 'select' || t?.type === 'multi_select' ? (t.config.options?.[0]?.id ?? '') : '';
 					}}
 				>
-					<option value="" disabled>Column…</option>
+					<option value="" disabled>Choose a column</option>
 					{#each d.props as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 				</select>
 				{#if fp}
@@ -499,7 +544,7 @@
 				}}
 			>
 				<select aria-label="Sort column" bind:value={ns.prop}>
-					<option value="" disabled>Column…</option>
+					<option value="" disabled>Choose a column</option>
 					{#each d.props as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 				</select>
 				<select aria-label="Sort direction" bind:value={ns.dir}>
@@ -540,7 +585,13 @@
 			</div>
 		{:else if panel === 'add'}
 			<div class="panel col" role="group" aria-label="Add property">
-				<input aria-label="Property name" placeholder="Property name" maxlength="100" bind:value={np} />
+				<p class="hint">Name it, then pick a type to add it.</p>
+				<input
+					aria-label="Property name"
+					placeholder="Column name (optional)"
+					maxlength="100"
+					bind:value={np}
+				/>
 				<div class="types">
 					{#each PROP_TYPES.filter((t) => t !== 'title') as t (t)}
 						<button type="button" onclick={() => addProp(t)}>{TYPE_LABEL[t]}</button>
@@ -557,11 +608,15 @@
 					void createView();
 				}}
 			>
+				<p class="hint">Show this data as…</p>
 				<div class="types">
 					{#each NEW_VIEW_TYPES as t (t.type)}
-						<button type="button" aria-pressed={nv.type === t.type} onclick={() => (nv.type = t.type)}
-							>{t.label}</button
-						>
+						<div class="vt">
+							<button type="button" aria-pressed={nv.type === t.type} onclick={() => (nv.type = t.type)}
+								>{t.label}</button
+							>
+							<small>{t.cap}</small>
+						</div>
 					{/each}
 				</div>
 				<input
@@ -635,9 +690,9 @@
 						</select>
 					</label>
 				{:else}
-					<p class="hint">Calendar needs a date property.</p>
+					<p class="hint">A calendar needs a column with dates.</p>
 					{#if owner}
-						<button type="button" class="btn sm" onclick={() => toggle('add')}>Add a date property</button>
+						<button type="button" class="btn sm" onclick={() => quickAdd('date')}>Add a Date column</button>
 					{/if}
 				{/if}
 			</div>
@@ -700,9 +755,11 @@
 				/>
 			{:else}
 				<div class="noboard">
-					<p>Board groups cards by a select property.</p>
+					<p>A board needs a column to sort cards by, like Status.</p>
 					{#if owner}
-						<button type="button" class="btn sm" onclick={() => toggle('add')}>Add a select property</button>
+						<button type="button" class="btn sm" onclick={() => quickAdd('status')}
+							>Add a Status column</button
+						>
 					{/if}
 				</div>
 			{/if}
@@ -723,14 +780,23 @@
 				/>
 			{:else}
 				<div class="noboard">
-					<p>Calendar needs a date property.</p>
+					<p>A calendar needs a column with dates.</p>
 					{#if owner}
-						<button type="button" class="btn sm" onclick={() => toggle('add')}>Add a date property</button>
+						<button type="button" class="btn sm" onclick={() => quickAdd('date')}>Add a Date column</button>
 					{/if}
 				</div>
 			{/if}
 		{:else if view?.type === 'gallery'}
-			<GalleryView db={d} cardProps={cardShows} size={cardSize} {canOpen} onopen={openRecord} />
+			<GalleryView
+				db={d}
+				cardProps={cardShows}
+				size={cardSize}
+				{canOpen}
+				onopen={openRecord}
+				canWrite={writable}
+				{online}
+				onadd={addRecord}
+			/>
 		{:else}
 			<div class="scroll">
 				<table>
@@ -775,13 +841,25 @@
 											{/if}
 											{#if p.type === 'select' || p.type === 'multi_select'}
 												<label
-													>Options (comma between)
+													>Choices, separated by commas
 													<input
 														value={(p.config.options ?? []).map((o) => o.label).join(', ')}
 														placeholder="Light, Moderate, Heavy"
+														oninput={(e) => (optDraft[p.id] = e.currentTarget.value)}
 														onchange={(e) => setOptions(p, e.currentTarget.value)}
 													/></label
 												>
+												{#if optDraft[p.id] !== undefined}
+													<div class="prev" aria-hidden="true">
+														{#each previewOpts(p) as o (o.label)}
+															<span
+																class="pchip"
+																style="background: var(--{o.color}-bg); color: var(--{o.color}-ink)"
+																>{o.label}</span
+															>
+														{/each}
+													</div>
+												{/if}
 											{/if}
 											<div class="colrow">
 												<button type="button" class="btn sm" onclick={() => shift(p.id, -1)}>← Move</button>
@@ -847,26 +925,51 @@
 											type="button"
 											class="mini"
 											aria-label="Delete {title(r)}"
+											title="Delete row"
 											onclick={() => deleteRecord(r)}>✕</button
 										>
 									{/if}
 								</td>
 							</tr>
 						{/each}
-						{#if writable}
-							<tr class="new"
+						{#if d.total === 0 && !d.rows.length}
+							<tr class="empty"
 								><td colspan={cols.length + 1}
-									><button type="button" class="soft" onclick={addRecord}>+ New record</button></td
+									><p>
+										{writable
+											? 'Nothing here yet. Add your first row to start. Each row is also its own page.'
+											: 'This database has no rows yet.'}
+									</p>
+									{#if writable}<button type="button" class="btn sm primary" onclick={addRecord}
+											>Add first row</button
+										>{/if}</td
 								></tr
 							>
+						{:else if writable}
+							<tr class="new"
+								><td colspan={cols.length + 1}
+									><button type="button" class="soft" onclick={addRecord}>+ New</button></td
+								></tr
+							>
+						{/if}
+						{#if loadingMore}
+							{#each [0, 1] as i (i)}
+								<tr aria-hidden="true"
+									><td colspan={cols.length + 1}><div class="lt-skel" style="height: 24px"></div></td></tr
+								>
+							{/each}
 						{/if}
 					</tbody>
 				</table>
 			</div>
 			<div class="hint foot">
-				{d.total} record{d.total === 1 ? '' : 's'}{(cfg.filters ?? []).length ? ' · filtered' : ''}
 				{#if d.rows.length < d.total}
-					· showing {d.rows.length} <button type="button" class="soft" onclick={more}>Load more</button>
+					Showing {d.rows.length} of {d.total}{(cfg.filters ?? []).length ? ' (filtered)' : ''} ·
+					<button type="button" class="btn sm" disabled={loadingMore} onclick={more}
+						>Load {Math.min(100, d.total - d.rows.length)} more</button
+					>
+				{:else}
+					{d.total} row{d.total === 1 ? '' : 's'}{(cfg.filters ?? []).length ? ' match the filters' : ''}
 				{/if}
 			</div>
 		{/if}
@@ -942,6 +1045,38 @@
 	.grow {
 		flex: 1;
 	}
+	.vlab {
+		font-size: 12px;
+		color: var(--quiet);
+		padding: 0 4px;
+	}
+	.vt {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.vt small {
+		color: var(--muted);
+		font-size: 11.5px;
+	}
+	.prev {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+	.pchip {
+		font-size: 12px;
+		padding: 2px 8px;
+		border-radius: 999px;
+	}
+	tr.empty td {
+		padding: 24px 12px;
+		white-space: normal;
+		color: var(--muted);
+	}
+	tr.empty p {
+		margin: 0 0 10px;
+	}
 	.bar {
 		margin-bottom: 10px;
 	}
@@ -957,6 +1092,7 @@
 		cursor: pointer;
 	}
 	.pill.on {
+		animation: lt-pop 140ms var(--ease) both;
 		border-style: solid;
 		border-color: var(--ink);
 		background: var(--pill);
@@ -1179,6 +1315,11 @@
 		.soft,
 		.tool {
 			min-width: 48px;
+		}
+	}
+	@media (max-width: 699px) {
+		.vlab {
+			display: none;
 		}
 	}
 	@media (max-width: 700px) {

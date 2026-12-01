@@ -82,7 +82,7 @@ async function partner(browser: Browser, admin: Page) {
 
 async function openLocal(page: Page) {
 	await page.getByRole('button', { name: 'Page menu' }).click();
-	await page.getByRole('menuitem', { name: 'Local graph' }).click();
+	await page.getByRole('menuitem', { name: 'Show links around this page' }).click();
 	return page.getByRole('dialog', { name: /^Links around/ });
 }
 /** the text twin of the canvas, inside the dialog: one row per drawn node */
@@ -237,7 +237,9 @@ test('C8 empty, error with Retry, and offline states', async ({ page }) => {
 	const empty = await mkPage(page, `Local empty ${tag}`);
 	await page.goto(`/pages/${empty}`);
 	const dlg = await openLocal(page);
-	await expect(dlg).toContainText('No links yet. Link this page from another page with [[]].');
+	await expect(dlg).toContainText(
+		'No links yet. In another page, type [[ and pick this page to link it here.',
+	);
 	await page.getByRole('button', { name: 'Close' }).click();
 	// error: the inline .alert with the server message and Retry (the card's line 163)
 	const target = await mkPage(page, `Local error ${tag}`);

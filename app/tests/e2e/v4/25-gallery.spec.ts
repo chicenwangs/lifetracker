@@ -115,7 +115,7 @@ test('C1 Gallery in the + picker; view_type round trips; ⚙ has exactly Card si
 	const f = await mkDb(page, [['Dune', 'o0', 'Part two']]);
 	await page.goto(`/pages/${f.pageId}`);
 	await tab(page, 'Table').click();
-	await page.getByRole('button', { name: 'New view' }).click();
+	await page.getByRole('button', { name: '+ Add view' }).click();
 	const pick = page.getByRole('group', { name: 'New view' });
 	expect(await pick.locator('.types button').allInnerTexts()).toEqual([
 		'Table',
@@ -370,7 +370,7 @@ test('C7 empty: No records yet. + the toolbar New record; a filtered-empty view 
 	await page.getByLabel('Filter rule').selectOption('is_empty');
 	await page.getByRole('button', { name: 'Add filter' }).click();
 	await expect(cards(page)).toHaveCount(0);
-	await expect(page.getByText('No records yet.')).toBeVisible();
+	await expect(page.getByText('No cards yet.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Remove filter: Name is empty' }).click();
 	await expect(cards(page)).toHaveCount(1); // the pill really was removable
@@ -379,7 +379,7 @@ test('C7 empty: No records yet. + the toolbar New record; a filtered-empty view 
 	await mkGallery(page, empty, {});
 	await page.goto(`/pages/${empty.pageId}`);
 	await tab(page, 'Gallery').click();
-	await expect(page.getByText('No records yet.')).toBeVisible();
+	await expect(page.getByText('No cards yet.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New record', exact: true })).toBeVisible();
 	await expect(cards(page)).toHaveCount(0);
 });
@@ -445,7 +445,7 @@ test('C9 a view-only share: no New record, no settings write, cards open only', 
 		await them.p.getByRole('tab', { name: 'Gallery' }).click();
 		await expect(them.p.locator('.gal .gcard')).toHaveCount(1);
 		await expect(them.p.getByRole('button', { name: 'New record', exact: true })).toHaveCount(0);
-		await expect(them.p.getByRole('button', { name: 'New view' })).toHaveCount(0);
+		await expect(them.p.getByRole('button', { name: '+ Add view' })).toHaveCount(0);
 		// settings stay visible but read-only
 		await them.p.getByRole('button', { name: 'View settings' }).click();
 		await expect(them.p.getByLabel('Card size')).toBeDisabled();

@@ -692,13 +692,13 @@
 									onclick={() => moveItem(i, 1)}>↓</button
 								>
 								<button
-									class="mini mv"
+									class="mini mv ind"
 									type="button"
 									aria-label="Indent {it.text}"
 									onclick={() => indent(i, 1)}>→</button
 								>
 								<button
-									class="mini mv"
+									class="mini mv ind"
 									type="button"
 									aria-label="Outdent {it.text}"
 									onclick={() => indent(i, -1)}>←</button
@@ -803,8 +803,8 @@
 			{/if}
 		{/if}
 		<span class="state" role="status">
-			{#if saveState === 'saving'}Saving…{:else if saveState === 'saved'}Saved{:else if saveState === 'offline'}Offline
-				· kept on this device, sends when you're back{:else if saveState === 'failed'}<button
+			{#if saveState === 'saving'}Saving…{:else if saveState === 'saved'}Saved{:else if saveState === 'offline'}Offline:
+				will save when you're back{:else if saveState === 'failed'}<button
 					class="mini wide"
 					type="button"
 					onclick={() => ((dirty = true), flush())}>Save failed · Retry</button
@@ -1099,8 +1099,12 @@
 	}
 	/* touch: rows are just text (Keep-style); drag the handle to move/indent, × on the row being edited */
 	@media (hover: none) {
-		.ops .mv {
+		.ops .mv:not(.ind) {
 			display: none;
+		}
+		.ops .ind {
+			min-width: 48px;
+			min-height: 48px;
 		}
 		li:focus-within .ops {
 			opacity: 1;

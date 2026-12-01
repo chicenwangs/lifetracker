@@ -131,7 +131,7 @@ test('C1 + opens a Table · Board picker; the chosen type is stored and the tab 
 	await expect(page.locator('.col article.card')).toHaveCount(0); // table view
 	await expect(page.getByRole('table')).toBeVisible();
 	// the picker: name field + exactly Table and Board (D-V4-35: calendar/gallery come in cards 24/25)
-	await page.getByRole('button', { name: 'New view' }).click();
+	await page.getByRole('button', { name: '+ Add view' }).click();
 	const pick = page.getByRole('group', { name: 'New view' });
 	await expect(pick).toBeVisible();
 	await expect(pick.getByRole('button', { name: 'Table' })).toBeVisible();
@@ -371,7 +371,7 @@ test('C8 Undo puts the old value back and restores the counts; + New Undo remove
 	// + New shows Undo too, and Undo removes the card
 	await col(page, 'Doing').getByRole('button', { name: '+ New' }).click();
 	await expect(cards(page, 'Doing')).toHaveCount(1);
-	await toast(page, 'New record').getByRole('button', { name: 'Undo' }).click();
+	await toast(page, 'Item added').getByRole('button', { name: 'Undo' }).click();
 	await expect(cards(page, 'Doing')).toHaveCount(0);
 	await expect(count(page, 'Doing')).toHaveText('0');
 	const rows = (await api(page, 'GET', `/api/databases/${f.dbId}?limit=500`)).j as {
@@ -551,7 +551,7 @@ test.describe('route-mocked states', () => {
 	});
 });
 
-test('C12 no select property: the copy and Add a select property, which opens the + Property flow', async ({
+test('C12 no select property: the copy and Add a Status column, which adds it in one click', async ({
 	page,
 }) => {
 	const title = `Board ${stamp()}`;
@@ -560,14 +560,9 @@ test('C12 no select property: the copy and Add a select property, which opens th
 	await mkBoard(page, { dbId, pageId, title, titleId: '', status: '', prio: '', note: '' });
 	await page.goto(`/pages/${pageId}`);
 	await tab(page, 'Board').click();
-	await expect(page.getByText('Board groups cards by a select property.')).toBeVisible();
+	await expect(page.getByText('A board needs a column to sort cards by, like Status.')).toBeVisible();
 	await expect(col(page, 'No value')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Add a select property' }).click();
-	const add = page.getByRole('group', { name: 'Add property' });
-	await expect(add).toBeVisible();
-	await add.getByLabel('Property name').fill('Status');
-	await add.getByRole('button', { name: '◉ Select' }).click();
-	await expect(add).toHaveCount(0);
+	await page.getByRole('button', { name: 'Add a Status column' }).click();
 	// the new select becomes the group: one "No value" column with the record-free count
 	await expect(col(page, 'No value')).toBeVisible();
 	await expect(count(page, 'No value')).toHaveText('0');
@@ -653,10 +648,10 @@ test('C12 a view-only share has no database write control; Open lights up only f
 		await expect(db.getByLabel('Database name')).toHaveCount(0);
 		await expect(db.locator('p.dbtitle')).toHaveText(f.title);
 		// no view or schema control
-		for (const name of ['New view', 'Rename view', 'Delete view']) {
+		for (const name of ['+ Add view', 'Rename view', 'Delete view']) {
 			await expect(db.getByRole('button', { name })).toHaveCount(0);
 		}
-		for (const name of ['+ Filter', '+ Sort', '+ Property', 'Columns', 'New record']) {
+		for (const name of ['+ Filter', '+ Sort', '+ Column', 'Show/hide columns', 'New record']) {
 			await expect(db.getByRole('button', { name, exact: true })).toHaveCount(0);
 		}
 		// the table: no cell editors, no row delete; Open only where the record already has a page
@@ -723,10 +718,10 @@ test('C12 an edit share writes records but not the view or the schema', async ({
 		await expect(db).toBeVisible();
 		// view/schema writes are owner-only, so their controls are gone
 		await expect(db.getByLabel('Database name')).toHaveCount(0);
-		for (const name of ['New view', 'Rename view', 'Delete view', 'View settings']) {
+		for (const name of ['+ Add view', 'Rename view', 'Delete view', 'View settings']) {
 			await expect(db.getByRole('button', { name })).toHaveCount(0);
 		}
-		for (const name of ['+ Filter', '+ Sort', '+ Property', 'Columns']) {
+		for (const name of ['+ Filter', '+ Sort', '+ Column', 'Show/hide columns']) {
 			await expect(db.getByRole('button', { name, exact: true })).toHaveCount(0);
 		}
 		// records are writable: a cell edits and saves

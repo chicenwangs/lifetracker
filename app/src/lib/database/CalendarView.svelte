@@ -147,6 +147,7 @@
 						class="cell"
 						class:out={!day.startsWith(`${monthKey}-`)}
 						class:today={day === today}
+						class:picked={sel?.kind === 'day' && sel.day === day}
 						data-day={day}
 					>
 						{#if canWrite && day.startsWith(`${monthKey}-`)}
@@ -154,7 +155,7 @@
 								type="button"
 								class="newday"
 								aria-label="New record on {prettyDate(day)}"
-								title="New record"
+								title="Add on {prettyDate(day)}"
 								disabled={!online}
 								onclick={() => create(day)}>+</button
 							>
@@ -194,7 +195,7 @@
 							>{title(r)}</button
 						>
 					{:else}
-						<p class="hint">No records.</p>
+						<p class="hint">Nothing on {prettyDate(sel.day)}</p>
 					{/each}
 				{:else}
 					{#each cal.undated as r (r.id)}
@@ -202,13 +203,13 @@
 							>{title(r)}</button
 						>
 					{:else}
-						<p class="hint">No records.</p>
+						<p class="hint">Nothing without a date</p>
 					{/each}
 				{/if}
 				{#if sel.kind === 'day' && canWrite && sel.day.startsWith(`${monthKey}-`)}
 					{@const d = sel.day}
 					<button type="button" class="newrow" disabled={!online} onclick={() => create(d)}
-						>+ New record on {prettyDate(d)}</button
+						>+ New item on {prettyDate(d)}</button
 					>
 				{/if}
 			</section>
@@ -312,6 +313,10 @@
 	}
 	.cell.out .num {
 		color: var(--faint);
+	}
+	.cell.picked {
+		background: var(--hover);
+		box-shadow: inset 0 0 0 3px var(--accent);
 	}
 	.cell.today {
 		box-shadow: inset 0 0 0 2px var(--accent);

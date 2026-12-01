@@ -39,7 +39,7 @@
 	</section>
 
 	<section class="card panel">
-		<h2>1 · Share my calendar</h2>
+		<h2>Share my calendar</h2>
 		{#if form?.code}
 			<div class="code" role="status">
 				<code aria-label="Your share code">{form.code}</code>
@@ -113,7 +113,7 @@
 	</section>
 
 	<section class="card panel">
-		<h2>2 · Enter their code</h2>
+		<h2>See someone else's calendar</h2>
 		<form method="post" action="?/redeem" use:enhance class="redeem">
 			<label class="field grow">
 				<span class="label">Code from the other person</span>
@@ -123,7 +123,7 @@
 					required
 					autocomplete="off"
 					spellcheck="false"
-					placeholder="LT-XXXX-XXXX-XXXX"
+					placeholder="Paste their code"
 					value={form?.typed ?? ''}
 				/>
 			</label>

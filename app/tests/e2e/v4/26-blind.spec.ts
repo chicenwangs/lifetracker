@@ -9,7 +9,7 @@ import { tryLogin } from '../signin';
 const PW = 'good pass phrase';
 const RESET_PW = 'reset pass phrase 1'; // flow.spec.ts may reset jeremy's password earlier in the run
 const NAMES = ['Collection', 'Log', 'Board'];
-const HINT = 'This is a template copy. Rename it and start adding.';
+const HINT = 'New page from a template. Give it a title, then edit freely.';
 const STARTER_API = '**/api/pages/starter';
 
 let page: Page;
@@ -63,7 +63,7 @@ const starterRow = (sub: Locator, name: string) =>
 async function openStarters() {
 	const menu = page.getByRole('menu', { name: 'New page' });
 	if (!(await menu.isVisible().catch(() => false))) await startButton().click();
-	const trigger = menu.getByRole('menuitem', { name: /Starter templates/ });
+	const trigger = menu.getByRole('menuitem', { name: /Ready-made templates/ });
 	if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
 	const sub = page.getByRole('menu', { name: 'Starter templates' });
 	await expect(sub).toBeVisible();
@@ -109,8 +109,8 @@ test('C1 desktop: New page lists Starter templates after From template, with exa
 	const labels = await menu
 		.getByRole('menuitem')
 		.evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()));
-	expect(labels).toEqual(['Blank page', 'From template ▸', 'Import Markdown…', 'Starter templates ▸']);
-	expect(labels.indexOf('Starter templates ▸')).toBeGreaterThan(labels.indexOf('From template ▸'));
+	expect(labels).toEqual(['Blank page', 'My templates ▸', 'Import Markdown…', 'Ready-made templates ▸']);
+	expect(labels.indexOf('Ready-made templates ▸')).toBeGreaterThan(labels.indexOf('My templates ▸'));
 
 	const sub = await openStarters();
 	const rows = sub.getByRole('menuitem');
@@ -133,7 +133,7 @@ test('C2 desktop: tapping Collection opens the page with the Gallery selected an
 	expect(new URL(page.url()).pathname).toBe(`/pages/${id}`);
 
 	await expect(page.getByRole('tab', { name: /Gallery/ })).toHaveAttribute('aria-selected', 'true');
-	await expect(page.getByText('No records yet.')).toBeVisible();
+	await expect(page.getByText('No cards yet.')).toBeVisible();
 
 	await page.getByRole('button', { name: 'View settings' }).click();
 	const settings = page.getByRole('group', { name: 'View settings' });
@@ -216,7 +216,7 @@ test('C7 desktop: the created page shows the template-copy hint immediately, and
 	// server truth: the hint was never written into the page
 	const saved = await getJson<{ page: { title: string; doc: unknown } }>(page, 'GET', `/api/pages/${id}`);
 	expect(saved.page.title).toBe('Log');
-	expect(JSON.stringify(saved.page.doc)).not.toContain('template copy');
+	expect(JSON.stringify(saved.page.doc)).not.toContain('then edit freely');
 
 	await page.reload();
 	await expect(page.getByText(HINT)).toHaveCount(0);
@@ -235,7 +235,7 @@ test('C8 desktop: nothing leaks into From template / findByTitle / tree / search
 	// From template lists the user's templates only: no starter definition appears
 	await page.goto('/pages');
 	await startButton().click();
-	await page.getByRole('menuitem', { name: /From template/ }).click();
+	await page.getByRole('menuitem', { name: /My templates/ }).click();
 	const tpl = page.getByRole('menu', { name: 'Templates' });
 	await expect(tpl).toBeVisible();
 	await expect(tpl.getByRole('menuitem', { name: /Collection|Log|Board/ })).toHaveCount(0);

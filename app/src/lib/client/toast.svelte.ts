@@ -10,12 +10,38 @@ export interface Toast {
 	undo?: () => void | Promise<void>;
 	actions?: ToastAction[];
 	onclick?: () => void | Promise<void>;
+	ms: number;
 }
 
 let seq = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
+let left = 0;
+let startedAt = 0;
 
-export const toast = $state<{ current: Toast | null }>({ current: null });
+export const toast = $state<{ current: Toast | null; paused: boolean }>({ current: null, paused: false });
+
+function arm(t: Toast, ms: number) {
+	if (timer) clearTimeout(timer);
+	left = ms;
+	startedAt = Date.now();
+	timer = setTimeout(() => {
+		if (toast.current?.id === t.id) toast.current = null;
+	}, ms);
+}
+
+// hover, focus or hidden tab: stop the clock; resume with what is left (min 1.5 s so Undo stays reachable)
+export function pauseToast() {
+	if (!toast.current || toast.paused) return;
+	if (timer) clearTimeout(timer);
+	timer = null;
+	left = Math.max(1500, left - (Date.now() - startedAt));
+	toast.paused = true;
+}
+export function resumeToast() {
+	if (!toast.paused) return;
+	toast.paused = false;
+	if (toast.current) arm(toast.current, left);
+}
 
 export function showToast(
 	text: string,
@@ -27,7 +53,6 @@ export function showToast(
 		ms?: number;
 	} = {},
 ) {
-	if (timer) clearTimeout(timer);
 	const t: Toast = {
 		id: ++seq,
 		text,
@@ -35,17 +60,20 @@ export function showToast(
 		undo: opts.undo,
 		actions: opts.actions,
 		onclick: opts.onclick,
+		ms: opts.ms ?? 5000,
 	};
+	toast.paused = false;
 	toast.current = t;
-	timer = setTimeout(() => {
-		if (toast.current?.id === t.id) toast.current = null;
-	}, opts.ms ?? 5000);
+	arm(t, t.ms);
 }
 
 export function showError(e: unknown) {
-	showToast(e instanceof Error ? e.message : 'Something went wrong', { kind: 'error', ms: 6000 });
+	showToast(e instanceof Error ? e.message : 'Something went wrong', { kind: 'error', ms: 8000 });
 }
 
 export function closeToast() {
+	if (timer) clearTimeout(timer);
+	timer = null;
+	toast.paused = false;
 	toast.current = null;
 }

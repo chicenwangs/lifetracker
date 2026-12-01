@@ -263,7 +263,8 @@
 				class="btn sm selbtn"
 				type="button"
 				aria-pressed={selecting}
-				onclick={() => ((selecting = !selecting), (picked = []))}>{selecting ? 'Done' : 'Select'}</button
+				onclick={() => ((selecting = !selecting), (picked = []))}
+				>{selecting ? 'Done' : 'Select notes'}</button
 			>{/if}
 	</div>
 	<nav class="side card" aria-label="Keep">
@@ -283,7 +284,12 @@
 					>
 				</div>
 			{/each}
-			<button class="mini wide" type="button" onclick={newBinder}>New binder</button>
+			<button
+				class="mini wide"
+				type="button"
+				title="A binder groups notes, like a folder."
+				onclick={newBinder}>New binder</button
+			>
 		</div>
 		<div class="grp">
 			<span class="label">Labels</span>
@@ -327,7 +333,7 @@
 		{/if}
 		{#if selecting}
 			<div class="bulkbar" role="toolbar" aria-label="Selected notes">
-				<span>{picked.length} selected</span>
+				<span>{picked.length ? `${picked.length} selected` : 'Tap notes to select them'}</span>
 				<button class="btn sm phoneonly" type="button" onclick={() => ((selecting = false), (picked = []))}
 					>Done</button
 				>
@@ -370,7 +376,7 @@
 				{:else if data.scope === 'archive'}Nothing archived.
 				{:else if data.scope === 'shared'}No notes shared with you yet. When someone shares one, it shows
 					here.
-				{:else if data.binder}This binder is empty. Open a note and tick "▣ {binderName}" to add it.
+				{:else if data.binder}This binder is empty. Open a note and tick "Binder: {binderName}" to add it.
 				{:else}No notes yet. <button class="btn sm primary" type="button" onclick={() => show('new')}
 						>Create one</button
 					>{/if}

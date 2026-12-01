@@ -34,7 +34,7 @@ async function linkPage(page: Page, source: string, ...targets: string[]) {
 }
 async function openLocal(page: Page) {
 	await page.getByRole('button', { name: 'Page menu' }).click();
-	await page.getByRole('menuitem', { name: 'Local graph' }).click();
+	await page.getByRole('menuitem', { name: 'Show links around this page' }).click();
 	return page.getByRole('dialog', { name: /^Links around/ });
 }
 

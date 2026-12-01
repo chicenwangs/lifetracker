@@ -546,7 +546,7 @@ test('C6 desktop: Delete removes every selected block in one operation (all of t
 	await expect(blocks()).toHaveCount(1);
 	expect((await order())[0]).toBe('');
 	expect(await page.locator('.pm > p').evaluate((el) => getComputedStyle(el, '::before').content)).toContain(
-		'Type / to add a block',
+		'Write something, or type / for blocks',
 	);
 	await docWhere(all, (d) => d.length === 1 && plain(d[0] as Block) === '');
 	await page.reload();
@@ -788,7 +788,7 @@ test('C11 desktop: a read-only share has no handle, menu, selection and dead key
 	await page.goto(`/pages/${empty}`);
 	await expect(handles()).toHaveCount(0);
 	expect(await page.locator('.pm > p').evaluate((el) => getComputedStyle(el, '::before').content)).toContain(
-		'Type / to add a block',
+		'Write something, or type / for blocks',
 	);
 
 	// failed save: the order stays on screen and Save failed · Retry is offered; the text is never lost

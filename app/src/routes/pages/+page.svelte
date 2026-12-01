@@ -9,12 +9,17 @@
 
 <div class="card panel empty" class:has={data.tree.length}>
 	<h1>Pages</h1>
-	{#if data.tree.length}
-		<p class="muted">Open a page from the list, or start a new one.</p>
-	{:else}
-		<p class="muted">Your second brain starts here: notes that grow, link to each other and nest.</p>
-	{/if}
+	<p class="muted">Pages are notes you can nest and link. Start with a blank page or a template.</p>
 	<button class="btn primary newpage" type="button" onclick={create}>New page</button>
+	{#if data.recent?.length}
+		<h2 class="rh">Recent</h2>
+		<ul class="rl">
+			{#each data.recent.slice(0, 5) as r (r.id)}
+				<li><a href="/pages/{r.id}">{r.title || 'Untitled'}</a></li>
+			{/each}
+		</ul>
+	{/if}
+	<p class="tips">In a page, type / for blocks and [[ to link another page.</p>
 	<p class="hint">Tip: Ctrl+K searches pages, notes and planner items.</p>
 </div>
 
@@ -24,6 +29,25 @@
 		flex-direction: column;
 		gap: 10px;
 		align-items: flex-start;
+	}
+	.rh {
+		margin: 8px 0 0;
+		font-size: 14px;
+	}
+	.rl {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.rl a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 28px;
+	}
+	.tips {
+		margin: 0;
+		font-size: 13px;
+		color: var(--quiet);
 	}
 	/* the Ctrl+K tip is a key hint: fine pointers only (D-V4-03) */
 	.hint {

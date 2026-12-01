@@ -4,6 +4,7 @@
 	import { dragStarted, dragStopped, duplicate } from '$lib/client/altdrag';
 	import { page } from '$app/state';
 	import TypeBar from './TypeBar.svelte';
+	import { finePointer } from '$lib/client/phone';
 	import { onDestroy, onMount } from 'svelte';
 	import { Calendar, type EventInput } from '@fullcalendar/core';
 	import dayGridPlugin from '@fullcalendar/daygrid';
@@ -333,10 +334,9 @@
 	<div class="legend"><TypeBar /></div>
 
 	<div class="grid" bind:this={el}></div>
-	<div class="foot">
-		Square: empty = not started · ▶ = in progress · ✓ = done · drag an item to another day to move it · drag
-		it onto the planner to block time · double-click a day to add
-	</div>
+	{#if $finePointer}
+		<div class="foot">Double-click a day to add · drag an item to move it</div>
+	{/if}
 </section>
 
 {#if slot}

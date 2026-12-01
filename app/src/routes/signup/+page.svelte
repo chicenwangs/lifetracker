@@ -6,12 +6,27 @@
 	import { enhance } from '$app/forms';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	// success = a full page load, as before (the app shell starts fresh for the signed-in user)
-	const signedIn: SubmitFunction =
-		() =>
-		async ({ result, update }) => {
+	let busy = $state(false);
+	let shake = $state(false);
+	const signedIn: SubmitFunction = () => {
+		busy = true;
+		return async ({ result, update }) => {
 			if (result.type === 'redirect') location.assign(result.location);
-			else await update();
+			else {
+				await update();
+				busy = false;
+				shake = true;
+				setTimeout(() => (shake = false), 400);
+			}
 		};
+	};
+	// validate on blur (the server still checks on submit)
+	let uErr = $state('');
+	let pErr = $state('');
+	const checkU = (e: Event) =>
+		(uErr = (e.currentTarget as HTMLInputElement).value.trim() ? '' : 'Enter a username.');
+	const checkP = (e: Event) =>
+		(pErr = (e.currentTarget as HTMLInputElement).value.length >= 10 ? '' : 'Use at least 10 characters.');
 	import AuthShell from '$lib/components/AuthShell.svelte';
 	let { data, form } = $props();
 </script>
@@ -19,7 +34,7 @@
 <svelte:head><title>Create account · Life Tracker</title></svelte:head>
 
 <AuthShell tab="signup">
-	<form method="post" use:enhance={signedIn}>
+	<form method="post" use:enhance={signedIn} class:shake>
 		{#if !data.open}
 			<div class="field">
 				<label for="code">Invite code</label>
@@ -28,7 +43,7 @@
 					class="input"
 					name="code"
 					required
-					placeholder="INV-XXXX-XXXX-XXXX"
+					placeholder="Paste your invite code"
 					autocomplete="off"
 					value={form?.code ?? ''}
 				/>
@@ -43,8 +58,11 @@
 				name="username"
 				autocomplete="username"
 				required
+				aria-invalid={uErr ? 'true' : undefined}
+				onblur={checkU}
 				value={form?.username ?? ''}
 			/>
+			{#if uErr}<span class="hint err">{uErr}</span>{/if}
 		</div>
 		<div class="field">
 			<label for="dn">Display name</label>
@@ -67,8 +85,10 @@
 				autocomplete="new-password"
 				required
 				minlength="10"
+				aria-invalid={pErr ? 'true' : undefined}
+				onblur={checkP}
 			/>
-			<span class="hint">10–128 characters. Common passwords blocked.</span>
+			<span class="hint" class:err={pErr}>{pErr || '10–128 characters. Common passwords blocked.'}</span>
 		</div>
 		<div class="field">
 			<label for="cp">Confirm password</label>
@@ -82,13 +102,18 @@
 				minlength="10"
 			/>
 		</div>
-		<button class="btn primary submit" type="submit">Create account</button>
-		<p class="hint after">Your calendar is private. Share it later with a code in Settings › Sharing.</p>
 		{#if form?.message}<div class="alert" role="alert">{form.message}</div>{/if}
+		<button class="btn primary submit" type="submit" disabled={busy}
+			>{busy ? 'Creating account…' : 'Create account'}</button
+		>
+		<p class="hint after">Your calendar is private. Share it later with a code in Settings › Sharing.</p>
 	</form>
 </AuthShell>
 
 <style>
+	.err {
+		color: var(--danger, #b3261e);
+	}
 	.after {
 		margin: 0;
 		text-align: center;

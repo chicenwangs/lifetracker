@@ -222,7 +222,7 @@
 							>{t.icon ? `${t.icon} ` : ''}{t.title || 'Untitled'}</button
 						>
 					{:else}
-						<p class="hint">No templates yet. Use ⋯ › Make template on any page.</p>
+						<p class="hint">No templates yet. Open a page, then choose ⋯ › Save as template.</p>
 					{/each}
 				</div>
 				<!-- card 26 (D-V4-48): code-defined starters, always listed; each tap makes one normal page -->

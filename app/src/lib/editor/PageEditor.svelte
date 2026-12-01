@@ -171,10 +171,15 @@
 		// the records stay on the server, but the page loses its only way in: ask first
 		if (
 			editor.state.doc.child(i)?.type.name === 'database' &&
-			!(await askConfirm('Remove this database from the page? Ctrl+Z puts it back while the page is open.', {
-				ok: 'Remove',
-				danger: true,
-			}))
+			!(await askConfirm(
+				phoneEnv
+					? 'Remove this database from the page? Its records are kept.'
+					: 'Remove this database from the page? Ctrl+Z puts it back while the page is open.',
+				{
+					ok: 'Remove',
+					danger: true,
+				},
+			))
 		)
 			return afterOp();
 		blockOps.deleteSelection(editor.view, [i]);
@@ -480,23 +485,23 @@
 	// ---------- "/" menu ----------
 	const ITEMS: SlashItem[] = [
 		{ title: 'Text', run: (e, r) => e.chain().focus().deleteRange(r).setParagraph().run() },
-		{ title: 'Heading 1', hint: '#', run: (e, r) => e.chain().focus().deleteRange(r).setNode('heading', { level: 1 }).run() },
-		{ title: 'Heading 2', hint: '##', run: (e, r) => e.chain().focus().deleteRange(r).setNode('heading', { level: 2 }).run() },
-		{ title: 'Heading 3', hint: '###', run: (e, r) => e.chain().focus().deleteRange(r).setNode('heading', { level: 3 }).run() },
-		{ title: 'Bullet list', hint: '-', run: (e, r) => e.chain().focus().deleteRange(r).toggleBulletList().run() },
-		{ title: 'Numbered list', hint: '1.', run: (e, r) => e.chain().focus().deleteRange(r).toggleOrderedList().run() },
-		{ title: 'To-do list', hint: '[]', run: (e, r) => e.chain().focus().deleteRange(r).toggleTaskList().run() },
-		{ title: 'Divider', hint: '---', run: (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run() },
+		{ title: 'Heading 1', hint: 'Big heading', run: (e, r) => e.chain().focus().deleteRange(r).setNode('heading', { level: 1 }).run() },
+		{ title: 'Heading 2', hint: 'Medium heading', run: (e, r) => e.chain().focus().deleteRange(r).setNode('heading', { level: 2 }).run() },
+		{ title: 'Heading 3', hint: 'Small heading', run: (e, r) => e.chain().focus().deleteRange(r).setNode('heading', { level: 3 }).run() },
+		{ title: 'Bullet list', hint: 'Simple list', run: (e, r) => e.chain().focus().deleteRange(r).toggleBulletList().run() },
+		{ title: 'Numbered list', hint: 'Steps in order', run: (e, r) => e.chain().focus().deleteRange(r).toggleOrderedList().run() },
+		{ title: 'To-do list', hint: 'Checkboxes', run: (e, r) => e.chain().focus().deleteRange(r).toggleTaskList().run() },
+		{ title: 'Divider', hint: 'A line between parts', run: (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run() },
 		{ title: 'Table', run: (e, r) => e.chain().focus().deleteRange(r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
 		{ title: 'Quote', run: (e, r) => e.chain().focus().deleteRange(r).toggleBlockquote().run() },
 		{ title: 'Callout', hint: 'Highlight a note', run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'callout', attrs: { emoji: '💡', tone: 'yellow' }, content: [{ type: 'paragraph' }] }).run() },
 		{ title: 'Toggle', hint: 'Hide details under a line', run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'toggle', attrs: { open: false }, content: [{ type: 'paragraph' }, { type: 'paragraph' }] }).run() },
 		{ title: 'Table of contents', hint: "List this page's headings", keys: 'toc', run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'toc' }).run() },
 		{ title: 'Code', run: (e, r) => e.chain().focus().deleteRange(r).toggleCodeBlock().run() },
-		{ title: 'Database', hint: 'table of records', run: (e, r) => { e.chain().focus().deleteRange(r).run(); void addDatabase(); } },
-		{ title: 'Link to page', hint: 'internal', run: (e, r) => e.chain().focus().deleteRange(r).insertContent('[[').run() },
-		{ title: 'Image', hint: 'upload', run: (e, r) => { e.chain().focus().deleteRange(r).run(); pickFile('image'); } },
-		{ title: 'File', hint: 'upload', run: (e, r) => { e.chain().focus().deleteRange(r).run(); pickFile('file'); } },
+		{ title: 'Database', hint: 'A table you can filter, or view as board or calendar', run: (e, r) => { e.chain().focus().deleteRange(r).run(); void addDatabase(); } },
+		{ title: 'Link to page', hint: 'Link another page', run: (e, r) => e.chain().focus().deleteRange(r).insertContent('[[').run() },
+		{ title: 'Image', hint: 'Upload a picture', run: (e, r) => { e.chain().focus().deleteRange(r).run(); pickFile('image'); } },
+		{ title: 'File', hint: 'Upload a file', run: (e, r) => { e.chain().focus().deleteRange(r).run(); pickFile('file'); } },
 	]; // prettier-ignore
 	const items = (q: string) =>
 		ITEMS.filter((i) => `${i.title} ${i.keys ?? ''}`.toLowerCase().includes(q.toLowerCase())).slice(
@@ -911,7 +916,8 @@
 		type="button"
 		class="t"
 		aria-pressed={marks.strike}
-		title="Strike"
+		title="Strikethrough"
+		aria-label="Strikethrough"
 		onclick={() => cmd((c) => c.toggleStrike())}><s>S</s></button
 	>
 	<button
@@ -919,9 +925,12 @@
 		class="t"
 		aria-pressed={marks.code}
 		title="Inline code"
+		aria-label="Inline code"
 		onclick={() => cmd((c) => c.toggleCode())}>&lt;/&gt;</button
 	>
-	<button type="button" class="t" aria-pressed={marks.link} title="Link" onclick={setLink}>Link</button>
+	<button type="button" class="t" aria-pressed={marks.link} title="Link" aria-label="Link" onclick={setLink}
+		>Link</button
+	>
 	<span class="sep"></span>
 	<!-- card 29: desktop block actions live on the ⋮⋮ handle; the phone keeps its ⋯ sheet -->
 	<button type="button" class="t ph" aria-label="Block actions" onclick={() => (blockMenu = true)}>⋯</button>
@@ -958,6 +967,7 @@
 					data-i={b.i}
 					style:top="{b.top}px"
 					aria-label="Move or edit {b.label}"
+					title="Drag to move · click for options"
 					draggable={true}
 					ondragstart={(e) => dragStart(e, b.i)}
 					ondragend={dragEnd}
@@ -1463,7 +1473,7 @@
 	}
 	/* card 29 C11: the empty page prompt also matched the trailing-break <br> ProseMirror puts in an empty block */
 	.doc :global(.pm > p:only-child:is(:empty, :has(> br.ProseMirror-trailingBreak:only-child))::before) {
-		content: 'Type / to add a block';
+		content: 'Write something, or type / for blocks';
 		color: var(--quiet);
 		pointer-events: none;
 		float: left;

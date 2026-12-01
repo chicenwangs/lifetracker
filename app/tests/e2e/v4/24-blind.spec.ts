@@ -258,7 +258,7 @@ test('C1 desktop: + offers Calendar, the view and its Date property setting surv
 	await expect(page.getByRole('tab')).toHaveCount(1); // only the default Table so far
 
 	// the picker built in card 23 now lists Calendar and Gallery (card 25)
-	await page.getByRole('button', { name: 'New view' }).click();
+	await page.getByRole('button', { name: '+ Add view' }).click();
 	const panel = page.getByRole('group', { name: 'New view' });
 	await expect(panel).toBeVisible();
 	expect(await panel.locator('.types button').allInnerTexts()).toEqual([
@@ -313,14 +313,14 @@ test('C1 desktop: + offers Calendar, the view and its Date property setting surv
 	const plain = await dbPage('C1 plain');
 	await page.goto(`/pages/${plain.pageId}`);
 	await expect(dbSection()).toBeVisible();
-	await page.getByRole('button', { name: 'New view' }).click();
+	await page.getByRole('button', { name: '+ Add view' }).click();
 	const p2 = page.getByRole('group', { name: 'New view' });
 	await p2.locator('.types button').filter({ hasText: 'Calendar' }).click();
 	await p2.getByRole('button', { name: 'Add view' }).click();
-	await expect(page.getByText('Calendar needs a date property.')).toBeVisible();
+	await expect(page.getByText('A calendar needs a column with dates.')).toBeVisible();
 	await page.getByRole('button', { name: 'View settings' }).click();
 	await expect(
-		page.getByRole('group', { name: 'View settings' }).getByRole('button', { name: 'Add a date property' }),
+		page.getByRole('group', { name: 'View settings' }).getByRole('button', { name: 'Add a Date column' }),
 	).toBeVisible();
 	expect((await getDb(plain.dbId)).views.some((v) => v.type === 'calendar')).toBe(true);
 });
@@ -644,14 +644,11 @@ test('C11 desktop: loading, empty, no date property, stale property, unavailable
 	await page.goto(`/pages/${plain.pageId}`);
 	await expect(dbSection()).toBeVisible();
 	await calTab().click();
-	await expect(page.getByText('Calendar needs a date property.')).toBeVisible();
-	await page.getByRole('button', { name: 'Add a date property' }).click();
-	const add = page.getByRole('group', { name: 'Add property' });
-	await expect(add).toBeVisible();
+	await expect(page.getByText('A calendar needs a column with dates.')).toBeVisible();
 	const madeDate = page.waitForResponse(
 		(r) => r.request().method() === 'POST' && r.url().endsWith('/properties'),
 	);
-	await add.locator('.types button').filter({ hasText: 'Date' }).click();
+	await page.getByRole('button', { name: 'Add a Date column' }).click();
 	expect((await madeDate).status()).toBe(201);
 	await expect(grid()).toBeVisible(); // a date property exists now: the grid renders
 	expect((await getDb(plain.dbId)).props.some((p) => p.type === 'date')).toBe(true);

@@ -64,7 +64,7 @@
 		<div class="head">
 			<button class="toggle" type="button" aria-expanded={open !== false} onclick={() => (open = !open)}>
 				<span class="chev" aria-hidden="true"></span>
-				<span class="cap">Slipped · {total}</span>
+				<span class="cap" title="Planned for a past day, not finished">Slipped · {total}</span>
 			</button>
 			<button class="all" type="button" onclick={moveAll}>Move all to today</button>
 		</div>

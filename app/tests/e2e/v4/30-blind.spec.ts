@@ -439,7 +439,7 @@ test('C6 desktop: trashing the page cancels its to-do reminders, archiving it ke
 	await page.goto(`/pages/${id}`);
 	await expect(chip()).toHaveCount(1);
 	await page.getByRole('button', { name: 'Page menu' }).click();
-	await page.getByRole('menuitem', { name: /^Delete/ }).click();
+	await page.getByRole('menuitem', { name: /^Move to Trash/ }).click();
 	await expect(page).toHaveURL(/\/pages$/);
 	await expect.poll(() => reminderRows(sid(id, n))[0]?.status).toBe('cancelled');
 

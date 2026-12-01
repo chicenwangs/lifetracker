@@ -15,6 +15,7 @@
 	import { post, patch as apiPatch } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { entryColors } from '$lib/client/partner';
+	import { finePointer } from '$lib/client/phone';
 	import {
 		addDays,
 		fixRange,
@@ -449,6 +450,13 @@
 		</div>
 	</div>
 	{@render top?.()}
+	{#if vis.length === 0 && !focusItemId}
+		<p class="empty">
+			Nothing planned for {isToday ? 'today' : prettyDate(date)}. {$finePointer
+				? 'Drag on the timeline to add.'
+				: 'Tap + to add.'}
+		</p>
+	{/if}
 	<div
 		class="scroll"
 		bind:this={scroller}
@@ -684,11 +692,8 @@
 		</div>
 		<RollHandle edge="bottom" hourPx={HOUR} hidden={hiddenBot} />
 	</div>
-	{#if tip}
-		<div class="tip">
-			Drag on empty time, then type a title (/type, /calendar work too) · drag edges to resize · drag due
-			chips or month items here
-		</div>
+	{#if tip && $finePointer}
+		<div class="tip">Drag on empty time to add · drag edges to resize · drop due items here</div>
 	{/if}
 </div>
 
@@ -911,6 +916,13 @@
 		display: flex;
 		gap: 6px;
 		flex-wrap: wrap;
+	}
+	.empty {
+		margin: 0;
+		padding: 8px 16px;
+		font-size: 13px;
+		color: var(--quiet);
+		animation: lt-rise var(--t) var(--ease) both;
 	}
 	.tip {
 		padding: 8px 16px;

@@ -66,7 +66,7 @@
 					onclick={() => onpick(item)}
 				>
 					{#if item.create}
-						<span class="tt">+ Create page "{item.title}"</span>
+						<span class="tt">Create new page "{item.title}"</span>
 					{:else}
 						<span class="ic" aria-hidden="true">{item.icon || '📄'}</span>
 						<span class="tt">{m[0]}<b>{m[1]}</b>{m[2]}</span>

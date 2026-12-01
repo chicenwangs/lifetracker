@@ -144,7 +144,9 @@ test('C5 fine pointer at 1440x900 keeps every key hint', async ({ page }) => {
 
 	// C8: the Pages Ctrl+K tip is shown for a fine pointer, with a page present so the card renders
 	await page.goto('/pages');
-	await expect(page.getByText('Open a page from the list, or start a new one.')).toBeVisible();
+	await expect(
+		page.getByText('Pages are notes you can nest and link. Start with a blank page or a template.'),
+	).toBeVisible();
 	await expect(page.getByText(/Tip: Ctrl\+K/)).toBeVisible();
 });
 
@@ -157,7 +159,9 @@ test.describe('C8 coarse pointer at desktop width', () => {
 		// what hides the tip here is the `.hint` / `pointer: fine` gate C8 is about
 		await makePage(page, 'Blind coarse tip page');
 		await page.goto('/pages');
-		await expect(page.getByText('Open a page from the list, or start a new one.')).toBeVisible();
+		await expect(
+			page.getByText('Pages are notes you can nest and link. Start with a blank page or a template.'),
+		).toBeVisible();
 		const tip = page.getByText(/Tip: Ctrl\+K/);
 		await expect(tip).toBeAttached();
 		await expect(tip).toBeHidden();

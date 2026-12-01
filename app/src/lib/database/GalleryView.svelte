@@ -11,6 +11,9 @@
 		size,
 		canOpen,
 		onopen,
+		canWrite = false,
+		online = true,
+		onadd = () => {},
 	}: {
 		db: DatabaseDTO;
 		/** the view's `Card shows` property ids (card 25 settings) */
@@ -19,6 +22,10 @@
 		/** a record page exists or this viewer may make one (D-V4-35): a view-only share opens real pages only */
 		canOpen: (r: DbRow) => boolean;
 		onopen: (r: DbRow) => void;
+		canWrite?: boolean;
+		online?: boolean;
+		/** the dashed "+" tile: same as the toolbar New */
+		onadd?: () => unknown;
 	} = $props();
 
 	const titleProp = $derived(db.props.find((p) => p.type === 'title'));
@@ -32,13 +39,14 @@
 </script>
 
 {#if !db.rows.length}
-	<p class="hint">No records yet.</p>
-{:else}
+	<p class="hint">No cards yet.{canWrite ? ' Use New (top right) to add one.' : ''}</p>
+{/if}
+{#if db.rows.length || canWrite}
 	<div class="gal" style:--cw="{CARD_WIDTHS[size]}px">
 		{#each db.rows as r (r.id)}
 			<button
 				type="button"
-				class="gcard"
+				class="gcard lt-fade"
 				aria-label="Open {title(r)}"
 				disabled={!canOpen(r)}
 				onclick={() => onopen(r)}
@@ -70,6 +78,9 @@
 				</span>
 			</button>
 		{/each}
+		{#if canWrite}
+			<button type="button" class="gadd" aria-label="Add a card" disabled={!online} onclick={onadd}>+</button>
+		{/if}
 	</div>
 {/if}
 
@@ -105,6 +116,23 @@
 		border-radius: 10px;
 		box-shadow: 2px 2px 0 var(--rule);
 		cursor: pointer;
+	}
+	.gadd {
+		font: inherit;
+		font-size: 28px;
+		color: var(--muted);
+		background: none;
+		border: 1.5px dashed var(--muted);
+		border-radius: 10px;
+		width: var(--cw);
+		max-width: 100%;
+		aspect-ratio: 16 / 9;
+		min-height: 48px;
+		cursor: pointer;
+	}
+	.gadd:disabled {
+		opacity: 0.5;
+		cursor: default;
 	}
 	.gcard:hover:enabled {
 		border-color: var(--ink);

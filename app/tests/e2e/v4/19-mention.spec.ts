@@ -188,7 +188,7 @@ test('C4 no match: one line "No page called that" plus the create row', async ({
 	await page.keyboard.type('[[zzzz-no-such-page');
 	await expect(menu(page)).toContainText('No page called that');
 	await expect(options(page)).toHaveCount(1); // only the create row
-	await expect(options(page).first()).toContainText('+ Create page "zzzz-no-such-page"');
+	await expect(options(page).first()).toContainText('Create new page "zzzz-no-such-page"');
 });
 
 test('C6 arrows move the highlight, Enter links the row, the footer hint shows and Esc keeps the text', async ({
@@ -232,7 +232,7 @@ test('C5 the create row makes a child of this page, links it, and the toast Undo
 	await page.locator('.pm').click();
 	await page.keyboard.type(`[[${title}`);
 	await expect(options(page)).toHaveCount(1);
-	await expect(options(page).first()).toContainText(`+ Create page "${title}"`);
+	await expect(options(page).first()).toContainText(`Create new page "${title}"`);
 	await savedAfter(page, id, () => page.keyboard.press('Enter'));
 	const chip = page.locator('a.pl');
 	await expect(chip).toHaveCount(1);
@@ -323,7 +323,7 @@ test('C9 C12 a shared page offers my own pages only, hides the create row and sh
 		await expect(theirs).toContainText('No pages yet. Type a title to create one.');
 		await owner.p.keyboard.type('Own');
 		await expect(theirs).toContainText('No page called that');
-		await expect(owner.p.getByRole('option').filter({ hasText: '+ Create page' })).toHaveCount(0);
+		await expect(owner.p.getByRole('option').filter({ hasText: 'Create new page' })).toHaveCount(0);
 		// with one page of their own, the owner's pages never show and the create row stays hidden
 		await owner.p.evaluate(() =>
 			fetch('/api/pages', {
@@ -339,7 +339,7 @@ test('C9 C12 a shared page offers my own pages only, hides the create row and sh
 		await expect(theirs).not.toContainText('Shared mention');
 		await owner.p.keyboard.type('Shared mention');
 		await expect(theirs).toContainText('No page called that');
-		await expect(owner.p.getByRole('option').filter({ hasText: '+ Create page' })).toHaveCount(0);
+		await expect(owner.p.getByRole('option').filter({ hasText: 'Create new page' })).toHaveCount(0);
 	} finally {
 		await owner.ctx.close();
 	}
@@ -381,7 +381,7 @@ test('C5 leaving the page mid-create still makes the child, and the toast says n
 	});
 	await page.locator('.pm').click();
 	await page.keyboard.type(`[[${title}`);
-	await expect(options(page).first()).toContainText('+ Create page');
+	await expect(options(page).first()).toContainText('Create new page');
 	await page.keyboard.press('Enter');
 	await expect.poll(() => held).toBe(true);
 	// leave the page (client-side) while the POST is still in flight
@@ -407,7 +407,7 @@ test('C5 Undo after leaving the page also drops the saved link (no lingering "Un
 	await page.goto(`/pages/${id}`);
 	await page.locator('.pm').click();
 	await page.keyboard.type(`[[${title}`);
-	await expect(options(page).first()).toContainText('+ Create page');
+	await expect(options(page).first()).toContainText('Create new page');
 	await savedAfter(page, id, () => page.keyboard.press('Enter'));
 	await expect(page.locator('a.pl')).toContainText(title);
 	// the link is on the saved page before we leave
@@ -486,13 +486,15 @@ test.describe('C12 loading and error states', () => {
 		await expect(menu(page)).toBeVisible();
 		// the page rows stay as they were; the create row follows the visible "[[Delayx", never "Delay"
 		const after = await options(page).allInnerTexts();
-		expect(after.filter((t) => !t.includes('+ Create page'))).toEqual(
-			before.filter((t) => !t.includes('+ Create page')),
+		expect(after.filter((t) => !t.includes('Create new page'))).toEqual(
+			before.filter((t) => !t.includes('Create new page')),
 		);
-		await expect(options(page).filter({ hasText: '+ Create page' })).toContainText('+ Create page "Delayx"');
+		await expect(options(page).filter({ hasText: 'Create new page' })).toContainText(
+			'Create new page "Delayx"',
+		);
 		await page.unroute('**/api/pages/find*');
 		// and it really makes the page it names
-		await options(page).filter({ hasText: '+ Create page' }).click();
+		await options(page).filter({ hasText: 'Create new page' }).click();
 		await expect(page.locator('.toast')).toContainText('Created "Delayx"');
 	});
 });

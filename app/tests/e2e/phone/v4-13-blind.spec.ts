@@ -313,7 +313,7 @@ test('C12 listening is the pulsing "Listening…" state (no spinner); no_service
 		await mic().click();
 		await expect(body()).toHaveValue('Hello world offline');
 		const status = note().getByRole('status');
-		await expect(status).toContainText(/Offline\s+·\s+kept on this device, sends when you're back/);
+		await expect(status).toContainText(/Offline: will save when you're back/);
 		await page.context().setOffline(false);
 		await expect(status).toHaveText('Saved', { timeout: 15000 });
 	} finally {

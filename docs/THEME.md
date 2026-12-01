@@ -1,4 +1,26 @@
-# THEME — "gradient C" (light + dark), shipped 2026-11-09
+# THEME — two looks: Classic ("gradient C") and Duck Pond (#265, v4.0.0)
+
+Caveman doc. Cosmetic only. No behaviour, data, API or migration change.
+
+## Look switch
+- Settings › Preferences › `Look`: Classic (default) / Duck Pond. Per device: cookie `lt_look=classic|duck` (1 year).
+- `hooks.server.ts` reads the cookie and writes `data-look` into `app.html` (`%lt.look%`), so no flash. theme-color: duck #FFD21F light, #221E18 dark.
+- Client: `lookState` + `setLook()` in `lib/client/prefs.svelte.ts`. Switch adds `.lt-noanim` for two frames (no transitions while it flips).
+- Light / Dark / Auto is separate and still works in both looks.
+
+## Duck Pond
+- All rules in `app/src/duck.css`, scoped `:root[data-look='duck']` (dark: `…[data-theme='dark']`). Classic never loads a duck rule.
+- Fonts: Fredoka (body) + Lilita One (`--font-head`), bundled via `@fontsource` (CSP blocks Google Fonts).
+- Tokens: dotted cream pond page, yellow `--header-bg` band, ink `#1A1410` outlines, hard ink shadows, pill buttons, red today badge. Full table: issue #265 §3.
+- Components: `Duck.svelte` (moods happy / sleepy / cheer / worried / confused; default happy in light, sleepy in dark; paths from the Duck Pond canvas), `SpeechBubble.svelte` (decorative, aria-hidden), `Wave.svelte` (header edge).
+- Where the duck shows: header mark (blinks ~6 s), Home perch on the month card ("Quack! n left today" / "Zzz… n left, no rush" / "All done! Quack quack", ≥1000 px only), toasts (30 px; worried on errors), error / 404 page (confused).
+- Motion: card plop, menu pop, toast swim, done-square splash, bubble pop + jiggle. All off under reduced motion.
+- Canvas: https://claude.ai/artifact/SVoh5fZ4dALNHgrMai7TwX ("Duck Pond · full app").
+- Not done yet (follow-ups on #265): free-slot nap hint, wavy now-line duck, Keep colour map, graph colours, legacy built-in type colour mapping, duck AuthShell, PNG app icons.
+
+---
+
+## Classic — "gradient C" (light + dark), shipped 2026-11-09
 
 Caveman doc. Cosmetic only: no behaviour, data or API change. Values live in `app/src/app.css` (`:root` = light, `:root[data-theme='dark']` = dark). Wireframes: canvas "Life Tracker Wireframes" (light rows on top, `…Dark.dc.html` twins below). Replaces TECHNICAL §9 palette.
 

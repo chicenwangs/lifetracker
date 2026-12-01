@@ -19,6 +19,7 @@
 	let startersOpen = $state(false);
 	let importing = $state(false);
 	let busy = $state(false);
+	let busyKind = $state<StarterKind | ''>('');
 	let chosen = $state<{ id: string; title: string; icon: string | null } | null>(null);
 	let parentId = $state('');
 	let at = $state({ top: 0, left: 0 });
@@ -62,10 +63,12 @@
 	async function starter(kind: StarterKind) {
 		if (busy) return;
 		busy = true;
+		busyKind = kind;
 		try {
 			await createStarter(kind);
 		} finally {
 			busy = false;
+			busyKind = '';
 			close();
 		}
 	}
@@ -117,7 +120,7 @@
 						type="button"
 						aria-haspopup="menu"
 						aria-expanded={tplOpen}
-						onclick={() => (tplOpen = !tplOpen)}>From template ▸</button
+						onclick={() => (tplOpen = !tplOpen)}>My templates ▸</button
 					>
 					{#if tplOpen}
 						<div class="sub" role="menu" aria-label="Templates">
@@ -127,7 +130,7 @@
 								>
 							{:else}
 								<div role="group" aria-label="No templates">
-									<p class="empty">No templates yet. Use ⋯ › Make template on any page.</p>
+									<p class="empty">No templates yet. Open a page, then choose ⋯ › Save as template.</p>
 								</div>
 							{/each}
 						</div>
@@ -144,13 +147,18 @@
 						type="button"
 						aria-haspopup="menu"
 						aria-expanded={startersOpen}
-						onclick={() => (startersOpen = !startersOpen)}>Starter templates ▸</button
+						onclick={() => (startersOpen = !startersOpen)}>Ready-made templates ▸</button
 					>
 					{#if startersOpen}
 						<div class="sub" role="menu" aria-label="Starter templates">
 							{#each STARTERS as s (s.kind)}
-								<button role="menuitem" type="button" disabled={busy} onclick={() => starter(s.kind)}
-									>{s.name}<small>{s.desc}</small></button
+								<button
+									role="menuitem"
+									type="button"
+									disabled={busy}
+									aria-busy={busyKind === s.kind}
+									onclick={() => starter(s.kind)}
+									>{s.name}<small>{busyKind === s.kind ? 'Creating…' : s.desc}</small></button
 								>
 							{/each}
 						</div>

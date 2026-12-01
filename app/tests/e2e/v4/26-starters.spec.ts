@@ -1,5 +1,5 @@
 // Card 26 (D-V4-48, D-V4-42, DESIGN §2.6 / §2.12, board D-P5): starter templates on desktop — the
-// `Starter templates ▸` submenu after `From template ▸`, each tap making one normal page with its ready database
+// `Ready-made templates ▸` submenu after `My templates ▸`, each tap making one normal page with its ready database
 // (gallery / table + calendar / board), the one-time hint, the toast Undo, the disabled row, error and offline.
 import { expect, test, type Page } from '@playwright/test';
 import { tryLogin } from '../signin';
@@ -36,7 +36,7 @@ const api = (page: Page, m: string, p: string, b?: unknown) =>
 		},
 		[m, p, b] as const,
 	);
-const HINT = 'This is a template copy. Rename it and start adding.';
+const HINT = 'New page from a template. Give it a title, then edit freely.';
 const newPage = (page: Page) => page.getByRole('button', { name: 'New page ▾', exact: true });
 const hint = (page: Page) => page.getByText(HINT, { exact: true });
 type DbDto = {
@@ -54,12 +54,12 @@ type DbDto = {
 	};
 };
 
-/** New page ▾ -> Starter templates ▸; returns the submenu */
+/** New page ▾ -> Ready-made templates ▸; returns the submenu */
 async function starters(page: Page) {
 	await page.goto('/pages');
 	await newPage(page).click();
 	const pop = page.getByRole('menu', { name: 'New page' });
-	await pop.getByRole('menuitem', { name: 'Starter templates ▸' }).click();
+	await pop.getByRole('menuitem', { name: 'Ready-made templates ▸' }).click();
 	const sub = pop.getByRole('menu', { name: 'Starter templates' });
 	await expect(sub).toBeVisible();
 	return { pop, sub };
@@ -85,7 +85,7 @@ test.beforeEach(async ({ page }) => {
 	await signIn(page);
 });
 
-test('C1 New page ▾ lists Starter templates ▸ after From template ▸; exactly three rows with their views at ≥ 24 px', async ({
+test('C1 New page ▾ lists Ready-made templates ▸ after My templates ▸; exactly three rows with their views at ≥ 24 px', async ({
 	page,
 }) => {
 	await page.goto('/pages');
@@ -94,11 +94,11 @@ test('C1 New page ▾ lists Starter templates ▸ after From template ▸; exact
 	await expect(pop).toBeVisible();
 	expect(await pop.getByRole('menuitem').allInnerTexts()).toEqual([
 		'Blank page',
-		'From template ▸',
+		'My templates ▸',
 		'Import Markdown…',
-		'Starter templates ▸',
+		'Ready-made templates ▸',
 	]);
-	await pop.getByRole('menuitem', { name: 'Starter templates ▸' }).click();
+	await pop.getByRole('menuitem', { name: 'Ready-made templates ▸' }).click();
 	const sub = pop.getByRole('menu', { name: 'Starter templates' });
 	await expect(sub).toBeVisible();
 	const rows = sub.getByRole('menuitem');
@@ -119,7 +119,7 @@ test('C2 Collection opens a page with a selected gallery, Status + Rating cards,
 	await expect(page.getByRole('tab', { name: 'Gallery' })).toHaveAttribute('aria-selected', 'true');
 	const { page: pg, db } = await dbOf(page, id);
 	expect(pg.title).toBe('Collection');
-	expect(JSON.stringify(pg.doc)).not.toContain('template copy'); // the hint is never stored
+	expect(JSON.stringify(pg.doc)).not.toContain('then edit freely'); // the hint is never stored
 	expect(db.props.map((p) => [p.name, p.type])).toEqual([
 		['Name', 'title'],
 		['Status', 'select'],

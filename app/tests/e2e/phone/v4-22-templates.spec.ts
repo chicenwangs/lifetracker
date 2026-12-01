@@ -28,8 +28,9 @@ async function mkPage(page: Page, title: string, text?: string) {
 const menu = (page: Page) => page.locator('.pagev .bar').getByRole('button', { name: 'Page menu' });
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Page actions' });
 const flipRow = (page: Page) =>
-	page.getByRole('menuitem', { name: /^(Make template|Stop being a template)$/ });
-const pill = (page: Page) => page.getByText("Template · edits don't change pages made from it");
+	page.getByRole('menuitem', { name: /^(Save as template|Turn back into a page)$/ });
+const pill = (page: Page) =>
+	page.getByText("This is a template. Changing it won't change pages already made from it.");
 const plus = (page: Page) => bottomBar(page).locator('button.add');
 
 test.describe.configure({ mode: 'serial' });
@@ -64,7 +65,7 @@ test('C10 Make template is a 48 dp page-actions row; the pill shows; Undo flips 
 	await expectTargets48(page);
 	await noDesktopHints(page);
 	await flipRow(page).click();
-	const toast = page.getByRole('status').filter({ hasText: 'Made template' });
+	const toast = page.getByRole('status').filter({ hasText: 'Saved as template' });
 	await expect(toast).toBeVisible();
 	await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible();
 	await expect(pill(page)).toBeVisible();

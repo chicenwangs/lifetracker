@@ -324,10 +324,7 @@
 				ondragging={(k) => (dragging = k)}
 			/>
 		{/if}
-		<div class="foot">
-			Drag on empty time, then type a title (/type, /calendar work too) · drag blocks to move, edges to resize
-			· drag items from the right onto a day
-		</div>
+		<div class="foot">Drag on empty time to add · drag blocks to move</div>
 	</section>
 
 	<aside class="side" aria-label="To schedule" bind:this={side}>
@@ -348,8 +345,8 @@
 		>
 			<h2>Not scheduled <span class="n">{data.notBlocked.length}</span></h2>
 			<span class="hint">
-				{#if dragging === 'block'}Drop here to take it off the timeline{:else}All-day items this week with no
-					time blocked. Drag onto the grid to block time; drag a block here to put it back.{/if}
+				{#if dragging === 'block'}Drop here to take it off the timeline{:else}Items with a date but no time
+					slot. Drag one onto the grid to give it a time.{/if}
 			</span>
 			{#each data.notBlocked as i (i.id)}
 				{@const c = colorsFor(i.type)}

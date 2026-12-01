@@ -56,6 +56,9 @@
 <section class="card panel gv">
 	<div class="top">
 		<h1>Knowledge graph</h1>
+		<p class="hint lead">
+			Each dot is a page. Lines show links and nesting. Pick a page to see what it connects to.
+		</p>
 		<fieldset class="show">
 			<legend class="label">Show</legend>
 			<label><input type="checkbox" bind:checked={showLinks} /> <span class="sw link"></span>Page links</label
@@ -68,10 +71,14 @@
 			>
 		</fieldset>
 		<label class="scope"
-			>Scope <select aria-label="Scope" bind:value={around}>
-				<option value={false}>Whole workspace</option>
+			>Pages <select
+				aria-label="Scope"
+				title={selected ? undefined : 'Select a page first'}
+				bind:value={around}
+			>
+				<option value={false}>All pages</option>
 				<option value={true} disabled={!selected}
-					>Around {sel ? sel.title || 'Untitled' : 'the selected page'}</option
+					>Only near {sel ? sel.title || 'Untitled' : 'the selected page'}</option
 				>
 			</select></label
 		>
@@ -80,7 +87,7 @@
 		>
 	</div>
 	{#if g0.truncated}<p class="hint">
-			Showing your {g0.nodes.length} most recently opened pages. Use Around a page to see one area.
+			Showing your {g0.nodes.length} most recently opened pages. Choose Only near a page to see one area.
 		</p>{/if}
 	{#if !g0.nodes.length}
 		<p class="hint">No pages yet. Pages and the links between them show up here.</p>
@@ -152,6 +159,11 @@
 		flex-wrap: wrap;
 		gap: 12px 20px;
 		align-items: center;
+	}
+	.lead {
+		flex-basis: 100%;
+		order: 1;
+		margin: -6px 0 0;
 	}
 	.top h1 {
 		margin: 0;

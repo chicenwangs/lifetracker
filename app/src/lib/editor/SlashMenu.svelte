@@ -43,12 +43,19 @@
 			<b>{item.title}</b>{#if item.hint}<span>{item.hint}</span>{/if}
 		</div>
 	{:else}
-		<div class="none">No results</div>
+		<div class="none">
+			No block matches<span class="desk">. Keep typing, or press Esc to type / as text.</span>
+		</div>
 	{/each}
 	<div class="keys" aria-hidden="true">↑↓ move · Enter insert · Esc cancel</div>
 </div>
 
 <style>
+	@media (max-width: 699px) {
+		.desk {
+			display: none;
+		}
+	}
 	.slash {
 		position: fixed;
 		z-index: 95;
