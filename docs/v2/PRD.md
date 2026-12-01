@@ -6,7 +6,7 @@ Set: **PRD.md** (what) → **FEATURES.md** (behaviour) → **DESIGN.md** (how). 
 
 ## 0. State now
 
-- **Latest release = v3.1.2** (2026-11-24; v3.1.1 + v3.1.0 2026-11-20, v3.0.0 2026-11-18, v2.0.0 2026-11-14). Release table = PHASES.md.
+- **Latest release = v4.0.0** (2026-11-26; the one release holding the v3.2 + v3.3 + Pages overhaul scope; owner tags and deploys). Earlier: v3.1.2 2026-11-24, v3.1.1 + v3.1.0 2026-11-20, v3.0.0 2026-11-18, v2.0.0 2026-11-14. Release table = PHASES.md.
 - **Live:** `https://planner.jeremyjosh.org`, homelab Docker + Cloudflare Tunnel. Last verified 2026-11-19 at v3.0.0. Ops contract = repo `docs/SERVICE-HANDOFF.md`.
 - **Rule: every v1.1.0 feature stays** (core loop tested 1 week). Parity list = RELEASE-PARITY.md.
 - v1.1.0 baseline (what the parity list covers) = Life Planner only: auth + open sign-up (admin can set invite-only), Home (month 2/3 + planner 1/3), Week, item peek, N quick add, trash, view-only calendar sharing by `LT-` code, light/dark theme ("gradient C").
@@ -168,6 +168,83 @@ Nobody guesses these. Block the feature until closed. Rec = suggestion only.
 
 **CLOSED 2026-11-13 (owner: "take all recs", answers = PHASES.md table):**
 D-01 explicit only · D-02 no, target needs own grant · D-03 whole DB · D-04 no · D-05 Yjs spike decides (ADR-008) · D-06 keep both copies · D-08 reject · D-09 items + blocks; never copy reminders, shares, secret flag · D-10 4 · D-11 later · D-12 25 MB; image/pdf/office/zip/txt; orphan grace 7 d · D-13 09:00 local, day before · D-14 show once late, mark missed · D-15 per-kind toggles + `15min`, no quiet hours · D-16 archived yes, trash no · D-17 30 d · D-18 trash 30 d · D-19 warn, keep raw value · D-20 no, page title · D-22 yes, one-time importer in P7 · D-23 push yes; link previews off by default · D-24 10 total incl. 5 defaults.
+
+**v4 (2026-11-26, merged cards 00–31 + F-378/F-379):** `O-1`…`O-12` → `D-25`…`D-36`, then `D-V4-01`…`D-V4-58` → `D-37`…`D-94`, in order. One line each: source id, choice, cards.
+
+| ID | Source | Choice | Cards |
+|---|---|---|---|
+| D-25 | O-1 | PLAN §7 items 1–8 hold: Slipped one-off/from-completion only; `on_calendar = 0` hidden on Month only; visibility per type; ICS private = Busy, own items; digest text + counts; 10-type cap + starter pack; Markdown `#` = child; voice plugin + `RECORD_AUDIO` note | 03–14, 27 |
+| D-26 | O-2 | One release v4.0.0 holds v3.2 + v3.3 + v4.0 scope; no v3.2/v3.3 tags | R1 |
+| D-27 | O-3 | Duplicate page copies the database schema only, no records | 17, 22, 26 |
+| D-28 | O-4 | Slipped strip starts collapsed on phone landscape only | 04 |
+| D-29 | O-5 | Today hides a repeating entry's linked planner block row, keeps "Skip this one" | 03, 09 |
+| D-30 | O-6 | Keep `+` while viewing Trash/Archive switches to Notes | — |
+| D-31 | O-7 | Voice permission text: "Speech is turned into text by Android's speech service, on your phone when it can." | 13 |
+| D-32 | O-8 | Owner does one real-phone dictation test before release; `NEEDS_REAL_PHONE: voice dictation`; never claim it works | 13, R1 |
+| D-33 | O-9 | Repeat from completion is hidden for UNTIL or COUNT rules | 09 |
+| D-34 | O-10 | A phone toast/snackbar never covers an open BottomSheet's button row | 04, F-378 |
+| D-35 | O-11 | Finishing one occurrence resets the series status to `todo` (normal and from-completion) | 09 |
+| D-36 | O-12 | Phone landscape with the keyboard open leaves the editor space as is | — |
+| D-37 | D-V4-01 | Journeys handle `/setup` and `/login`; desktop asserts Home and uses `/today`; edit a made page | 00 |
+| D-38 | D-V4-02 | Keep restore = the #244 route fix; card = tests + docs; restore stays owner-only | 01 |
+| D-39 | D-V4-03 | Hints gated on `pointer: fine`; sweep tabs and every sheet; keep the Android title | 02 |
+| D-40 | D-V4-04 | No `tz` in `targetDate`; Skip cancels due reminders; undated hides Postpone; postpone queues offline; one combined toast | 03 |
+| D-41 | D-V4-05 | Respect `hidden_types`; one bulk endpoint in one undo batch; "N more" count; toast errors; top placement; server-rendered | 04 |
+| D-42 | D-V4-06 | `ahead` keeps `getCalendar`; 62-day cap until card 07; own calendars only; `agenda` returns DTOs; native keeps its mapping | 05 |
+| D-43 | D-V4-07 | Week `⋯` → Print week; keep the title, hide rail/stats/hints; global + scoped print CSS; desktop only; A4 assertion; `window.print()` | 06 |
+| D-44 | D-V4-08 | Calendar feed Settings section; UTC `...Z`, no VTIMEZONE; 120/15 min per IP; no blocks; earliest block length; `maxDays` 400 | 07 |
+| D-45 | D-V4-09 | Partial UNIQUE `(calendar_id, ics_uid)`; loose `HH:MM` CHECK; hand-written 0011 + snapshot; owner real-data copy | 08 |
+| D-46 | D-V4-10 | Any daily/weekly/monthly rule with no BYDAY qualifies; a PATCH clears it; one reminder per date; whole-row edit; EXDATEs dormant | 09 |
+| D-47 | D-V4-11 | Never filter partner rows; type settings keep no-undo; one `shownOnMonth` helper; 48 dp label | 10 |
+| D-48 | D-V4-12 | Admin-only import into the admin's calendar; DTEND/re-import rules; one `undoable()` with created; 2 000-event cap; re-post the File | 11 |
+| D-49 | D-V4-13 | "first" = earliest timed/block start; done excluded; push title = digest text; mark attempted only after a live send (amended by D-V4-19); accept 15 min; items+blocks | 12 |
+| D-50 | D-V4-14 | Journey adds a timed item; Undo deletes via ItemView; handles setup/login; waits for Saved; no alert | 00 |
+| D-51 | D-V4-15 | Gate hints + `N` on phone; coarse test at 900×700 `hasTouch`; hint regex includes double/right click | 02 |
+| D-52 | D-V4-16 | Postpone detaches an occurrence; set lives in ItemView + Today sheet; extra C lines; `Needs: 02` | 03 |
+| D-53 | D-V4-17 | O-10 toast lift 8 px; bulk move all matching rows; offline toast; query returns `{items,total}` | 04 |
+| D-54 | D-V4-18 | Print forces 7 columns at any width; tests 1123×794; no failed-dialog state | 06 |
+| D-55 | D-V4-19 | Mark a digest attempted only after a push to a live subscription; an app-only user keeps the Android alarm (**amends D-V4-13**) | 12 |
+| D-56 | D-V4-20 | "Life Tracker only listens while this button is on." + O-7; no device check (`NEEDS_REAL_PHONE`); text notes only; `speech.ts`; fixed unavailable toast | 13 |
+| D-57 | D-V4-21 | One preset endpoint; `bad_slug` toast; phone `BottomSheet` 48 dp; Study = next unused swatch | 14 |
+| D-58 | D-V4-22 | Desktop icon left of the title; phone page-`⋯` row; journal the pages row but keep `revision`; shared `IconPicker`; icon above the title | 16, 18, 21 |
+| D-59 | D-V4-23 | Toast Undo trashes the copy (no journal); copy keeps only owned images; remap view configs; hide Duplicate on records/archived/trashed | 17 |
+| D-60 | D-V4-24 | Unknown-node line = Markdown mapping only; Colour stays until card 29; defaults Yellow + 💡; new toggle closed; TOC lists all H1–H3 | 18 |
+| D-61 | D-V4-25 | Group the feed by `seriesId`; all-day UNTIL/EXDATE date values, timed UTC; every error = 404; one-time URL via form action; `maxDays` 400; UID = series id; private Busy; `/cal/` exempt from CORP | 07 |
+| D-62 | D-V4-26 | Drop the `db:generate` clause; snapshot skip note; upgraded-column check; plain owner note; partial UNIQUE index (**amends D-V4-09**) | 08 |
+| D-63 | D-V4-27 | Daily/monthly only; shift `end_date`; journal the done copy; `recalcOwner` on `/cycle`; recreate a fired reminder; full copy fields/strings; update DESIGN | 09 |
+| D-64 | D-V4-28 | Phone hides Order/Used columns; `shownOnMonth(items)`; filter when the `on_calendar = false` set is non-empty; label "Month calendar" | 10 |
+| D-65 | D-V4-29 | First UID wins; trashed rows untouched; Untitled + 300 cap; unknown TZID skipped; inline preview; 1 MB client + server; UTC UNTIL to local; `undoable()` | 11 |
+| D-66 | D-V4-30 | Mark after a sent live push; text = local date of `at`; `agenda` counts; alarm id re-added each sync; "Nothing on today." preview; retry on failure | 12 |
+| D-67 | D-V4-31 | Create row = child of the edited page; toast Undo trashes and removes the link; empty Recent copy; shared page = own pages, no create; `recent?n=10`; fixed popover | 19 |
+| D-68 | D-V4-32 | One row per source page; server snippet, client bolds the title; newest link first; refresh on autosave; show on every page with links | 20 |
+| D-69 | D-V4-33 | Link + parent edges; `Depth 1 \| 2` default 2, not saved; empty copy; archived/record pages included; `Needs: 16`; extract `GraphView` | 21 |
+| D-70 | D-V4-34 | Owner-only template flag route; `Put under` picker; recent excludes, find/search include; Blank + From template; hide on records/archived/trashed; remove pins | 22 |
+| D-71 | D-V4-35 | Empty copy + Add a select property; toast Undo writes the old value; 500 + `Showing N of M`; thread access; Table + Board only; card body opens; first two props | 23 |
+| D-72 | D-V4-36 | "Add a date property"; day click creates and leaves a chip; chip/row opens; toast Undo; 220 px rail; gone-property message; 500 cap | 24 |
+| D-73 | D-V4-37 | One batched `notesFor` lookup; a VEVENT without UID is skipped "no ID"; a block counts on its start day | 07, 11, 12 |
+| D-74 | D-V4-38 | R1 merge = release point; version 4.0.0; RELEASE-NOTES dated 2026-11-26; owner tags; voice wording with no "works" claim; CHAT-HANDOFF v4.0.0; build.gradle derives | R1 |
+| D-75 | D-V4-39 | F-378 shield only (note creation keeps no Undo); touch/coarse only; toast exempt; 250 ms | F-378 |
+| D-76 | D-V4-40 | Every `cycleRow` caller uses the shared shield; touch/coarse; 250 ms; a deliberate double-tap counts once | F-379 |
+| D-77 | D-V4-41 | Gallery cover = page cover, else `--ground` + record icon; "No records yet." + New record | 25 |
+| D-78 | D-V4-42 | Starter = hidden template copied per tap; `pages.trash` several roots; Rating 1–5 not enforced; Workout title Exercise | 26 |
+| D-79 | D-V4-43 | 1 MB; page-`⋯` entry; four-way tone map + `<details>`; file-name root; one batch trash; `[[Title]]` resolves existing first; second import = second tree | 27 |
+| D-80 | D-V4-44 | One concatenated `.md`; no `# Title` line; images as links; underline plain; database first-view snapshot; phone BottomSheet + Copy | 28 |
+| D-81 | D-V4-45 | `⋮⋮` only; no Move to page; phone long press, no drag; Alt+↑↓ moves the whole selection; editor history only; Shift extends an existing selection | 29 |
+| D-82 | D-V4-46 | Add block `id`; `source_id = pageId:nodeId`; absolute reminders only; unticking restores nothing; owner only | 30 |
+| D-83 | D-V4-47 | Upload only; a copy keeps the cover only when the copier owns the file; decorative banner + "Page cover" name | 31 |
+| D-84 | D-V4-48 | Starter definitions are code; each tap makes a normal page; nothing leaks; one batch Undo (**amends D-V4-42**) | 26 |
+| D-85 | D-V4-49 | Callout tone map both directions (`note`/`tip`/`info`/`warning`/`caution`/`danger` keywords); a zero-content file is refused; export uses the first view by position | 27, 28 |
+| D-86 | D-V4-50 | Toast lift clamps in phone landscape; the invariant is "never covers the button row" (**amends D-V4-17**) | 04 |
+| D-87 | D-V4-51 | A digest is due late after downtime until the local date is marked; an unmarked 23:50 sends once | 12 |
+| D-88 | D-V4-52 | Omit zero segments; "Nothing on today." sends nothing | 12 |
+| D-89 | D-V4-53 | Microphone rationale copy lives once in the Keep sheet; keep the plugin alias; remove unused res strings | 13 |
+| D-90 | D-V4-54 | "(have it)" = exact, case-sensitive name; a slug clash is a separate `bad_slug` check | 14 |
+| D-91 | D-V4-55 | A copy of a shared page goes to my root; my own page copies below the source (**clarifies D-V4-23**) | 17 |
+| D-92 | D-V4-56 | The page being edited never appears in Recent or search; no self-link | 19 |
+| D-93 | D-V4-57 | CI-only generous waits (10 s/90 s/2 retries); the local gate keeps 5 s/60 s/0 | 24 |
+| D-94 | D-V4-58 | Drag drop line = `--accent`; DESIGN line 124 updated | 29 |
+
+**CLOSED 2026-11-26 (owner O-1…O-12 + every sprint decision):** the 70 rows above are D-25…D-94 — 12 owner decisions then 58 sprint decisions in order, no id skipped or reused. Amendments: D-V4-19 → D-V4-13, D-V4-26 → D-V4-09, D-V4-48 → D-V4-42, D-V4-50 → D-V4-17; D-V4-55 clarifies D-V4-23 and D-V4-58 changes DESIGN §2.8 only.
 
 ## 13. Milestones (single numbering — M0..M8)
 

@@ -4,13 +4,12 @@ Caveman rules for Claude Code in this repo. Read `AGENTS.md` first (one page of 
 
 ## Now
 
-- **Latest release = v3.1.2** (2026-11-24, bug-fix patch, milestone 3.1.2): tag + GHCR image + GitHub Release + `life-tracker-3.1.2.apk`. `app/package.json` = 3.1.2. Live upgrade = owner.
-- **v4 sprint (2026-11-26 →)**: one opencode session builds v4.0.0 alone. Contract `sprint/v4/SPRINT.md`, cards + decisions in `sprint/v4/`, plan in `docs/v4/`. One release v4.0.0 (no v3.2/v3.3 tags). Only the gate script (`C:\Users\Public\lt-v4\bin\gate.ps1`) says tests pass. Owner tags + deploys.
-- Live = `https://planner.jeremyjosh.org` (homelab Docker + Cloudflare Tunnel). Last verified 2026-11-19 via `/healthz` (then v3.0.0); not re-checked since. **Owner deploys. Agents never deploy, never touch live data.**
-- Last migration = 0010 (v3.1.x added none). Migrations 0009, 0010 shipped in v3.0.0.
-- Mobile overhaul (#106) DONE (`docs/v3/MOBILE-SPRINT.md`). Next = open GitHub issues (`gh issue list --state open`). v2.1 backlog (`docs/v2/CHAT-HANDOFF.md`) + `docs/REVIEW.md` Open items are parked. One branch + PR per issue off `main`.
-- Tests at this commit: 399 unit · desktop e2e 45 · phone e2e 314 (`docs/v3/QA-RUN-2026-11-23.md`).
-- Known bugs before you touch anything: `AGENTS.md` §Known issues.
+- **Latest release = v4.0.0** (dated 2026-11-26 per D-V4-38; one release holding v3.2 + v3.3 + Pages overhaul). `app/package.json` = 4.0.0. **Owner tags `v4.0.0` + deploys; agents never tag, release or deploy.**
+- **v4 sprint (2026-11-26 →)**: cards 00–31 + F-378/F-379 are merged; S3 verify loop runs (site gate → gap hunt → QA intake; a round is CLEAN only per SPRINT §2 item 4). Release prep = R1 on `v4/R1-release-prep`. `READY for v4.0.0` is written only when SPRINT §2 item 5 says so. Only the gate script (`C:\Users\Public\lt-v4\bin\gate.ps1`) says tests pass.
+- Live = `https://planner.jeremyjosh.org` (homelab Docker + Cloudflare Tunnel). Last verified 2026-11-19 via `/healthz` (then v3.0.0); v4.0.0 is **not deployed**. **Owner deploys. Agents never deploy, never touch live data.**
+- Last migration = **0012** (`pages.is_template`, `pages.cover_attachment_id`, `reminders.source_type` for `page_todo`); 0011 added `repeat_from_completion`, `ics_uid`, `types.on_calendar`, `users.digest_time`. Both ship in v4.0.0 (forward-only).
+- Tests at the v4.0.0 release-prep HEAD (site gate: 944 unit · desktop e2e 510 · phone e2e 332 + 318 landscape, 14 skipped). The gate result file is the only source.
+- Known bugs before you touch anything: `AGENTS.md` §Known issues. v2.1 backlog (`docs/v2/CHAT-HANDOFF.md`) + `docs/REVIEW.md` Open items are parked. One branch + PR per issue off `main`.
 
 ## Docs
 

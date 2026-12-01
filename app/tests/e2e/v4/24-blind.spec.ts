@@ -621,7 +621,7 @@ test('C11 desktop: loading, empty, no date property, stale property, unavailable
 		// only the first read is held; a later navigation must not abort a pending route
 		if (!slowed && route.request().method() === 'GET' && route.request().url().includes('/api/databases/')) {
 			slowed = true;
-			await new Promise((r) => setTimeout(r, 900));
+			await new Promise((r) => setTimeout(r, 2500));
 		}
 		await route.continue().catch(() => {});
 	};
@@ -630,7 +630,8 @@ test('C11 desktop: loading, empty, no date property, stale property, unavailable
 	);
 	await page.route('**/api/databases/**', slow);
 	try {
-		await page.goto(`/pages/${f1.pageId}`);
+		// domcontentloaded, not load: a slow machine must not spend the held fetch before the assertion starts
+		await page.goto(`/pages/${f1.pageId}`, { waitUntil: 'domcontentloaded' });
 		await expect(page.getByText('Loading database…')).toBeVisible();
 		await loaded;
 	} finally {

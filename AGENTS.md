@@ -6,10 +6,10 @@ Read this first. One page of truth; deeper docs at the end. Caveman style: short
 
 - Self-hosted Notion replacement for one household (owner + partner, 2–5 users). Calendar + day planner + notes (Keep) + wiki (Pages, databases, graph) + reminders + sharing.
 - Repo `github.com/chicenwangs/lifetracker` (private). Local: `C:\Users\jeremy josh\Desktop\life-tracker`. Branch `main`.
-- Latest release: **v3.1.2** (bug-fix patch, milestone 3.1.2; tag, GHCR image, GitHub Release, APK; 2026-11-24). `app/package.json` = 3.1.2. Live upgrade = owner.
+- Latest release: **v4.0.0** (one release: planner + Keep + Pages overhaul; tag, GHCR image, GitHub Release, APK; dated 2026-11-26 by the plan). `app/package.json` = 4.0.0. **Owner tags and deploys; agents never tag, release or deploy.**
 - Live: `https://planner.jeremyjosh.org` (homelab Docker Compose + Cloudflare Tunnel). Last verified 2026-11-19: `/healthz` → `{"ok":true,"db":true,"version":"3.0.0","jobs":true}`. Not re-checked since v3.1.x. **Owner deploys. Agents never deploy and never touch live data.**
 - Android app ships per release (`life-tracker-X.Y.Z.apk`), Capacitor 8 shell in `mobile/`.
-- v4 sprint (2026-11-26 →): `sprint/v4/SPRINT.md`. Plan: `docs/v4/PLAN.md` (§7 owner decisions), `BREAKDOWN.md`, `DESIGN.md`, `wireframes/v4/index.html`. Decisions: `sprint/v4/DECISIONS.md`. One release v4.0.0.
+- v4 sprint (2026-11-26 →): `sprint/v4/SPRINT.md`. Plan: `docs/v4/PLAN.md` (§7 owner decisions), `BREAKDOWN.md`, `DESIGN.md`, `wireframes/v4/index.html`. Decisions: `sprint/v4/DECISIONS.md` (O-1…O-12 + D-V4-01…58, all in PRD §12). One release v4.0.0.
 
 ## Run it
 
@@ -26,7 +26,7 @@ npm run dev                # http://localhost:5173, reads app/.env
 
 ## Stack (do not drift)
 
-- Node 22 · SvelteKit 2 + Svelte 5 runes · TypeScript · better-sqlite3 (pinned 12.11.1) · Drizzle SQL migrations (forward-only, `app/drizzle/0000…0010`) · zod `.strict()` · Tiptap editor · sigma graph · web-push · Vitest · Playwright (desktop + phone projects) · Capacitor 8 (Java plugins in `mobile/android/app/src/main/java/...`).
+- Node 22 · SvelteKit 2 + Svelte 5 runes · TypeScript · better-sqlite3 (pinned 12.11.1) · Drizzle SQL migrations (forward-only, `app/drizzle/0000…0012`) · zod `.strict()` · Tiptap editor · sigma graph · web-push · Vitest · Playwright (desktop + phone projects) · Capacitor 8 (Java plugins in `mobile/android/app/src/main/java/...`).
 - One process, one SQLite file, no external services. Deliverable = Docker image on GHCR + GitHub Release.
 - Routes never build SQL; `app/src/lib/server/repo/*` owns SQL + scoping. Never trust client user/owner ids.
 - Item `date`/`time` are owner-local; time blocks and `*_at` columns are UTC. Never `new Date('YYYY-MM-DD')` for a day key.
@@ -59,22 +59,23 @@ Routes that exist (2026-11): `/`, `/today`, `/week`, `/month`, `/item/[id]`, `/k
 - Offline: service worker shell + offline badge; Keep edits and quick adds queue in `lib/client/offline.ts`; the Android app adds a real `offline.html` fallback.
 - Android extras: 6 widgets (Timeline, Keep, Now&Next, Quick, Countdown, Week), exact-alarm reminders (no FCM), in-app updater that polls GitHub Releases, theme-matched status bars, sign-out clears alarms/cache.
 
-## Current state (2026-11-24)
+## Current state (2026-11-26, v4.0.0 release prep)
 
-- v3.0.0 released 2026-11-18 (mobile overhaul #106, repeating items #72/#73, security pass #22–#59, review fixes #155–#211, QA-loop fixes #221–#232). Migrations 0009 (`users.hints_seen`), 0010 (`users.default_reminder`).
-- v3.1.0/v3.1.1 (2026-11-20): QA-loop fixes, timetable removed. v3.1.2: 48 QA-loop bugs (#272–#313, #324, #348, #362–#364, #375). No migration since 0010.
-- Tests at this commit, independent QA pass: **399 unit**, **desktop e2e 45**, **phone e2e 314** (phone + landscape). See `docs/v3/QA-RUN-2026-11-23.md`.
-- Docs drift was fixed 2026-11-19 (live version, test counts, tree, handoff). If a doc disagrees with code, code wins, then update the doc.
+- v4.0.0 holds the v3.2 + v3.3 + Pages overhaul scope in one release (O-2): planner reschedule/Skip/Slipped, repeat from completion, per-type Month switch, print week, ICS feed + ICS import, daily digest, Android voice note, type presets; page icon/duplicate/cover, callout/toggle/TOC, `[[` picker, backlinks, local graph, templates + starter pages, Markdown import/export, block handles, to-do reminders; database board/calendar/gallery views. F-378/F-379 tap shields merged.
+- Migrations **0011** (`repeat_from_completion`, `ics_uid`, `types.on_calendar`, `users.digest_time`) and **0012** (`pages.is_template`, `pages.cover_attachment_id`, `reminders.source_type` rebuild for `page_todo`) ship in v4.0.0 (forward-only; card 15). No migration since.
+- Tests at the v4.0.0 release-prep HEAD (site gate: lint, check, unit, desktop, phone, phone-landscape, migrations on empty + upgraded v3.1.2 + new seed, Android build, 3 production smokes): **944 unit**, **desktop e2e 510**, **phone e2e 332 + 318 landscape (14 skipped)**. The gate result file is the only source.
+- Android-only additions in v4: `RECORD_AUDIO` voice dictation (Keep composer; text only, no recording) and the digest exact alarm. The web app has no mic. The owner's real-phone dictation test is still outstanding (`NEEDS_REAL_PHONE`).
+- Docs drift: if a doc disagrees with code, code wins, then update the doc.
 - Backlog lives in `docs/v2/CHAT-HANDOFF.md` §"v2.1" and open review items in `docs/REVIEW.md`.
 
-## Known issues (re-verified 2026-11-23, QA pass of release/3.1.2)
+## Known issues (re-verified 2026-11-26, v4.0.0 release prep)
 
 1. Theme e2e test is a midnight hazard: it sets Light 00:00 / Dark 23:59 and asserts light; it failed at 00:00 and passed at 00:01. Run e2e outside that minute.
 2. Dev server + service worker can serve a stale cached page (old data, no hydration) when the server is down. Do not judge offline behaviour on `vite dev`; build and run the server.
 
 ## Testing recipe (localhost + Android emulator)
 
-- Unit: `cd app; npm run test:unit`. E2E: `npm run test:e2e` (45 desktop) / `npm run test:e2e:phone` (phone + landscape, 314). E2E uses its own temp DB (`E2E_DIR`, port 4173) — no need to stop a dev server on another port, but both share `.svelte-kit`, so do not run two Vite servers on the same checkout.
+- Unit: `cd app; npm run test:unit`. E2E: `npm run test:e2e` (510 desktop) / `npm run test:e2e:phone` (phone + landscape, 332 + 318). E2E uses its own temp DB (`E2E_DIR`, port 4173) — no need to stop a dev server on another port, but both share `.svelte-kit`, so do not run two Vite servers on the same checkout.
 - Emulator: AVD `lt_pixel7` (`%LOCALAPPDATA%\Android\Sdk\emulator\emulator.exe -avd lt_pixel7`), `adb` in `%LOCALAPPDATA%\Android\Sdk\platform-tools\`. Start the dev server on **4174** against `data/qa/app.db`, then `adb reverse tcp:4174 tcp:4174`.
 - Debug APK `mobile/android/app/build/outputs/apk/debug/app-debug.apk` embeds `http://localhost:4174` (cleartext). `adb install -r` it; the installed release app is older and will offer the newest release as an update instead.
 - WebView inspection works on the debug build: `adb shell cat /proc/net/unix | findstr webview_devtools`, `adb forward tcp:9223 localabstract:webview_devtools_remote_<pid>`, then `http://127.0.0.1:9223/json` → CDP WebSocket (Node 22 has global `WebSocket`). That is how to read `document.body.innerText`, click, and screenshot without OCR. `adb shell uiautomator dump` shows only an empty `<WebView>` node — not useful here.

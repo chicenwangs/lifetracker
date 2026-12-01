@@ -1,16 +1,16 @@
-# HANDOFF — current state (2026-11-24)
+# HANDOFF — current state (2026-11-26, v4.0.0 release prep)
 
 Caveman doc. Read `AGENTS.md` first (one page), then this. Repo `github.com/chicenwangs/lifetracker` (private), branch `main`, PC copy `Desktop\life-tracker`.
 
 ## Now
 
-- **Latest release = v3.1.2** (2026-11-24, bug-fix patch, milestone 3.1.2). `app/package.json` = 3.1.2. Android APK `life-tracker-3.1.2.apk` on the release; installed phones self-update. Live upgrade = owner.
-- Live = `https://planner.jeremyjosh.org` (homelab Docker Compose + Cloudflare Tunnel). Last verified 2026-11-19: `/healthz` → `version":"3.0.0"`, `jobs:true`; not re-checked since v3.1.x. Owner deploys; agents never deploy and never touch live data.
-- **399 unit** · **desktop e2e 45** · **phone e2e 314**. Independent QA pass — `docs/v3/QA-RUN-2026-11-23.md`.
-- Mobile overhaul (#106) done. v3.0.0 shipped repeating items, reminder actions, Android widgets/updater, offline, security + QA fixes.
-- Next = open GitHub issues (`gh issue list --state open`). v2.1 backlog (`docs/v2/CHAT-HANDOFF.md` §v2.1) and `docs/REVIEW.md` Open items are parked. One branch + PR per issue off `main`.
+- **Latest release = v4.0.0** (dated 2026-11-26 per D-V4-38; one release: planner + Keep + Pages overhaul; migrations 0011 + 0012). `app/package.json` = 4.0.0. **Owner tags `v4.0.0` and deploys; agents never tag, release or deploy.** Android APK `life-tracker-4.0.0.apk` ships on that release; installed phones self-update.
+- Live = `https://planner.jeremyjosh.org` (homelab Docker Compose + Cloudflare Tunnel). Last verified 2026-11-19: `/healthz` → `version":"3.0.0"`, `jobs:true`; v4.0.0 is **not deployed**. Owner deploys; agents never deploy and never touch live data.
+- **944 unit** · **desktop e2e 510** · **phone e2e 332 + 318 landscape (14 skipped)** on the v4.0.0 release-prep site gate (lint, check, unit, desktop, phone, migrations, Android build, 3 production smokes). The gate result file is the only source.
+- v4 sprint S3 verify loop: cards 00–31 + F-378/F-379 merged; release prep = R1. `READY for v4.0.0` only when SPRINT §3 says so.
+- Next = the S3 gap-hunt rounds + any open GitHub issues (`gh issue list --state open`). v2.1 backlog (`docs/v2/CHAT-HANDOFF.md` §v2.1) and `docs/REVIEW.md` Open items are parked. One branch + PR per issue off `main`.
 
-Release history and per-phase test counts: `docs/v2/PHASES.md` (v3 row = mobile overhaul, migrations 0009/0010). Release notes: `docs/v2/RELEASE-NOTES.md`. What the app does now, newest first: `docs/BUILD-NOTES.md`.
+Release history and per-phase test counts: `docs/v2/PHASES.md` (v4.0.0 row = one-release planner + Pages overhaul, migrations 0011/0012). Release notes: `docs/v2/RELEASE-NOTES.md`. What the app does now, newest first: `docs/BUILD-NOTES.md`.
 
 ## Run / test
 
@@ -20,8 +20,8 @@ npm run dev                # 5173, uses app/.env (real data — do not test on i
 npm run check              # svelte-check
 npm run lint               # prettier --check + eslint
 npm run test:unit          # vitest
-npm run test:e2e           # 45 desktop tests, own temp DB on 4173 (E2E_PORT to change)
-npm run test:e2e:phone     # phone + phone-landscape, 314 tests
+npm run test:e2e           # 510 desktop tests, own temp DB on 4173 (E2E_PORT to change)
+npm run test:e2e:phone     # phone + phone-landscape, 332 + 318 tests
 ```
 
 Against the throwaway QA DB instead of real data:
@@ -82,7 +82,7 @@ API (`app/src/routes/api/`): `attachments blocks calendar database-properties da
 - Phone: layout < 700 px or coarse pointer ≤ 500 px height; 48 dp targets; one bottom sheet; Back closes the top layer; no desktop wording.
 - Docs: `AGENTS.md` → this → `BUILD-NOTES.md` → `v2/PRD`/`FEATURES`/`DESIGN`. When docs disagree: code > BUILD-NOTES > TECHNICAL > REQUIREMENTS.
 
-## Known issues (re-verified 2026-11-23, QA pass of release/3.1.2)
+## Known issues (re-verified 2026-11-26, v4.0.0 release prep)
 
 1. Theme e2e test is invalid between 23:59 and 00:00 (it sets Light 00:00 / Dark 23:59).
 2. Offline testing on `vite dev` can show a stale service-worker cache (old rows, dead hydration). Use a built server.
