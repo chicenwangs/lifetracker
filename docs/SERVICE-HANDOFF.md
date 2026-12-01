@@ -2,7 +2,7 @@
 
 You run this service. You do not need the source code or its history. Everything to deploy, operate, upgrade, roll back and recover it is here plus the files in `deploy/` (also attached to every GitHub Release).
 
-**State:** latest release = **v3.1.2** (2026-11-24). Live last verified 2026-11-19 at **v3.0.0** (`/healthz` → `"version":"3.0.0"`, `jobs:true`); not re-checked since. v3 adds the Android app, repeating items, reminder actions and offline; migrations 0009 + 0010 (§5). v3.1.x adds no migration.
+**State:** latest release = **v4.0.0** (2026-11-26; one release: planner + Keep + Pages overhaul). Live last verified 2026-11-19 at **v3.0.0** (`/healthz` → `"version":"3.0.0"`, `jobs:true`); **v4.0.0 is not deployed** and no live upgrade is claimed. v3 adds the Android app, repeating items, reminder actions and offline; migrations 0009 + 0010 (§5). v3.1.x adds no migration. v4.0.0 adds migrations **0011 + 0012**, a public ICS feed, the daily digest and an Android-only microphone permission (§5, §8).
 
 Owner: Jeremy (`chicenwangs`). Target: Ubuntu homelab, Docker Compose, public at `https://planner.jeremyjosh.org` through a Cloudflare Tunnel. Learning goal: run it the way a company ops team would.
 
@@ -65,6 +65,8 @@ browser ──https──> Cloudflare edge ──tunnel──> cloudflared ─�
 | `REMINDER_POLL_INTERVAL_MS` | v2, default `30000` | How often due reminders are checked. |
 | `BODY_SIZE_LIMIT` | set by the image | `26M` so uploads reach the app. The app itself refuses any other request body over 1 MB, and any write with a chunked body (no Content-Length). Don't lower it below `MAX_UPLOAD_BYTES`. |
 
+v4 public surface: `GET /cal/<token>.ics` (no login, read-only, per-IP rate-limited, no outbound calls — §1) and the daily digest job inside the app (same push allowlist; the Android app gets the digest alarm through `/api/native`). The APK asks for `RECORD_AUDIO`; the permission is Android-only and the web app has no microphone button.
+
 ## 4. First deploy
 
 Host prep (Ubuntu): Docker Engine + compose plugin, `sqlite3` (`apt install sqlite3`), a GitHub PAT with `read:packages`.
@@ -99,6 +101,8 @@ echo "$GHCR_PAT" | docker login ghcr.io -u chicenwangs --password-stdin
 
 **Upgrade:** read the release notes → `sudo ./backup.sh` → set `APP_VERSION=X.Y.Z` in `.env` → `docker compose pull app && docker compose up -d app` → watch `docker compose logs -f app` for `[boot] vX.Y.Z` → `curl -s https://planner.jeremyjosh.org/healthz` shows the new version.
 
+**v3.1.2 → v4.0.0:** **migrations 0011 + 0012** (forward-only: items `repeat_from_completion`, `ics_uid` + index; item types `on_calendar`; users `digest_time`; pages `is_template`, `cover_attachment_id`; reminders rebuild for `page_todo`). `sudo ./backup.sh` first (that backup is the rollback point), unpack `deploy-v4.0.0.tar.gz`, `APP_VERSION=4.0.0` → pull + up. First boot runs the two migrations (seconds). `/healthz` → `"version":"4.0.0"`. Rollback = `APP_VERSION=3.1.2` **and** `sudo ./restore.sh <that backup>` (3.1.2 cannot read the v4 schema). Android: install `life-tracker-4.0.0.apk`; it asks for `RECORD_AUDIO` on the first mic tap. New public route `GET /cal/<token>.ics` (§1) and the daily digest need no env var. Any v3.x goes straight to v4.0.0.
+
 **v3.1.1 → v3.1.2:** **no migration**, no env change. Normal upgrade with `APP_VERSION=3.1.2`. Rollback = `APP_VERSION=3.1.1` + `up -d` (no restore needed). Bug fixes (offline data loss, repeat rules, undo, accessibility). `/healthz` → `"version":"3.1.2"`. Any v3.x goes straight to 3.1.2.
 
 **v3.1.0 → v3.1.1:** **no migration**. Normal upgrade with `APP_VERSION=3.1.1`. Rollback = `APP_VERSION=3.1.0` + `up -d` (no restore needed). Removes the `/timetable` page. `/healthz` → `"version":"3.1.1"`.
@@ -115,12 +119,12 @@ echo "$GHCR_PAT" | docker login ghcr.io -u chicenwangs --password-stdin
 
 **v2.0.0 → v2.0.1:** fixes only, **no migration**. Normal upgrade line above with `APP_VERSION=2.0.1`. Rollback = `APP_VERSION=2.0.0` + `up -d` (no restore needed). Deploy bundle unchanged except `.env.example` version.
 
-**v1.1.0 → v2 (one time, migration release; go straight to the newest release, e.g. 3.1.2):**
+**v1.1.0 → v2 (one time, migration release; go straight to the newest release, e.g. 4.0.0):**
 1. `sudo ./backup.sh` and copy `data/backups/app-<ts>.db.gz` off the box. This is the rollback point.
-2. Unpack `deploy-v3.1.2.tar.gz` (or the newest) over `/opt/life-tracker` (new `backup.sh`/`restore.sh` also back up `data/uploads`). Keep your `.env`.
+2. Unpack `deploy-v4.0.0.tar.gz` (or the newest) over `/opt/life-tracker` (new `backup.sh`/`restore.sh` also back up `data/uploads`). Keep your `.env`.
 3. Optional new env (all can stay unset): `VAPID_*` for push, `UPLOAD_DIR`/`MAX_UPLOAD_BYTES`, `JOBS_ENABLED`, `REMINDER_POLL_INTERVAL_MS`. With VAPID keys: allow outbound 443 to the push services (§1).
-4. `APP_VERSION=3.1.2` → pull + up. First boot runs migrations 0003–0010 (seconds), then `[boot] v3.1.2 db ready … jobs=true push=on|off`.
-5. `/healthz` → `"version":"3.1.2"`, `"jobs":true`. Run §8 incl. the v2 lines.
+4. `APP_VERSION=4.0.0` → pull + up. First boot runs migrations 0003–0012 (seconds), then `[boot] v4.0.0 db ready … jobs=true push=on|off`.
+5. `/healthz` → `"version":"4.0.0"`, `"jobs":true`. Run §8 incl. the v2 lines.
 6. Rollback: `APP_VERSION=1.1.0` **and** `sudo ./restore.sh <the backup from step 1>`. v1.1.0 cannot read the v2 schema.
 
 **Roll back:** set `APP_VERSION` back → `docker compose up -d app`. If the newer release ran a DB migration (release notes say "migration"), the old version may not read the new schema: restore the backup taken before the upgrade (`sudo ./restore.sh data/backups/app-<ts>.db.gz`). Migrations are forward-only.
@@ -185,6 +189,10 @@ echo "$GHCR_PAT" | docker login ghcr.io -u chicenwangs --password-stdin
 - [ ] v2.0.2: phone (Chrome) → Settings › Notifications → Send a test pops up with the screen off. Fail → `docker compose logs app | grep push` (403 = keys, 410 = device expired).
 - [ ] v2.0.1: Pages page shows the bar (Pin · Share · ⋯); Settings › Preferences › Header pins ↑ ↓ changes the header order.
 - [ ] v2: `sudo ./backup.sh` writes both `app-<ts>.db.gz` and `uploads-<ts>.tar.gz`.
+- [ ] v4: Settings › Calendar feed → Create feed link; the URL fetches `200` + `text/calendar` in a private window (no login), contains a known item, hides a private item as `Busy`, and Rotate turns the old URL into `404`.
+- [ ] v4: Settings › Notifications → `Daily agenda` 2 minutes ahead → one push arrives (`N items · M blocks · first HH:MM`); an empty day sends nothing; on the Android app the digest alarm fires at the same local time and opens Today.
+- [ ] v4: Android app: the first mic tap in a Keep note asks for the microphone once and inserts dictated text; denying it still saves typed text; the web app has no mic button.
+- [ ] v4: after the upgrade a page opens with its icon/cover, a database `Board` · `Calendar` · `Gallery` view loads, a template + `[[` link and a Slipped strip still work.
 
 - [ ] v2.0.3+: Android app installs from the release, signs in, Today + Keep widgets fill within a minute, a `/remind 15min` reminder rings on the phone.
 
