@@ -60,7 +60,7 @@ test('Open full: Back + title, fields as 48 dp rows', async () => {
 	await expect(sheet()).toBeHidden();
 	await expect(page.getByRole('banner').getByRole('button', { name: 'Back' })).toBeVisible();
 	await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toBeHidden();
-	for (const f of ['Type', 'Date', 'Time', 'Until']) {
+	for (const f of ['Type', 'Date', 'Time', 'Last day']) {
 		const b = await page.locator('label.prop', { hasText: f }).first().boundingBox();
 		expect(b!.height).toBeGreaterThanOrEqual(48);
 	}

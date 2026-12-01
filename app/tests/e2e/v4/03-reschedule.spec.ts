@@ -116,13 +116,13 @@ test('C4/C5 +1 week keeps the time, moves a multi-day end date, and Undo restore
 		expect((await sent).postDataJSON()).toEqual({ date: day, endDate: end });
 		await expect(page.locator('.toast')).toContainText('Moved "C4 span" to');
 		await expect(page.getByLabel('Date', { exact: true })).toHaveValue(day);
-		await expect(page.getByLabel('Until', { exact: true })).toHaveValue(end);
+		await expect(page.getByLabel('Last day', { exact: true })).toHaveValue(end);
 		const after = (await api(page, 'GET', `/api/items/${id}`)).j.item;
 		expect(after).toMatchObject({ date: day, endDate: end, time: '09:30' });
 
 		await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
 		await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2027-03-01');
-		await expect(page.getByLabel('Until', { exact: true })).toHaveValue('2027-03-03');
+		await expect(page.getByLabel('Last day', { exact: true })).toHaveValue('2027-03-03');
 		const back = (await api(page, 'GET', `/api/items/${id}`)).j.item;
 		expect(back).toMatchObject({ date: '2027-03-01', endDate: '2027-03-03', time: '09:30' });
 	} finally {
