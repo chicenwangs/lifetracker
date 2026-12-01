@@ -193,7 +193,7 @@
 					>
 					<td>
 						<button
-							class="btn sm"
+							class="btn sm del"
 							type="button"
 							onclick={() => {
 								deleting = t;
@@ -480,6 +480,13 @@
 		}
 		.col-del {
 			width: 17%;
+		}
+		/* every row has Delete now (built-ins too): keep it inside its 17% cell at 48 dp */
+		.del {
+			min-width: 48px;
+			min-height: 48px;
+			padding: 0 2px;
+			font-size: 12px;
 		}
 		th,
 		td {

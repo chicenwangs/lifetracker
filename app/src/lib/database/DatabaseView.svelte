@@ -1171,9 +1171,13 @@
 		.pmenu select {
 			min-height: 48px;
 		}
+		.tool {
+			min-height: 48px;
+		}
 		.mini,
 		.th,
-		.soft {
+		.soft,
+		.tool {
 			min-width: 48px;
 		}
 	}

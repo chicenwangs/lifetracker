@@ -34,7 +34,7 @@ test('C10 phone: Add sheet Page tab lists the three starters at >= 48 dp, Back c
 	);
 	for (const [i, row] of rows.entries()) {
 		await expect(row).toBeVisible();
-		await expect(row).toContainText(['gallery', 'table + calendar', 'board'][i] as string);
+		await expect(row).toContainText(['books, films', 'habits, spending', 'tasks, applications'][i] as string);
 		const box = await row.boundingBox();
 		expect(box, `row ${i}`).not.toBeNull();
 		expect(Math.round(box!.height), `row ${i}`).toBeGreaterThanOrEqual(48);
