@@ -43,6 +43,30 @@
 	let error = $state('');
 	let online = $state(true);
 	let input: HTMLInputElement | undefined = $state();
+	// owner review: paste Markdown (from another app or an AI chat) as well as picking a file
+	let pasted = $state('');
+	let copied = $state(false);
+	const PROMPT = `Turn my notes into one Markdown document I can import into Life Tracker.
+Rules:
+- Start with one short paragraph. It becomes the top page.
+- Put every note under its own level-1 heading: "# Note title". Each one becomes a page.
+- Inside a note use "##" and "###" for sections, "-" for bullets, "1." for numbered steps.
+- To-dos: "- [ ] open" and "- [x] done".
+- Callouts: "> [!note]", "> [!tip]", "> [!warning]" or "> [!danger]" on the first line, then "> text".
+- Tables as Markdown pipe tables. Code in fenced code blocks.
+- Link one note to another with [[Exact note title]].
+- No HTML and no images. Reply with only the Markdown, in one code block.`;
+	async function copyPrompt() {
+		await navigator.clipboard?.writeText(PROMPT).catch(() => {});
+		copied = true;
+		setTimeout(() => (copied = false), 2000);
+	}
+	function usePasted() {
+		const t = pasted.trim();
+		if (!t) return;
+		// the server reads a file: the pasted text becomes one; its name is the top page's title (rename after)
+		void useFile(new File([t], 'Pasted notes.md', { type: 'text/markdown' }));
+	}
 
 	onMount(() => {
 		const set = () => (online = navigator.onLine);
@@ -107,7 +131,9 @@
 	}
 	async function choose(e: Event) {
 		const f = (e.currentTarget as HTMLInputElement).files?.[0] ?? null;
-		if (!f) return;
+		if (f) await useFile(f);
+	}
+	async function useFile(f: File) {
 		error = '';
 		preview = null;
 		// the client refuses an over-limit file before any upload (the server re-checks)
@@ -222,9 +248,43 @@
 				>
 			</div>
 		{:else}
-			<p class="hint">
-				A `.md` file: each `#` heading makes a child page, text before the first one is the root page.
-			</p>
+			<label class="pick">
+				<span>Or paste Markdown</span>
+				<textarea
+					rows="5"
+					aria-label="Markdown text"
+					placeholder={'# First page\nSome text…\n\n# Second page\n- [ ] a to-do'}
+					disabled={!online || busy}
+					bind:value={pasted}
+				></textarea>
+			</label>
+			<div class="row">
+				<button class="btn" type="button" disabled={!online || !pasted.trim()} onclick={usePasted}
+					>Preview pasted text</button
+				>
+			</div>
+			<details class="guide">
+				<summary>How the format works</summary>
+				<ul>
+					<li>Text before the first <code>#</code> heading is the top page.</li>
+					<li>Every <code># Heading</code> becomes its own page under it.</li>
+					<li><code>##</code> and <code>###</code> stay headings inside a page.</li>
+					<li><code>- [ ]</code> / <code>- [x]</code> become to-dos; <code>&gt; [!tip]</code> becomes a callout.</li>
+					<li><code>[[Page title]]</code> links to a page with that exact title (new or existing).</li>
+					<li>Lists, quotes, tables, code and <code>&lt;details&gt;</code> toggles come across too.</li>
+				</ul>
+			</details>
+			<details class="guide">
+				<summary>Bring notes from ChatGPT, Claude or another app</summary>
+				<ol>
+					<li>Copy this prompt.</li>
+					<li>Paste it into the other app, then paste or describe your notes.</li>
+					<li>Copy its answer into “Or paste Markdown” above.</li>
+				</ol>
+				<pre class="prompt">{PROMPT}</pre>
+				<button class="btn sm" type="button" onclick={copyPrompt}>{copied ? 'Copied' : 'Copy prompt'}</button>
+			</details>
+			<p class="hint">To save a page in the same format: page ⋯ › Export Markdown.</p>
 		{/if}
 	</div>
 {/snippet}
@@ -307,6 +367,43 @@
 		border: 1.5px solid var(--input);
 		border-radius: 8px;
 		background: var(--field);
+		color: var(--ink);
+	}
+	.pick textarea {
+		font: inherit;
+		font-family: var(--mono, ui-monospace, monospace);
+		font-size: 12.5px;
+		padding: 6px 8px;
+		border: 1.5px solid var(--input);
+		border-radius: 8px;
+		background: var(--field);
+		color: var(--ink);
+		resize: vertical;
+	}
+	.guide {
+		font-size: 13px;
+		color: var(--ink);
+	}
+	.guide summary {
+		min-height: 24px;
+		cursor: pointer;
+		font-weight: 600;
+	}
+	.guide ul,
+	.guide ol {
+		margin: 6px 0;
+		padding-left: 20px;
+		color: var(--quiet);
+	}
+	.prompt {
+		margin: 6px 0;
+		padding: 8px 10px;
+		max-height: 180px;
+		overflow: auto;
+		white-space: pre-wrap;
+		border-radius: 8px;
+		background: var(--ground);
+		font-size: 12px;
 		color: var(--ink);
 	}
 	.alert {

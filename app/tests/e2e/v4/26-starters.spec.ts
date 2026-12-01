@@ -100,6 +100,7 @@ test('C1 New page ▾ lists Starter templates ▸ after From template ▸; exact
 	expect(await pop.getByRole('menuitem').allInnerTexts()).toEqual([
 		'Blank page',
 		'From template ▸',
+		'Import Markdown…',
 		'Starter templates ▸',
 	]);
 	await pop.getByRole('menuitem', { name: 'Starter templates ▸' }).click();

@@ -116,7 +116,7 @@ test('C1 desktop: New page lists Starter templates after From template, with exa
 	const labels = await menu
 		.getByRole('menuitem')
 		.evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()));
-	expect(labels).toEqual(['Blank page', 'From template ▸', 'Starter templates ▸']);
+	expect(labels).toEqual(['Blank page', 'From template ▸', 'Import Markdown…', 'Starter templates ▸']);
 	expect(labels.indexOf('Starter templates ▸')).toBeGreaterThan(labels.indexOf('From template ▸'));
 
 	const sub = await openStarters();

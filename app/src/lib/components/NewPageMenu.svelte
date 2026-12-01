@@ -4,6 +4,7 @@
 	import { createFromTemplate, createPage, createStarter } from '$lib/client/newPage';
 	import { STARTERS, type StarterKind } from '$lib/starters';
 	import type { PageNode } from '$lib/types';
+	import MarkdownImport from './MarkdownImport.svelte';
 
 	let {
 		templates,
@@ -16,6 +17,7 @@
 	let open = $state(false);
 	let tplOpen = $state(false);
 	let startersOpen = $state(false);
+	let importing = $state(false);
 	let busy = $state(false);
 	let chosen = $state<{ id: string; title: string; icon: string | null } | null>(null);
 	let parentId = $state('');
@@ -131,6 +133,10 @@
 						</div>
 					{/if}
 				</div>
+				<!-- owner review: importing is a way to make pages, so it lives here as well as page ⋯ -->
+				<button role="menuitem" type="button" onclick={() => (close(), (importing = true))}
+					>Import Markdown…</button
+				>
 				<!-- card 26 (D-V4-48): code-defined starters, always listed; each tap makes one normal page -->
 				<div class="item" role="none">
 					<button
@@ -171,6 +177,10 @@
 		</div>
 	{/if}
 </div>
+
+{#if importing}
+	<MarkdownImport tree={pages} currentId="" onclose={() => (importing = false)} />
+{/if}
 
 <svelte:window
 	onclick={(e) => {
