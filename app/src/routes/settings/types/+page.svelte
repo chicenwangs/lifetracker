@@ -192,16 +192,14 @@
 						></td
 					>
 					<td>
-						{#if t.builtin}<span class="hint">built-in</span>{:else}
-							<button
-								class="btn sm"
-								type="button"
-								onclick={() => {
-									deleting = t;
-									moveTo = '';
-								}}>Delete</button
-							>
-						{/if}
+						<button
+							class="btn sm"
+							type="button"
+							onclick={() => {
+								deleting = t;
+								moveTo = '';
+							}}>Delete</button
+						>
 					</td>
 				</tr>
 				<!-- phone only (D-V4-28): the two older flags sit under the name, so every switch keeps its 48 dp tap

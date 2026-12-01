@@ -180,11 +180,11 @@ export function patch(ownerId: string, id: string, p: z.infer<typeof patchSchema
 	});
 }
 
-/** delete a custom type; its items + blocks move to `moveTo` (a key of mine, or null = No type) */
+/** delete a type (built-in too); its items + blocks move to `moveTo` (a key of mine, or null = No type) */
 export function remove(ownerId: string, id: string, moveTo: string | null): { moved: number; row: Row } {
 	return txImmediate(() => {
 		const t = own(ownerId, id);
-		if (t.builtin) bad('Built-in types can be renamed or recoloured, not deleted.', 'builtin');
+		// owner 2026-12-01: the five starting types are suggestions; any type can go (its rows move first)
 		if (moveTo === t.key) bad('Pick another type to move them to.');
 		mustHave(ownerId, moveTo);
 		const cals = db()
