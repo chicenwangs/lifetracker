@@ -1,6 +1,7 @@
 // P1 acceptance (REQUIREMENTS §6) end to end on a fresh DB. Runs in order.
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import Database from 'better-sqlite3';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -81,6 +82,13 @@ test('5 bad passwords -> locked message with minutes', async ({ browser }) => {
 	await p.fill('#p', 'wrong-again-x');
 	await p.click('button[type=submit]');
 	await expect(p.locator('.alert')).toContainText(/Too many tries. Try again in \d+ min/);
+	// lift the 15-minute lock now: if a later test in this serial file fails, the rest of the shard
+	// must still be able to sign in as jeremy (it used to stay locked and fail every later spec)
+	const db = new Database(join(process.env.E2E_DIR as string, 'app.db'));
+	db.prepare(
+		"DELETE FROM rate_limits WHERE substr(key, 1, 15) = 'login:u:jeremy|' OR key = 'login:u:jeremy'",
+	).run();
+	db.close();
 });
 
 test('month shows colour chips; square cycles + persists', async () => {
