@@ -63,6 +63,7 @@ if [ -f "$up" ]; then
   echo "uploads restored from $up (old ones kept as data/uploads.pre-restore-$ts)"
 fi
 done_ok=1
-docker compose start app
+# #561: `start` restarted the OLD container; `up -d` recreates it from .env (APP_VERSION)
+docker compose up -d app
 stopped=0
 echo "restored $src (old db kept as data/app.db.pre-restore-$ts)"
