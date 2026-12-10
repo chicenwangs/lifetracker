@@ -364,7 +364,7 @@
 	<p class="hint dbv">This database is unavailable.</p>
 {:else if !d}
 	{#if failedMsg}
-		<div class="dbv alert" role="alert">
+		<div class="dbv alert">
 			{failedMsg}
 			<button class="btn sm" type="button" onclick={() => load(d?.viewId)}>Retry</button>
 		</div>
