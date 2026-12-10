@@ -69,6 +69,9 @@
 		};
 	});
 	// new page opened: take its title; a reload of the same page keeps what is being typed
+	let tt: ReturnType<typeof setTimeout> | null = null;
+	let titleDirty = false;
+	let leaving = false;
 	let shownId = '';
 	let titleEl: HTMLInputElement | undefined = $state();
 	// card 26 C7: the starter hint shows once, right after creation; consumed so a reload or later visit drops it
@@ -78,6 +81,12 @@
 		shownId = pg.id;
 		title = pg.title;
 		saveState = 'idle';
+		titleDirty = false;
+		leaving = false;
+		if (tt) {
+			clearTimeout(tt);
+			tt = null;
+		}
 		blOpen = backlinks.length > 0 && backlinks.length <= 5;
 		starterHint = takeStarterHint(pg.id);
 		// #545: a page just created from the New page button opens with the title focused
@@ -96,9 +105,6 @@
 		}
 	}
 
-	let tt: ReturnType<typeof setTimeout> | null = null;
-	let titleDirty = false;
-	let leaving = false;
 	/** title saves run one at a time: two PATCHes could return out of order and hand the editor an old revision */
 	let titleChain: Promise<boolean> = Promise.resolve(true);
 	function onTitle() {
@@ -141,37 +147,42 @@
 	async function retryAll(): Promise<void> {
 		const hadTitle = titleDirty;
 		if (hadTitle) {
-			const ok = await flushTitle();
+			if (tt) {
+				clearTimeout(tt);
+				tt = null;
+			}
+			const ok = await queueTitleSave();
 			if (!ok) return;
 		}
 		if (editor?.dirty() || !hadTitle) await editor?.retry();
 	}
 	/** #588: warn before discarding unsaved/failed page edits on client-side navigation */
 	beforeNavigate((nav) => {
-		if (leaving || pg.access === 'view') return;
+		if (leaving || nav.willUnload || pg.access === 'view') return;
 		const hasUnsaved = saveState === 'failed' || saveState === 'conflict' || titleDirty || editor?.dirty();
 		if (!hasUnsaved) return;
 		nav.cancel();
 		const dest = nav.to?.url;
+		const popDelta = nav.type === 'popstate' ? (nav.delta ?? -1) : null;
+		const proceed = async () => {
+			leaving = true;
+			if (popDelta !== null) history.go(popDelta);
+			else if (dest) await goto(dest.pathname + dest.search + dest.hash);
+			else history.back();
+		};
 		void (async () => {
 			if (saveState !== 'failed' && saveState !== 'conflict') {
 				const ok1 = titleDirty ? await flushTitle() : true;
 				const ok2 = editor?.dirty() ? await editor.flush() : true;
-				if (ok1 && ok2) {
-					leaving = true;
-					if (dest) await goto(dest.pathname + dest.search + dest.hash);
-					else history.back();
-					return;
-				}
+				if (ok1 && ok2) return void (await proceed());
 			}
 			const ok = await askConfirm("Unsaved changes couldn't be saved. Leave and discard them?", {
 				ok: 'Leave',
+				cancel: 'Stay',
 				danger: true,
 			});
 			if (!ok) return;
-			leaving = true;
-			if (dest) await goto(dest.pathname + dest.search + dest.hash);
-			else history.back();
+			await proceed();
 		})();
 	});
 	/** card 17 fix: a title still inside the 500 ms window (or being saved now) is saved before a duplicate copies it */
@@ -895,7 +906,9 @@
 </article>
 <svelte:window
 	onclick={(e) => menu && !(e.target as HTMLElement).closest('.menu-wrap') && (menu = false)}
-	onbeforeunload={(e) => editor?.dirty() && e.preventDefault()}
+	onbeforeunload={(e) =>
+		(editor?.dirty() || titleDirty || saveState === 'failed' || saveState === 'conflict') &&
+		e.preventDefault()}
 />
 
 <style>

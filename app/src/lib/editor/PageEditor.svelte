@@ -693,6 +693,7 @@
 		timer = setTimeout(flush, 600);
 	}
 	let inflight: Promise<void> | null = null;
+	let lostDocJson: string | null = null;
 	/** true = nothing was pending or the save went through; false = the text is still here and unsaved */
 	export async function flush(): Promise<boolean> {
 		if (timer) clearTimeout(timer);
@@ -701,6 +702,7 @@
 		if (!pending || !editor) return true;
 		pending = false;
 		const doc = editor.getJSON();
+		const docJson = JSON.stringify(doc);
 		let ok = true;
 		inflight = (async () => {
 			try {
@@ -709,6 +711,7 @@
 					{ doc, revision },
 				);
 				revision = r.page.revision;
+				lostDocJson = null;
 				if (r.todoCancelled?.length) settleTodos(r.todoCancelled, r.undo);
 				onstate?.(pending ? 'saving' : 'saved');
 				onsaved?.(r.page);
@@ -718,15 +721,32 @@
 				if (conflict) {
 					try {
 						const cur = await get<{ page: PageDTO }>(`/api/pages/${page.id}`);
-						if (JSON.stringify(cur.page.doc) === JSON.stringify(doc)) {
+						const serverJson = JSON.stringify(cur.page.doc);
+						if (serverJson === docJson) {
 							revision = cur.page.revision;
+							lostDocJson = null;
 							onstate?.(pending ? 'saving' : 'saved');
 							onsaved?.(cur.page);
+							return;
+						}
+						if (lostDocJson && serverJson === lostDocJson) {
+							revision = cur.page.revision;
+							lostDocJson = null;
+							const r2 = await patch<{ page: PageDTO; undo?: UndoRef; todoCancelled?: string[] }>(
+								`/api/pages/${page.id}`,
+								{ doc, revision },
+							);
+							revision = r2.page.revision;
+							if (r2.todoCancelled?.length) settleTodos(r2.todoCancelled, r2.undo);
+							onstate?.(pending ? 'saving' : 'saved');
+							onsaved?.(r2.page);
 							return;
 						}
 					} catch {
 						/* fall through to conflict */
 					}
+				} else {
+					lostDocJson = docJson;
 				}
 				ok = false;
 				pending = true; // text stays here; next change or Retry tries again

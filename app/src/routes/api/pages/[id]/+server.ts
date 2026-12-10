@@ -31,7 +31,7 @@ export const PATCH = api(async (e) => {
 		// #575: a finished page rename is one undo entry over the pages row
 		const oldTitle = pages.get(owner, id, false).title || 'Untitled';
 		if (oldTitle !== (p.title || 'Untitled')) {
-			const r = undoable(u.id, `Rename "${oldTitle}"`, [{ t: 'pages', id }], () => ({
+			const r = undoable(u.id, `Rename "${oldTitle}"`, [{ t: 'pages', id, cols: ['title'] }], () => ({
 				result: pages.update(owner, id, p, u.id),
 			}));
 			page = r.result;
