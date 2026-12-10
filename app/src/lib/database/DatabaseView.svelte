@@ -732,7 +732,6 @@
 						value={cardSize}
 						onchange={(e) =>
 							saveView({
-								...cfg,
 								// a deleted Card shows pick must not 400 the size save: write the sanitised pair too
 								cardProps: cardShows,
 								cardSize: e.currentTarget.value as 's' | 'm' | 'l',

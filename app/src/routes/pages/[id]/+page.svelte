@@ -87,7 +87,10 @@
 	async function setValue(propId: string, v: unknown): Promise<string | null> {
 		if (!rec) return null;
 		try {
-			await patch(`/api/database-records/${rec.recordId}`, { values: { [propId]: v } });
+			await patch(`/api/database-records/${rec.recordId}`, {
+				values: { [propId]: v },
+				...(rec.row.revision !== undefined ? { revision: rec.row.revision } : {}),
+			});
 			await invalidateAll();
 			return null;
 		} catch (e) {

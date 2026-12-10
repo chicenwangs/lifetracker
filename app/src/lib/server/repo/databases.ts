@@ -395,6 +395,11 @@ export function patchView(ownerId: string, viewId: string, p: z.infer<typeof vie
 	if (!v) return notFound();
 	const prev = JSON.parse(v.config_json || '{}') as Record<string, unknown>;
 	const merged = p.config ? { ...prev, ...p.config } : prev;
+	// #633 / C11: an unrelated filter/sort save must not fail on a stale dateProp left in prev after retyping
+	if (p.config && p.config.dateProp === undefined && typeof merged.dateProp === 'string') {
+		const dp = props(v.database_id).find((x) => x.id === merged.dateProp);
+		if (!dp || dp.type !== 'date') delete merged.dateProp;
+	}
 	if (p.config) checkConfig(v.database_id, merged, v.view_type);
 	db().prepare(`UPDATE database_views SET name = ?, config_json = ? WHERE id = ?`).run(p.name ?? v.name, p.config ? JSON.stringify(merged) : v.config_json, viewId); // prettier-ignore
 }

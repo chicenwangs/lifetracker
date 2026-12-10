@@ -147,4 +147,34 @@ describe('Databases', () => {
 		expect(() => dbs.patchView(other, v, { name: 'x' })).toThrow(/Not found/);
 		expect(() => dbs.create(other, { pageId: dbs.get(me, id).pageId, title: 'x' })).toThrow(/Not found/);
 	});
+
+	it('stale record revision returns 409 conflict (#620)', () => {
+		const { id } = dbs.create(me, { pageId: null, title: 'ConflictDB' });
+		const titleProp = dbs.get(me, id).props[0]?.id ?? '';
+		const r = dbs.addRecord(me, id, { [titleProp]: 'A' });
+		dbs.setValues(me, r.id, { [titleProp]: 'B' }, r.revision);
+		expect(() => dbs.setValues(me, r.id, { [titleProp]: 'C' }, r.revision)).toThrow(/Changed elsewhere/);
+		expect(dbs.getRecord(me, r.id).row.values[titleProp]).toBe('B');
+	});
+
+	it('patchView merges partial configs and drops stale dateProp on unrelated filter saves (#633)', () => {
+		const { id } = dbs.create(me, { pageId: null, title: 'MergeDB' });
+		const titleProp = dbs.get(me, id).props[0]?.id ?? '';
+		const dprop = prop(id, 'When', 'date');
+		const cal = dbs.addView(me, id, 'Cal', 'calendar');
+		dbs.patchView(me, cal.id, {
+			config: { dateProp: dprop.id, filters: [{ prop: titleProp, op: 'is_empty' }] },
+		});
+		// concurrent hidden save preserves existing filters
+		dbs.patchView(me, cal.id, { config: { hidden: [dprop.id] } });
+		const cfg1 = dbs.get(me, id, { viewId: cal.id }).views.find((v) => v.id === cal.id)?.config;
+		expect(cfg1?.filters).toHaveLength(1);
+		expect(cfg1?.hidden).toEqual([dprop.id]);
+		// retyping the date column must not block a subsequent filter save
+		dbs.patchProp(me, dprop.id, { type: 'text', confirm: true });
+		dbs.patchView(me, cal.id, { config: { filters: [] } });
+		const cfg2 = dbs.get(me, id, { viewId: cal.id }).views.find((v) => v.id === cal.id)?.config;
+		expect(cfg2?.dateProp).toBeUndefined();
+		expect(cfg2?.filters).toEqual([]);
+	});
 });

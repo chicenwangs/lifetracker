@@ -252,4 +252,22 @@
 		align-items: center;
 		min-height: 24px;
 	}
+	.retry {
+		margin-left: 6px;
+		padding: 2px 8px;
+		min-height: 24px;
+		border: 1px solid currentColor;
+		border-radius: 6px;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		.retry {
+			min-width: 48px;
+			min-height: 48px;
+		}
+	}
 </style>
