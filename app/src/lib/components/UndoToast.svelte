@@ -232,11 +232,17 @@
 			transform: none;
 			bottom: calc(76px + env(safe-area-inset-bottom));
 		}
+		/* #618: in portrait phone, lift toast above the Keep note composer bottom bar + Speak button */
+		:global(body:has(.note[role='dialog'])) .wrap {
+			bottom: calc(136px + env(safe-area-inset-bottom));
+		}
 		/* #618: in phone landscape, center a narrower toast at the bottom so the right-side Speak button stays exposed */
 		@media (pointer: coarse) and (max-height: 500px) {
-			.wrap {
+			.wrap,
+			:global(body:has(.note[role='dialog'])) .wrap {
 				left: 50%;
 				right: auto;
+				bottom: calc(76px + env(safe-area-inset-bottom));
 				transform: translateX(-50%);
 				width: max-content;
 				max-width: min(360px, calc(100vw - 16px));

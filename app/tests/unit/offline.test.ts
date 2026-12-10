@@ -1,6 +1,7 @@
 // #181: a queued offline op is kept when the server fails or the session expired; only a clear 4xx drops it.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+	dropQueued,
 	enqueue,
 	enqueueAction,
 	flushQueue,
@@ -99,6 +100,30 @@ describe('stale note edit', () => {
 		const r = await flushQueue();
 		expect(r).toMatchObject({ sent: 0, copies: 0 });
 		expect(queued()).toBe(1);
+	});
+
+	it('caps long title at 300 chars on 409 offline copy and dropQueued removes superseded draft (#629 #547)', async () => {
+		const longTitle = 'A'.repeat(295);
+		enqueue({ key: 'k2', noteId: 'k2', revision: 1, payload: { title: longTitle } });
+		let postedTitle = '';
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string, init?: RequestInit) => {
+				if (url.endsWith('/k2'))
+					return new Response(JSON.stringify({ message: 'conflict' }), { status: 409 });
+				postedTitle = (JSON.parse(String(init?.body)) as { title: string }).title;
+				return new Response(JSON.stringify({ note: { id: 'kn_copy' } }), { status: 201 });
+			}),
+		);
+		const r = await flushQueue();
+		expect(r).toMatchObject({ sent: 0, copies: 1, copyFailed: 0 });
+		expect(postedTitle.length).toBeLessThanOrEqual(300);
+		expect(postedTitle.endsWith('(offline copy)')).toBe(true);
+
+		enqueue({ key: 'new_1', noteId: null, payload: { title: 'Draft' } });
+		expect(queued()).toBe(1);
+		dropQueued('new_1');
+		expect(queued()).toBe(0);
 	});
 });
 

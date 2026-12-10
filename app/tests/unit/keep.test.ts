@@ -195,5 +195,15 @@ describe('Keep', () => {
 		expect(copy.items).toHaveLength(2);
 		expect(copy.items[0]?.id).not.toBe(orig.items[0]?.id);
 		expect(copy.items[1]?.parentId).toBe(copy.items[0]?.id);
+		// update() keeps existing checklist item ids so typing does not lose focus
+		const updated = keep.update(me, orig.id, {
+			items: orig.items.map((i) => ({
+				id: i.id,
+				text: `${i.text}!`,
+				checked: i.checked,
+				parentId: i.parentId,
+			})),
+		});
+		expect(updated.items.map((i) => i.id)).toEqual(orig.items.map((i) => i.id));
 	});
 });

@@ -240,7 +240,7 @@ export function update(ownerId: string, id: string, p: NoteInput): NoteDTO {
 		db()
 			.prepare(`UPDATE keep_notes SET ${[...cols.map((c) => `${c} = @${c}`), 'updated_at = @now', 'revision = revision + 1'].join(', ')} WHERE id = @id`)
 			.run({ ...set, now, id }); // prettier-ignore
-		writeParts(ownerId, id, p, true);
+		writeParts(ownerId, id, p);
 		reindex(ownerId, id);
 		return get(ownerId, id);
 	});

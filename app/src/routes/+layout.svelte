@@ -73,6 +73,8 @@
 					: `Back online: ${r.sent + r.planner} change(s) synced`;
 			showToast(msg);
 			await invalidateAll();
+		} else if (r.copyFailed) {
+			showToast(`Couldn't save ${r.copyFailed} offline copy`, { kind: 'error' });
 		}
 	}
 	onMount(() => {

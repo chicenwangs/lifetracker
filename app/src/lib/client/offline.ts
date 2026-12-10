@@ -64,6 +64,12 @@ const writeActions = (q: ActionOp[]) => {
 export const queued = () => read().length + readActions().length;
 /** queued new notes waiting to sync (#547) */
 export const queuedNewNotes = (): Op[] => read().filter((o) => o.noteId === null);
+/** remove a queued note edit after a direct online save supersedes it (#547) */
+export function dropQueued(key: string): void {
+	const q = read();
+	const next = q.filter((o) => o.key !== key);
+	if (next.length !== q.length) write(next);
+}
 /** is this note's edit still waiting to sync (#286) */
 export const noteQueued = (key: string) => read().some((o) => o.key === key);
 export const isOffline = (e: unknown) => e instanceof ApiError && e.code === 'offline';
@@ -101,17 +107,18 @@ export function pendingPatch(path: string): Record<string, unknown> | undefined 
 	return readActions().find((o) => o.method === 'PATCH' && o.path === path)?.payload;
 }
 
-let running: Promise<{ sent: number; copies: number; planner: number }> | null = null;
-export function flushQueue(): Promise<{ sent: number; copies: number; planner: number }> {
+let running: Promise<{ sent: number; copies: number; copyFailed: number; planner: number }> | null = null;
+export function flushQueue(): Promise<{ sent: number; copies: number; copyFailed: number; planner: number }> {
 	// #577: two tabs share one localStorage queue; the lock lets one flush at a time (the body re-reads the
 	// queue once it runs). No locks (http origin, old browser) = today's per-tab guard only.
 	const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
 	running ??= (locks ? locks.request('lt-flush', flushOnce) : flushOnce()).finally(() => (running = null));
 	return running;
 }
-async function flushOnce(): Promise<{ sent: number; copies: number; planner: number }> {
+async function flushOnce(): Promise<{ sent: number; copies: number; copyFailed: number; planner: number }> {
 	let sent = 0;
 	let copies = 0;
+	let copyFailed = 0;
 	let planner = 0;
 	for (const op of read()) {
 		try {
@@ -127,12 +134,15 @@ async function flushOnce(): Promise<{ sent: number; copies: number; planner: num
 			if (keepForLater(e)) break; // offline / signed out / server down: keep the rest for next time (#181)
 			if (e instanceof ApiError && e.status === 409) {
 				const p = op.payload as { title?: string };
+				// #629: cap base title at 285 chars so appending " (offline copy)" never exceeds the 300-char schema limit
+				const base = (p.title ?? '').slice(0, 285).trimEnd();
 				try {
-					await post('/api/keep/notes', { ...op.payload, title: `${p.title ?? ''} (offline copy)`.trim() });
+					await post('/api/keep/notes', { ...op.payload, title: `${base} (offline copy)`.trim() });
 					copies++;
 				} catch (copyErr) {
 					// #629: do not drop the op or claim a copy was saved if the copy POST failed transiently
 					if (keepForLater(copyErr)) break;
+					copyFailed++;
 				}
 			}
 		}
@@ -149,7 +159,7 @@ async function flushOnce(): Promise<{ sent: number; copies: number; planner: num
 		}
 		writeActions(readActions().filter((o) => o.key !== op.key));
 	}
-	return { sent, copies, planner };
+	return { sent, copies, copyFailed, planner };
 }
 
 /** #619: retry the queue every 30 s (and when the tab becomes visible) while online. Returns the stop function. */

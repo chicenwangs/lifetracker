@@ -12,7 +12,7 @@
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { get, patch, post } from '$lib/client/api';
 	import { isPhone } from '$lib/client/phone';
-	import { enqueue, isOffline, noteQueued } from '$lib/client/offline';
+	import { dropQueued, enqueue, isOffline, noteQueued, queuedNewNotes } from '$lib/client/offline';
 	import {
 		canDictate,
 		dictate,
@@ -126,6 +126,9 @@
 					: await post<{ note: NoteDTO }>('/api/keep/notes', { ...payload(), id: newNoteId });
 				id = r.note.id;
 				revision = r.note.revision;
+				// #547: clear any superseded offline draft so a later queue retry cannot overwrite this save
+				dropQueued(localKey);
+				dropQueued(r.note.id);
 				// server ids for new checklist rows, kept in place so typing isn't disturbed; children follow (#171)
 				const ids = new Map(items.map((it, i) => [it.id, r.note.items[i]?.id ?? it.id]));
 				items = items.map((it) => ({
@@ -465,7 +468,18 @@
 	}
 	async function act(p: { archived?: boolean; trashed?: boolean }, msg: string) {
 		await flush();
-		if (!id) return onclose();
+		if (!id) {
+			if (p.trashed && initialQueuedKey) {
+				const snap = queuedNewNotes().find((o) => o.key === localKey);
+				dropQueued(localKey);
+				if (snap) {
+					showToast('Deleted offline draft', {
+						undo: () => enqueue(snap),
+					});
+				}
+			}
+			return onclose();
+		}
 		try {
 			await patch(`/api/keep/notes/${id}`, p);
 			const nid = id;
@@ -634,7 +648,7 @@
 				{/if}
 			</div>
 		{:else}
-			<ul class="items" aria-label="Checklist">
+			<ul class="items" class:nested={items.some((x) => hasKids(x.id))} aria-label="Checklist">
 				{#each items as it, i (it.id)}
 					{#if !hiddenBy(i)}
 						<li
@@ -1124,6 +1138,10 @@
 	@media (hover: none) {
 		.sp {
 			display: none;
+		}
+		.items.nested .sp {
+			display: inline-block;
+			width: 48px;
 		}
 		.ops {
 			display: none;
