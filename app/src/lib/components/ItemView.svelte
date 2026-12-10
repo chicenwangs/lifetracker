@@ -163,13 +163,6 @@
 			missing = false;
 		} catch (e) {
 			if (n !== loadSeq) return;
-			if (e instanceof ApiError && e.status === 404) {
-				// #627: the row is deleted elsewhere: say so, do not keep the dead item editable or offer Retry
-				v = null;
-				missing = true;
-				failed = true;
-				return;
-			}
 			const back = takeCameFrom(viewId);
 			if (back) {
 				// C5 / D-V4-16: Undo removed the detached occurrence this sheet shows (toast Undo or Ctrl+Z) -> close
@@ -185,7 +178,15 @@
 				showAt(id);
 				return load(quiet);
 			}
-			if (quiet || gone) return; // a bus refetch after this item was deleted: the host is closing the sheet
+			if (gone) return; // the sheet is closed: a late failure must not move the address
+			if (e instanceof ApiError && e.status === 404) {
+				// #627: the row is deleted elsewhere: say so, do not keep the dead item editable or offer Retry
+				v = null;
+				missing = true;
+				failed = true;
+				return;
+			}
+			if (quiet) return; // a bus refetch after this item was deleted: the host is closing the sheet
 			failed = true;
 			showError(e);
 		}
