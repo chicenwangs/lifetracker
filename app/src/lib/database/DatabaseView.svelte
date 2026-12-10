@@ -9,8 +9,9 @@
 	import { goto } from '$app/navigation';
 	import { del, get, patch, post, ApiError, isNoReply, NO_REPLY } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
+	import { undoLast } from '$lib/client/undo.svelte';
 	import { asText, boardDefaults, cardDefaults, dateProps, NO_VALUE_OPS, OP_LABEL, OPTION_COLORS, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
-	import type { DatabaseDTO, DbProp, DbRow } from '$lib/types';
+	import type { DatabaseDTO, DbProp, DbRow, UndoRef } from '$lib/types';
 	import BoardView from './BoardView.svelte';
 	import CalendarView from './CalendarView.svelte';
 	import DbCell from './DbCell.svelte';
@@ -346,15 +347,16 @@
 			}))
 		)
 			return;
-		const snap = { ...r.values };
 		void run(async () => {
-			await del(`/api/database-records/${r.id}`);
-			// #542: offer Undo toast that recreates the deleted row with its values
+			const res = await del<{ ok: true; undo?: UndoRef }>(`/api/database-records/${r.id}`);
+			const u = res.undo;
+			// #542: restore via server undo journal (exact id, position, raw values, and un-trashed page)
 			showToast('Row deleted', {
-				undo: async () => {
-					await post(`/api/databases/${databaseId}/records`, { values: snap });
-					await load();
-				},
+				undo: u
+					? async () => {
+							if (await undoLast(u.id)) await load();
+						}
+					: undefined,
 			});
 		});
 	}

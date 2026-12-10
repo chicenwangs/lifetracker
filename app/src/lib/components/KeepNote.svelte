@@ -22,7 +22,8 @@
 		stopDictation,
 	} from '$lib/client/speech';
 	import { showError, showToast } from '$lib/client/toast.svelte';
-	import type { BinderDTO, ChecklistItem, LabelDTO, NoteDTO } from '$lib/types';
+	import { undoLast } from '$lib/client/undo.svelte';
+	import type { BinderDTO, ChecklistItem, LabelDTO, NoteDTO, UndoRef } from '$lib/types';
 	import { uid } from '$lib/client/uid';
 
 	let {
@@ -451,16 +452,20 @@
 		await flush();
 		if (!id) return onclose();
 		try {
-			await patch(`/api/keep/notes/${id}`, p);
+			const r = await patch<{ note: NoteDTO; undo?: UndoRef }>(`/api/keep/notes/${id}`, p);
 			const nid = id;
 			showToast(msg, {
 				undo: async () => {
-					// the opposite of each field sent (#211: Unarchive sends archived:false, its Undo archives again)
-					await patch(`/api/keep/notes/${nid}`, {
-						...('archived' in p ? { archived: !p.archived } : {}),
-						...('trashed' in p ? { trashed: !p.trashed } : {}),
-					});
-					onchanged();
+					if (r.undo) {
+						if (await undoLast(r.undo.id)) onchanged();
+					} else {
+						// the opposite of each field sent (#211: Unarchive sends archived:false, its Undo archives again)
+						await patch(`/api/keep/notes/${nid}`, {
+							...('archived' in p ? { archived: !p.archived } : {}),
+							...('trashed' in p ? { trashed: !p.trashed } : {}),
+						});
+						onchanged();
+					}
 				},
 			});
 			onchanged();

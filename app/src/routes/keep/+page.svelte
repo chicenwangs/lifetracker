@@ -8,10 +8,11 @@
 	import { invalidateAll, refreshing } from '$lib/client/refresh';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { del, patch, post } from '$lib/client/api';
+	import { apiFetch, del, patch, post } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
+	import { undoLast } from '$lib/client/undo.svelte';
 	import KeepNote from '$lib/components/KeepNote.svelte';
-	import type { NoteDTO } from '$lib/types';
+	import type { NoteDTO, UndoRef } from '$lib/types';
 
 	let { data } = $props();
 	const notes = $derived(data.notes as NoteDTO[]);
@@ -135,12 +136,22 @@
 
 	async function quick(n: NoteDTO, p: Record<string, unknown>, msg: string, undo: Record<string, unknown>) {
 		try {
-			await patch(`/api/keep/notes/${n.id}`, p);
+			const r = await patch<{ note: NoteDTO; undo?: UndoRef }>(`/api/keep/notes/${n.id}`, p);
 			await refresh();
 			showToast(msg, {
 				undo: async () => {
-					await patch(`/api/keep/notes/${n.id}`, undo);
-					await refresh();
+					// Keep Trash Restore toast Undo sends PATCH {trashed:true} directly (retiring the journal entry)
+					if (r.undo && p.trashed !== false) {
+						if (await undoLast(r.undo.id)) await refresh();
+					} else {
+						await apiFetch(
+							'PATCH',
+							`/api/keep/notes/${n.id}`,
+							undo,
+							r.undo ? { 'x-undo-retire': r.undo.id } : undefined,
+						);
+						await refresh();
+					}
 				},
 			});
 		} catch (e) {

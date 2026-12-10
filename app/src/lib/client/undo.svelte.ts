@@ -1,7 +1,8 @@
 // Ctrl+Z / Cmd+Z = undo my newest action (server journal). Inside a text field, the field's own undo wins.
 import { post } from './api';
 import { calendarChanged } from './bus.svelte';
-import { closeToast, showError, toast } from './toast.svelte';
+import { invalidateAll } from './refresh';
+import { closeToast, showError } from './toast.svelte';
 
 /** centre "Undid: …" note (FEATURES §3: centre, 5 s, newest replaces old, never blocks clicks) */
 export const undid = $state<{ text: string; id: number }>({ text: '', id: 0 });
@@ -42,12 +43,9 @@ export function onUndoKey(e: KeyboardEvent) {
 	if (e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
 	if (typing(e.target)) return; // native / editor undo
 	e.preventDefault();
-	// #542 (SHELL-1): if an active toast has a local Undo (e.g. Keep archive/trash), run it before the global stack
-	if (toast.current?.undo) {
-		const fn = toast.current.undo;
+	void undoLast().then((ok) => {
+		if (!ok) return;
 		closeToast();
-		void fn();
-		return;
-	}
-	void undoLast();
+		void invalidateAll();
+	});
 }

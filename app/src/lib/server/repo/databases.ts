@@ -6,6 +6,7 @@ import { newId } from '../crypto';
 import { ApiFail, bad, notFound } from '../http';
 import * as pages from './pages';
 import { needDb } from './shares';
+import type { Target } from '../undo';
 import {
 	checkValue,
 	compare,
@@ -315,6 +316,20 @@ export function recordPage(ownerId: string, recordId: string, mayCreate: () => u
 		db().prepare(`UPDATE database_records SET page_id = ? WHERE id = ?`).run(pg.id, recordId);
 		return pg.id;
 	});
+}
+
+/** #542: rows touched by deleting a record (record + raw stored values + its live page subtree) */
+export function deleteTargets(ownerId: string, recordId: string): Target[] {
+	const r = recordOf(ownerId, recordId);
+	const out: Target[] = [{ t: 'database_records', id: recordId }];
+	const vals = db().prepare(`SELECT property_id FROM database_values WHERE record_id = ?`).all(recordId) as {
+		property_id: string;
+	}[];
+	for (const v of vals) out.push({ t: 'database_values', id: `${recordId}:${v.property_id}` });
+	if (r.page_id && db().prepare(`SELECT 1 FROM pages WHERE id = ? AND deleted_at IS NULL`).get(r.page_id)) {
+		for (const t of pages.subtreeTargets(ownerId, r.page_id)) out.push(t);
+	}
+	return out;
 }
 
 /** delete a record (UI confirms); its page goes to Trash with it (restorable 30 d) */

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { api, body, me } from '$lib/server/http';
 import * as dbs from '$lib/server/repo/databases';
 import { needRecord } from '$lib/server/repo/shares';
+import { undoable } from '$lib/server/undo';
 
 const schema = z.object({ values: z.record(z.string().max(40), z.unknown()) }).strict();
 export const GET = api((e) =>
@@ -20,6 +21,15 @@ export const PATCH = api(async (e) => {
 	});
 });
 export const DELETE = api((e) => {
-	dbs.deleteRecord(needRecord(me(e).id, e.params.id ?? '', 'edit'), e.params.id ?? '');
-	return json({ ok: true });
+	const u = me(e);
+	const id = e.params.id ?? '';
+	const owner = needRecord(u.id, id, 'edit');
+	if (e.url.searchParams.get('noUndo') === '1') {
+		dbs.deleteRecord(owner, id);
+		return json({ ok: true });
+	}
+	const { undo } = undoable(u.id, 'Delete row', dbs.deleteTargets(owner, id), () => ({
+		result: dbs.deleteRecord(owner, id),
+	}));
+	return json({ ok: true, undo });
 });

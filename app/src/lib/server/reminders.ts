@@ -645,6 +645,7 @@ export function actWithUndo(
 				}
 			} catch {
 				/* item gone meanwhile: the reminder is still marked handled */
+				markSent();
 			}
 			return { reminder: null, undo: undoRef };
 		} else {

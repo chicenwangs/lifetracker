@@ -190,9 +190,11 @@ function writeParts(ownerId: string, id: string, p: NoteInput) {
 } // prettier-ignore
 
 /** keep the search index in step (same transaction as the write): trash = out, archive = hidden by default */
-function reindex(ownerId: string, id: string) {
-	const n = get(ownerId, id);
-	if (n.trashed) return fts.unindex('note', id);
+export function reindex(ownerId: string, id: string) {
+	const r = db().prepare(`SELECT * FROM keep_notes WHERE id = ? AND owner_id = ?`).get(id, ownerId) as
+		NoteRow | undefined;
+	if (!r || r.deleted_at) return fts.unindex('note', id);
+	const n = hydrate([r])[0] as NoteDTO;
 	fts.index(ownerId, 'note', id, n.title, `${n.body} ${n.items.map((i) => i.text).join(' ')}`, n.archived);
 }
 

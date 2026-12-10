@@ -267,8 +267,12 @@ export const patchSchema = z
 const maxChildPos = (ownerId: string, parentId: string | null) =>
 	((db().prepare(`SELECT max(position) AS m FROM pages WHERE owner_id = ? AND parent_page_id IS ?`).get(ownerId, parentId) as { m: number | null }).m ?? 0) + 1; // prettier-ignore
 
-function reindex(ownerId: string, id: string) {
-	const r = own(ownerId, id);
+export function reindex(ownerId: string, id: string) {
+	const r = row(ownerId, id);
+	if (!r || r.deleted_at) {
+		fts.unindex('page', id);
+		return;
+	}
 	const blocks = db().prepare(`SELECT content_json FROM page_blocks WHERE page_id = ? ORDER BY position`).all(id) as { content_json: string }[]; // prettier-ignore
 	fts.index(
 		ownerId,

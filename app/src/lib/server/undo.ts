@@ -6,11 +6,24 @@
 import { handle } from './db';
 import { ApiFail } from './http';
 import { newId } from './crypto';
+import * as fts from './search';
+import { reindex as reindexPage } from './repo/pages';
+import { reindex as reindexKeep } from './repo/keep';
 import { isoPlus, nowUtcIso } from '$lib/time';
 
 /** tables the journal may touch. Never sessions, users, grants, share codes. Append-only. Restore runs in this
- *  order (reminders after their item); the undo-delete phase runs reversed (reminders before their item). */
-const TABLES = ['items', 'blocks', 'item_types', 'pages', 'reminders', 'attachment_refs'] as const;
+ *  order (pages before database_records before database_values; reminders after their item); undo-delete runs reversed. */
+const TABLES = [
+	'items',
+	'blocks',
+	'item_types',
+	'pages',
+	'database_records',
+	'database_values',
+	'reminders',
+	'attachment_refs',
+	'keep_notes',
+] as const;
 export type Table = (typeof TABLES)[number];
 export interface Target {
 	t: Table;
@@ -29,8 +42,27 @@ export interface UndoRef {
 
 const EXPIRES_MS = 12 * 3_600_000;
 const db = () => handle().sqlite;
-const get = (t: Table, id: string) =>
-	db().prepare(`SELECT * FROM ${t} WHERE id = ?`).get(id) as Row | undefined;
+const dbValKey = (id: string) => {
+	const i = id.indexOf(':');
+	return [id.slice(0, i), id.slice(i + 1)] as const;
+};
+const get = (t: Table, id: string) => {
+	if (t === 'database_values') {
+		const [rid, pid] = dbValKey(id);
+		return db()
+			.prepare(`SELECT * FROM database_values WHERE record_id = ? AND property_id = ?`)
+			.get(rid, pid) as Row | undefined;
+	}
+	return db().prepare(`SELECT * FROM ${t} WHERE id = ?`).get(id) as Row | undefined;
+};
+const delRow = (t: Table, id: string) => {
+	if (t === 'database_values') {
+		const [rid, pid] = dbValKey(id);
+		db().prepare(`DELETE FROM database_values WHERE record_id = ? AND property_id = ?`).run(rid, pid);
+		return;
+	}
+	db().prepare(`DELETE FROM ${t} WHERE id = ?`).run(id);
+};
 
 /**
  * Run `fn` and journal what it changed. `targets` = rows that exist before (they are captured first);
@@ -110,7 +142,7 @@ export function undo(userId: string, id?: string): { label: string } {
 			const order = (t: Table) => TABLES.indexOf(t);
 			try {
 				for (const r of [...rows].sort((x, y) => order(x.t) - order(y.t) || Number(!!y.before?.parent_id) - Number(!!x.before?.parent_id)).reverse())
-					if (!r.before) db().prepare(`DELETE FROM ${r.t} WHERE id = ?`).run(r.id);
+					if (!r.before) delRow(r.t, r.id);
 				for (const r of [...rows].sort((x, y) => (x.t === y.t ? Number(!!x.before?.parent_id) - Number(!!y.before?.parent_id) : order(x.t) - order(y.t)))) {
 					if (!r.before) continue;
 					const values =
@@ -119,13 +151,31 @@ export function undo(userId: string, id?: string): { label: string } {
 							: r.t === 'pages'
 								? withoutVolatile(r.before)
 								: r.before;
-					const cols = Object.keys(values).filter((c) => c !== 'id');
 					if (get(r.t, r.id)) {
 						// UPDATE, never INSERT OR REPLACE: REPLACE deletes the row first and fires ON DELETE SET NULL on children
-						db().prepare(`UPDATE ${r.t} SET ${cols.map((c) => `"${c}" = @${c}`).join(', ')} WHERE id = @id`).run(values);
+						if (r.t === 'database_values') {
+							db()
+								.prepare(
+									`UPDATE database_values SET value_json = @value_json, updated_at = @updated_at WHERE record_id = @record_id AND property_id = @property_id`,
+								)
+								.run(values);
+						} else {
+							const cols = Object.keys(values).filter((c) => c !== 'id');
+							db().prepare(`UPDATE ${r.t} SET ${cols.map((c) => `"${c}" = @${c}`).join(', ')} WHERE id = @id`).run(values);
+						}
 					} else {
 						const all = Object.keys(values);
 						db().prepare(`INSERT INTO ${r.t} (${all.map((c) => `"${c}"`).join(', ')}) VALUES (${all.map((c) => `@${c}`).join(', ')})`).run(values);
+					}
+				}
+				// #542: keep FTS search index aligned after restoring or removing pages and Keep notes
+				for (const r of rows) {
+					if (r.t === 'pages') {
+						if (!r.before) fts.unindex('page', r.id);
+						else reindexPage(String(r.before.owner_id), r.id);
+					} else if (r.t === 'keep_notes') {
+						if (!r.before) fts.unindex('note', r.id);
+						else reindexKeep(String(r.before.owner_id), r.id);
 					}
 				}
 			} catch (e) {
@@ -153,3 +203,9 @@ export function purgeExpired(now: number = Date.now()): void {
 /** on sign-out-everywhere (DESIGN §5) */
 export const clearFor = (userId: string) =>
 	db().prepare(`DELETE FROM undo_actions WHERE user_id = ?`).run(userId);
+
+/** retire one live undo entry when a caller reversed it via its own direct PATCH (e.g. Keep Restore toast Undo) */
+export const retire = (userId: string, id: string) =>
+	db()
+		.prepare(`UPDATE undo_actions SET undone_at = ? WHERE id = ? AND user_id = ? AND undone_at IS NULL`)
+		.run(nowUtcIso(), id, userId);
