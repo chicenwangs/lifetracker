@@ -84,27 +84,35 @@
 	});
 
 	const rec = $derived(data.record);
-	let recRev = $derived(rec?.row.revision);
-	// #620: serialize property saves on the record page so Tabbing between cells uses the updated revision
-	let recChain: Promise<unknown> = Promise.resolve();
+	// #620: capture the row at edit time and keep queue + revision per record so in-app navigation
+	// between two /pages/[id] record pages never writes a queued edit into the newly opened row.
+	const recRevs: Record<string, number> = {};
+	const recChains: Record<string, Promise<unknown>> = {};
 	function setValue(propId: string, v: unknown): Promise<string | null> {
-		const next = recChain.then(() => setValueNow(propId, v));
-		recChain = next.catch(() => null);
+		const row = rec;
+		if (!row) return Promise.resolve(null);
+		const id = row.recordId;
+		const next = (recChains[id] ?? Promise.resolve()).then(() => setValueNow(row, propId, v));
+		recChains[id] = next.catch(() => null);
 		return next;
 	}
-	async function setValueNow(propId: string, v: unknown): Promise<string | null> {
-		if (!rec) return null;
-		const rev = recRev ?? rec.row.revision;
+	async function setValueNow(
+		row: NonNullable<typeof rec>,
+		propId: string,
+		v: unknown,
+	): Promise<string | null> {
+		const id = row.recordId;
+		const rev = Math.max(recRevs[id] ?? 0, row.row.revision ?? 0) || undefined;
 		try {
 			const out = await patch<{ values: Record<string, unknown>; revision?: number }>(
-				`/api/database-records/${rec.recordId}`,
+				`/api/database-records/${id}`,
 				{
 					values: { [propId]: v },
 					...(rev !== undefined ? { revision: rev } : {}),
 				},
 			);
-			if (out.revision !== undefined) recRev = out.revision;
-			await invalidateAll();
+			if (out.revision !== undefined) recRevs[id] = Math.max(recRevs[id] ?? 0, out.revision);
+			if (rec?.recordId === id) await invalidateAll();
 			return null;
 		} catch (e) {
 			return e instanceof Error ? e.message : 'Not saved';

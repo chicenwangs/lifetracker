@@ -196,3 +196,111 @@ test('#620 Tab between cells with delayed PATCH saves both in table and record p
 		await api(page, 'DELETE', `/api/pages/${dbRes.dbPageId}`);
 	}
 });
+
+test('#620 queued record-page save stays on row one after in-app navigation to row two', async ({ page }) => {
+	const dbRes = await page.evaluate(async () => {
+		const r = await fetch('/api/databases', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ title: `NavQueue ${Date.now()}` }),
+		});
+		const { database } = (await r.json()) as { database: { id: string; pageId: string } };
+		const mkProp = async (name: string) =>
+			(
+				(await (
+					await fetch(`/api/databases/${database.id}/properties`, {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ name, type: 'text' }),
+					})
+				).json()) as { prop: { id: string } }
+			).prop.id;
+		const p1 = await mkProp('ColA');
+		const p2 = await mkProp('ColB');
+		const mkRow = async (a: string, b: string) => {
+			const row = (
+				(await (
+					await fetch(`/api/databases/${database.id}/records`, {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ values: { [p1]: a, [p2]: b } }),
+					})
+				).json()) as { row: { id: string } }
+			).row;
+			const pageId = (
+				(await (await fetch(`/api/database-records/${row.id}/page`, { method: 'POST' })).json()) as {
+					pageId: string;
+				}
+			).pageId;
+			return { recId: row.id, pageId };
+		};
+		const row1 = await mkRow('a0', 'b0');
+		const row2 = await mkRow('x0', 'y0');
+		// Give row two one earlier edit so its revision lines up with row one after row one's first PATCH
+		await fetch(`/api/database-records/${row2.recId}`, {
+			method: 'PATCH',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ values: { [p1]: 'x1' } }),
+		});
+		return { dbPageId: database.pageId, row1, row2, p1, p2 };
+	});
+
+	await page.route(`**/api/database-records/${dbRes.row1.recId}`, async (route) => {
+		if (route.request().method() === 'PATCH') {
+			await new Promise((r) => setTimeout(r, 2500));
+		}
+		return route.continue();
+	});
+
+	try {
+		await page.goto(`/pages/${dbRes.row1.pageId}`);
+		const rA = page.getByRole('textbox', { name: 'ColA' }).first();
+		const rB = page.getByRole('textbox', { name: 'ColB' }).first();
+		await rA.click();
+		await rA.fill('a-ONE');
+		await rA.press('Tab');
+		await rB.fill('b-ONE');
+		await rB.press('Tab');
+
+		// Navigate to row two via an in-app link (SvelteKit reuses the /pages/[id] component)
+		await page.evaluate((href) => {
+			const a = document.createElement('a');
+			a.id = 'nav-row-two';
+			a.href = href;
+			a.textContent = 'Go row two';
+			document.body.append(a);
+		}, `/pages/${dbRes.row2.pageId}`);
+		await page.locator('#nav-row-two').click();
+		await expect(page).toHaveURL(new RegExp(`/pages/${dbRes.row2.pageId}$`));
+		await expect(page.getByRole('textbox', { name: 'ColA' }).first()).toHaveValue('x1');
+
+		const readRow = (id: string) =>
+			page.evaluate(
+				async (rid) =>
+					(
+						(await (await fetch(`/api/database-records/${rid}`)).json()) as {
+							row: { values: Record<string, unknown> };
+						}
+					).row.values,
+				id,
+			);
+
+		// Wait for both delayed PATCHes on row one to finish (2 x 2.5s)
+		await expect
+			.poll(
+				async () => {
+					const v = await readRow(dbRes.row1.recId);
+					return [v[dbRes.p1], v[dbRes.p2]];
+				},
+				{ timeout: 10000 },
+			)
+			.toEqual(['a-ONE', 'b-ONE']);
+
+		// Row two must remain completely untouched
+		const v2 = await readRow(dbRes.row2.recId);
+		expect([v2[dbRes.p1], v2[dbRes.p2]]).toEqual(['x1', 'y0']);
+	} finally {
+		await page.unroute(`**/api/database-records/${dbRes.row1.recId}`);
+		await api(page, 'DELETE', `/api/pages/${dbRes.dbPageId}`);
+	}
+});
