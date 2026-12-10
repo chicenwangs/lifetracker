@@ -41,6 +41,28 @@ describe('offline queue flush', () => {
 		expect((await flushQueue()).planner).toBe(1);
 		expect(queued()).toBe(0);
 	});
+
+	// #577: two tabs share one queue; the flush runs under a web lock so they never send the same op twice
+	it('runs under the lt-flush lock when the browser has one', async () => {
+		const names: string[] = [];
+		vi.stubGlobal('navigator', {
+			locks: {
+				request: (name: string, fn: () => Promise<unknown>) => {
+					names.push(name);
+					return fn();
+				},
+			},
+		});
+		try {
+			enqueueAction({ key: 'a', method: 'PATCH', path: '/api/items/a', payload: { title: 'x' } });
+			reply(200);
+			await flushQueue();
+			expect(names).toEqual(['lt-flush']);
+			expect(queued()).toBe(0);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 });
 
 // #304: a queued note edit the server refused as stale is kept as an offline copy, never reported as plainly sent

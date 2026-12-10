@@ -101,44 +101,48 @@ export function pendingPatch(path: string): Record<string, unknown> | undefined 
 
 let running: Promise<{ sent: number; copies: number; planner: number }> | null = null;
 export function flushQueue(): Promise<{ sent: number; copies: number; planner: number }> {
-	running ??= (async () => {
-		let sent = 0;
-		let copies = 0;
-		let planner = 0;
-		for (const op of read()) {
-			try {
-				if (op.noteId)
-					await patch(`/api/keep/notes/${op.noteId}`, {
-						...op.payload,
-						revision: op.revision,
-						...(op.editedAt ? { editedAt: op.editedAt } : {}),
-					});
-				else await post('/api/keep/notes', op.payload);
-				sent++;
-			} catch (e) {
-				if (keepForLater(e)) break; // offline / signed out / server down: keep the rest for next time (#181)
-				if (e instanceof ApiError && e.status === 409) {
-					const p = op.payload as { title?: string };
-					await post('/api/keep/notes', { ...op.payload, title: `${p.title ?? ''} (offline copy)`.trim() }).catch(() => {}); // prettier-ignore
-					copies++;
-				}
-			}
-			write(read().filter((o) => o.key !== op.key));
-		}
-		for (const op of readActions()) {
-			try {
-				if (op.method === 'PATCH') await patch(op.path, { ...op.payload, editedAt: op.editedAt });
-				else await post(op.path, op.payload);
-				planner++;
-			} catch (e) {
-				if (keepForLater(e)) break;
-				// 400/403/404: item was deleted or invalid; drop from queue
-			}
-			writeActions(readActions().filter((o) => o.key !== op.key));
-		}
-		return { sent, copies, planner };
-	})().finally(() => (running = null));
+	// #577: two tabs share one localStorage queue; the lock lets one flush at a time (the body re-reads the
+	// queue once it runs). No locks (http origin, old browser) = today's per-tab guard only.
+	const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+	running ??= (locks ? locks.request('lt-flush', flushOnce) : flushOnce()).finally(() => (running = null));
 	return running;
+}
+async function flushOnce(): Promise<{ sent: number; copies: number; planner: number }> {
+	let sent = 0;
+	let copies = 0;
+	let planner = 0;
+	for (const op of read()) {
+		try {
+			if (op.noteId)
+				await patch(`/api/keep/notes/${op.noteId}`, {
+					...op.payload,
+					revision: op.revision,
+					...(op.editedAt ? { editedAt: op.editedAt } : {}),
+				});
+			else await post('/api/keep/notes', op.payload);
+			sent++;
+		} catch (e) {
+			if (keepForLater(e)) break; // offline / signed out / server down: keep the rest for next time (#181)
+			if (e instanceof ApiError && e.status === 409) {
+				const p = op.payload as { title?: string };
+				await post('/api/keep/notes', { ...op.payload, title: `${p.title ?? ''} (offline copy)`.trim() }).catch(() => {}); // prettier-ignore
+				copies++;
+			}
+		}
+		write(read().filter((o) => o.key !== op.key));
+	}
+	for (const op of readActions()) {
+		try {
+			if (op.method === 'PATCH') await patch(op.path, { ...op.payload, editedAt: op.editedAt });
+			else await post(op.path, op.payload);
+			planner++;
+		} catch (e) {
+			if (keepForLater(e)) break;
+			// 400/403/404: item was deleted or invalid; drop from queue
+		}
+		writeActions(readActions().filter((o) => o.key !== op.key));
+	}
+	return { sent, copies, planner };
 }
 
 export const wipe = () => {
