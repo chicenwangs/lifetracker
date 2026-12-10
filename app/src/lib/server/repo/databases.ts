@@ -44,7 +44,7 @@ function propOf(ownerId: string, propId: string): PropRaw {
 	return p ?? notFound();
 }
 function recordOf(ownerId: string, recordId: string) {
-	const r = db().prepare(`SELECT r.* FROM database_records r JOIN page_databases d ON d.id = r.database_id WHERE r.id = ? AND d.owner_id = ?`).get(recordId, ownerId) as { id: string; database_id: string; page_id: string | null } | undefined; // prettier-ignore
+	const r = db().prepare(`SELECT r.* FROM database_records r JOIN page_databases d ON d.id = r.database_id WHERE r.id = ? AND d.owner_id = ?`).get(recordId, ownerId) as { id: string; database_id: string; page_id: string | null; revision: number } | undefined; // prettier-ignore
 	return r ?? notFound();
 }
 const props = (dbId: string): DbProp[] =>
@@ -136,10 +136,11 @@ export function get(
 	const view = vs.find((v) => v.id === o.viewId) ?? vs[0];
 	// card 25: the record page's icon + cover ride along, so a gallery card needs no page fetch of its own
 	const recs = db()
-		.prepare(`SELECT r.id, r.page_id, p.icon, p.cover_attachment_id AS coverId FROM database_records r LEFT JOIN pages p ON p.id = r.page_id AND p.deleted_at IS NULL WHERE r.database_id = ? ORDER BY r.position LIMIT ?`)
+		.prepare(`SELECT r.id, r.page_id, r.revision, p.icon, p.cover_attachment_id AS coverId FROM database_records r LEFT JOIN pages p ON p.id = r.page_id AND p.deleted_at IS NULL WHERE r.database_id = ? ORDER BY r.position LIMIT ?`)
 		.all(id, MAX_RECORDS) as {
 		id: string;
 		page_id: string | null;
+		revision: number;
 		icon: string | null;
 		coverId: string | null;
 	}[]; // prettier-ignore
@@ -158,6 +159,7 @@ export function get(
 		return {
 			id: r.id,
 			pageId: r.page_id,
+			revision: r.revision,
 			icon: r.icon,
 			coverId: r.coverId,
 			values,
@@ -261,6 +263,7 @@ export function addRecord(ownerId: string, dbId: string, values: Record<string, 
 		return {
 			id,
 			pageId: null,
+			revision: Object.keys(values).length ? 2 : 1,
 			icon: null,
 			coverId: null,
 			values: Object.fromEntries(Object.entries(out).filter(([, v]) => v !== null)),
@@ -273,9 +276,12 @@ export function setValues(
 	ownerId: string,
 	recordId: string,
 	values: Record<string, unknown>,
+	expectedRevision?: number,
 ): Record<string, unknown> {
 	return txImmediate(() => {
 		const r = recordOf(ownerId, recordId);
+		if (expectedRevision !== undefined && r.revision !== expectedRevision)
+			throw new ApiFail(409, 'conflict', 'Changed elsewhere');
 		const ps = props(r.database_id);
 		const t = now();
 		const out: Record<string, unknown> = {};
@@ -386,10 +392,11 @@ export function addView(ownerId: string, dbId: string, name: string, type: DbVie
 }
 export function patchView(ownerId: string, viewId: string, p: z.infer<typeof viewPatchSchema>): void {
 	const v = db().prepare(`SELECT v.* FROM database_views v JOIN page_databases d ON d.id = v.database_id WHERE v.id = ? AND d.owner_id = ?`).get(viewId, ownerId) as { database_id: string; name: string; config_json: string; view_type: DbView['type'] } | undefined; // prettier-ignore
-	if (!v) notFound();
-	if (p.config)
-		checkConfig((v as { database_id: string }).database_id, p.config, v?.view_type as DbView['type']);
-	db().prepare(`UPDATE database_views SET name = ?, config_json = ? WHERE id = ?`).run(p.name ?? v?.name, p.config ? JSON.stringify(p.config) : v?.config_json, viewId); // prettier-ignore
+	if (!v) return notFound();
+	const prev = JSON.parse(v.config_json || '{}') as Record<string, unknown>;
+	const merged = p.config ? { ...prev, ...p.config } : prev;
+	if (p.config) checkConfig(v.database_id, merged, v.view_type);
+	db().prepare(`UPDATE database_views SET name = ?, config_json = ? WHERE id = ?`).run(p.name ?? v.name, p.config ? JSON.stringify(merged) : v.config_json, viewId); // prettier-ignore
 }
 export function deleteView(ownerId: string, viewId: string): void {
 	const v = db().prepare(`SELECT v.database_id FROM database_views v JOIN page_databases d ON d.id = v.database_id WHERE v.id = ? AND d.owner_id = ?`).get(viewId, ownerId) as { database_id: string } | undefined; // prettier-ignore
@@ -421,6 +428,7 @@ export function getRecord(ownerId: string, recordId: string): { props: DbProp[];
 		row: {
 			id: r.id,
 			pageId: r.page_id,
+			revision: r.revision,
 			icon: pg?.icon ?? null,
 			coverId: pg?.coverId ?? null,
 			values,
