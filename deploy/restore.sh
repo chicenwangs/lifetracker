@@ -25,7 +25,11 @@ cleanup() {
     echo "restore failed: old db put back" >&2
   fi
   rm -rf "$tmp"
-  if [ "$stopped" = 1 ]; then docker compose start app; fi
+  if [ "$stopped" = 1 ]; then
+    # #561 review: after the swap never `start` the old container (it runs the NEW image on the restored DB)
+    if [ "$done_ok" != 1 ]; then docker compose start app
+    else echo "db restored but the app is NOT running: check APP_VERSION, then: docker compose up -d app" >&2; fi
+  fi
 }
 trap cleanup EXIT
 dec() { age -d -i "${LT_AGE_IDENTITY:?set LT_AGE_IDENTITY to the age key file}" "$1"; }
@@ -49,6 +53,8 @@ if [ -f "$up" ]; then
   fi
   if grep -qv '^[-d]' <<<"$vlist"; then echo "refusing: $up has links or special files" >&2; exit 1; fi
 fi
+# #561 review: pull while the app is still up, so a missing image fails before the DB is touched
+docker compose pull app
 docker compose stop app
 stopped=1
 if [ -f data/app.db ]; then old="data/app.db.pre-restore-$ts"; mv data/app.db "$old"; fi

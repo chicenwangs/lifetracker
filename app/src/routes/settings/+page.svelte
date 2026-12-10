@@ -56,8 +56,8 @@
 		flex-direction: column;
 		gap: 16px;
 	}
-	/* desktop lands on Account: never flash the phone list while the redirect runs (#543) */
-	@media (min-width: 700px) {
+	/* desktop lands on Account: hide the phone list there, but a landscape phone is still "phone" (#543 review) */
+	@media (min-width: 700px) and (min-height: 501px), (min-width: 700px) and (pointer: fine) {
 		.list {
 			display: none;
 		}
