@@ -163,7 +163,6 @@
 			missing = false;
 		} catch (e) {
 			if (n !== loadSeq) return;
-			if (gone) return; // #626: the sheet is closed; a late failure must not move the address
 			if (e instanceof ApiError && e.status === 404) {
 				// #627: the row is deleted elsewhere: say so, do not keep the dead item editable or offer Retry
 				v = null;
@@ -182,6 +181,7 @@
 				// #278: Undo deleted the row this sheet followed: fall back to the row it came from
 				detached = null;
 				if (!peek) return void showAt(back); // the page route reloads with it
+				if (!id) return; // #626: the sheet closed while this load was in flight
 				showAt(id);
 				return load(quiet);
 			}
