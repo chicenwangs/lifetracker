@@ -103,6 +103,11 @@
 		color: var(--quiet);
 		min-height: 24px;
 	}
+	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		.showpw {
+			min-height: 48px;
+		}
+	}
 	.t {
 		font-weight: 600;
 	}

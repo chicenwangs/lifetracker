@@ -1384,9 +1384,7 @@
 			padding: 0 calc(4px + env(safe-area-inset-right)) env(safe-area-inset-bottom)
 				calc(4px + env(safe-area-inset-left));
 			border-radius: 0;
-			flex-wrap: nowrap;
-			overflow-x: auto;
-			scrollbar-width: none;
+			flex-wrap: wrap;
 			background: var(--card);
 			border-top: 1.5px solid var(--rule);
 		}

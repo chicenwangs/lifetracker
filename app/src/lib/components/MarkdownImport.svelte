@@ -394,6 +394,13 @@ Rules:
 		cursor: pointer;
 		font-weight: 600;
 	}
+	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		.guide summary {
+			min-height: 48px;
+			display: flex;
+			align-items: center;
+		}
+	}
 	.guide ul,
 	.guide ol {
 		margin: 6px 0;
