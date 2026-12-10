@@ -89,11 +89,15 @@
 		pushed = true;
 	}
 	function hide() {
-		if (pushed)
-			history.back(); // the effect below clears `open`
-		else {
-			open = null;
-			seed = undefined;
+		open = null;
+		seed = undefined;
+		if (!pushed) return;
+		const st = history.state?.['sveltekit:states'];
+		if (st?.keepNote) {
+			pushed = false;
+			history.back();
+		} else if (!st?.layer) {
+			pushed = false;
 		}
 	}
 	function parseShared(u: URL): { title: string; body: string } | undefined {
@@ -123,6 +127,11 @@
 		const pop = () => {
 			// back onto the note's own entry or a layer above it = a sheet on top of it closed (#107): the note stays
 			const st = history.state?.['sveltekit:states'];
+			if (pushed && !open && st?.keepNote) {
+				pushed = false;
+				history.back();
+				return;
+			}
 			if (!pushed || st?.keepNote || st?.layer) return;
 			pushed = false;
 			open = null;

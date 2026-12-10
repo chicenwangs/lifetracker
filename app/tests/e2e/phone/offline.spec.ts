@@ -169,3 +169,92 @@ test('offline-created Keep note shows Waiting to sync, can be edited offline, an
 	await expect(page.getByText(/Back online: 1 note sent/)).toBeVisible();
 	await expect(card.getByText('Waiting to sync')).toBeHidden();
 });
+
+// #547: waiting-to-sync note disables Share/Duplicate/Archive with hint, and Delete closes the editor cleanly
+test('waiting-to-sync note disables Archive/Duplicate/Share and Delete closes the editor (#547)', async () => {
+	const title = `WaitingDel ${test.info().project.name}`;
+	await page.goto('/keep');
+	await page.context().setOffline(true);
+	await page.getByRole('button', { name: 'New note' }).click();
+	const dlg = page.getByRole('dialog');
+	await dlg.getByPlaceholder('Title').fill(title);
+	await dlg.locator('textarea').fill('Offline body');
+	await dlg.getByRole('button', { name: 'Back', exact: true }).click();
+	const card = page.locator('article.note', { hasText: title });
+	await expect(card).toBeVisible();
+
+	await card.getByRole('button', { name: /Open note/ }).click();
+	const openDlg = page.getByRole('dialog', { name: title, exact: true });
+	await expect(openDlg).toBeVisible();
+	await openDlg.getByRole('button', { name: 'Note menu' }).click();
+	const menu = page.getByRole('dialog', { name: `Actions for ${title}` });
+	await expect(menu).toBeVisible();
+	for (const label of ['Share…', 'Duplicate', 'Archive']) {
+		const btn = menu.getByRole('button', { name: new RegExp(label) });
+		await expect(btn).toBeDisabled();
+		await expect(btn).toContainText('Waiting to sync');
+	}
+	await menu.getByRole('button', { name: 'Delete', exact: true }).click();
+	await expect(page.locator('.toast')).toContainText('Deleted offline draft');
+	await expect(openDlg).toBeHidden();
+	await expect(card).toBeHidden();
+	// going online must not resurrect the deleted draft
+	await page.context().setOffline(false);
+	await page.reload();
+	await expect(page.locator('article.note', { hasText: title })).toHaveCount(0);
+});
+
+// #629: refused 4xx conflict copy always shows error toast even when another note synced
+test('refused 4xx conflict copy shows error toast even when another note syncs (#629)', async () => {
+	await page.goto('/keep');
+	const existingId = await page.evaluate(async () => {
+		const r = await fetch('/api/keep/notes', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ title: 'Base629', body: 'v1' }),
+		});
+		return ((await r.json()) as { note: { id: string } }).note.id;
+	});
+	// seed localStorage queue with one valid new note and one stale edit whose conflict copy POST returns 400
+	await page.evaluate((id) => {
+		localStorage.setItem(
+			'lt_keep_queue',
+			JSON.stringify([
+				{
+					key: 'new_ok_629',
+					noteId: null,
+					payload: { title: `SyncedOK ${Date.now()}`, body: 'ok', type: 'text', items: [] },
+					editedAt: new Date().toISOString(),
+				},
+				{
+					key: id,
+					noteId: id,
+					revision: 0,
+					payload: { title: 'Conflicted629', body: 'bad', type: 'text', items: [] },
+					editedAt: new Date().toISOString(),
+				},
+			]),
+		);
+		window.dispatchEvent(new Event('lt:queue'));
+	}, existingId);
+
+	await page.route(`**/api/keep/notes/${existingId}`, (route) => {
+		if (route.request().method() === 'PATCH') {
+			return route.fulfill({ status: 409, contentType: 'application/json', body: '{"message":"conflict"}' });
+		}
+		return route.continue();
+	});
+	await page.route('**/api/keep/notes', (route) => {
+		if (route.request().method() === 'POST' && route.request().postData()?.includes('(offline copy)')) {
+			return route.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"bad"}' });
+		}
+		return route.continue();
+	});
+
+	await page.context().setOffline(true);
+	await page.context().setOffline(false);
+	await expect(page.getByRole('alert')).toContainText("Couldn't save 1 offline copy");
+	await expect.poll(() => page.evaluate(() => localStorage.getItem('lt_keep_queue'))).toBeNull();
+	await page.unroute(`**/api/keep/notes/${existingId}`);
+	await page.unroute('**/api/keep/notes');
+});

@@ -59,6 +59,7 @@
 	let listening = $state(false);
 	let denied = $state(false);
 	let bodyEl: HTMLTextAreaElement | undefined = $state();
+	let noteEl: HTMLDivElement | undefined = $state();
 
 	// svelte-ignore state_referenced_locally
 	const start = note;
@@ -85,6 +86,7 @@
 	const newNoteId = initialQueuedKey && start?.id ? start.id : `kn_${uid().replaceAll('-', '').slice(0, 26)}`; // same id on every create attempt: no duplicate (#308 #309)
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let dirty = false;
+	let deleted = false;
 	let saving: Promise<void> | null = null;
 	let tmp = 0;
 	const BODY_MAX = 20000; // the textarea's cap; a dictated insert never goes past it (C8)
@@ -104,6 +106,7 @@
 	}); // prettier-ignore
 
 	function changed() {
+		if (deleted) return;
 		dirty = true;
 		saveState = 'saving';
 		if (timer) clearTimeout(timer);
@@ -112,8 +115,9 @@
 	async function flush(): Promise<void> {
 		if (timer) clearTimeout(timer);
 		timer = null;
+		if (deleted) return;
 		if (saving) await saving; // one request at a time: never two creates
-		if (!dirty) return;
+		if (deleted || !dirty) return;
 		dirty = false;
 		if (!id && !hasContent()) {
 			saveState = 'idle';
@@ -186,9 +190,9 @@
 		if (!start && !id && (initialSeed?.title || initialSeed?.body)) dirty = true;
 		return () => {
 			// closed without close() (Android Back unmounts it, #209): a save that still fails waits on this device
-			if (dirty || saveState === 'failed')
+			if (!deleted && (dirty || saveState === 'failed'))
 				void flush().then(() => {
-					if (saveState !== 'failed') return;
+					if (deleted || saveState !== 'failed') return;
 					enqueue({ key: id ?? localKey, noteId: id, revision, payload: id ? payload() : { ...payload(), id: newNoteId } }); // prettier-ignore
 					showToast('Note not saved yet · kept on this device, tries again later');
 				});
@@ -280,9 +284,41 @@
 	// up/down = reorder among its siblings, sideways ≥ 40 px = indent / outdent. Keys: Alt+↑/↓, Tab/Shift+Tab.
 	let drag = $state<{ id: string; x0: number; y0: number } | null>(null);
 	let phone = $state(false); // desktop keeps the grip out of the Tab order and the a11y tree (#281); after mount so hydration agrees
+	// #618: publish the composer's real bottom-control height so UndoToast sits 8 px above Speak / the bottom bar
+	function syncKeepBot() {
+		if (typeof document === 'undefined' || !noteEl) return;
+		const root = document.documentElement;
+		root.dataset.keepNote = '';
+		const vh = window.innerHeight;
+		let bot = 0;
+		for (const sel of ['.mic', '.bar', '.meta', '.pbot']) {
+			const el = noteEl.querySelector<HTMLElement>(sel);
+			if (!el) continue;
+			const r = el.getBoundingClientRect();
+			if (r.height > 0 && r.bottom > vh / 2 && r.top < vh && r.top > 120) {
+				bot = Math.max(bot, Math.ceil(vh - r.top));
+			}
+		}
+		root.style.setProperty('--keep-bot', `${Math.max(bot, 76)}px`);
+	}
 	onMount(() => {
 		phone = isPhone();
 		canSpeak = canDictate(); // C4: a browser has no plugin, so no mic
+		syncKeepBot();
+		const ro = noteEl ? new ResizeObserver(syncKeepBot) : null;
+		if (noteEl) ro?.observe(noteEl);
+		window.addEventListener('resize', syncKeepBot);
+		return () => {
+			ro?.disconnect();
+			window.removeEventListener('resize', syncKeepBot);
+			const root = document.documentElement;
+			delete root.dataset.keepNote;
+			root.style.removeProperty('--keep-bot');
+		};
+	});
+	$effect(() => {
+		void [type, canSpeak, saveState, images.length, start];
+		void tick().then(syncKeepBot);
 	});
 	onDestroy(() => {
 		gone = true;
@@ -467,21 +503,36 @@
 		}
 	}
 	async function act(p: { archived?: boolean; trashed?: boolean }, msg: string) {
-		await flush();
-		if (!id) {
-			if (p.trashed && initialQueuedKey) {
-				const snap = queuedNewNotes().find((o) => o.key === localKey);
-				dropQueued(localKey);
-				if (snap) {
-					showToast('Deleted offline draft', {
-						undo: () => enqueue(snap),
-					});
-				}
+		if (p.trashed && !id) {
+			deleted = true;
+			dirty = false;
+			if (timer) {
+				clearTimeout(timer);
+				timer = null;
 			}
-			return onclose();
+			if (saving) await saving;
+			if (!id) {
+				if (initialQueuedKey || noteQueued(localKey)) {
+					const snap = queuedNewNotes().find((o) => o.key === localKey);
+					dropQueued(localKey);
+					if (snap) {
+						showToast('Deleted offline draft', {
+							undo: () => enqueue(snap),
+						});
+					}
+				}
+				return onclose();
+			}
+			deleted = false;
 		}
+		await flush();
+		if (!id) return onclose();
 		try {
 			await patch(`/api/keep/notes/${id}`, p);
+			if (p.trashed) {
+				deleted = true;
+				dirty = false;
+			}
 			const nid = id;
 			showToast(msg, {
 				undo: async () => {
@@ -550,6 +601,7 @@
 	class="note card"
 	role="dialog"
 	aria-modal="true"
+	bind:this={noteEl}
 	use:modal={close}
 	aria-label={title || 'Note'}
 	style:--note-bg={color ?? 'var(--card)'}
@@ -821,11 +873,25 @@
 				/></label
 			>
 			{#if start}
-				<button class="mini wide" type="button" onclick={() => (sharing = true)}>Share…</button>
-				<button class="mini wide" type="button" onclick={duplicate}>Duplicate</button>
 				<button
 					class="mini wide"
 					type="button"
+					disabled={!id}
+					title={!id ? 'Waiting to sync' : undefined}
+					onclick={() => (sharing = true)}>Share…</button
+				>
+				<button
+					class="mini wide"
+					type="button"
+					disabled={!id}
+					title={!id ? 'Waiting to sync' : undefined}
+					onclick={duplicate}>Duplicate</button
+				>
+				<button
+					class="mini wide"
+					type="button"
+					disabled={!id}
+					title={!id ? 'Waiting to sync' : undefined}
 					onclick={() => act({ archived: !start.archived }, start.archived ? 'Unarchived' : 'Note archived')}
 					>{start.archived ? 'Unarchive' : 'Archive'}</button
 				>
@@ -852,7 +918,7 @@
 				relative={false}
 			/>
 		</div>{/if}
-	{#if start}<span class="hint"
+	{#if start}<span class="hint meta"
 			>Edited {new Date(start.updatedAt).toLocaleString()} · Created {new Date(
 				start.createdAt,
 			).toLocaleDateString()}</span
@@ -899,10 +965,22 @@
 			{ label: 'Labels and binders', run: () => (sheet = 'labels') },
 			...(start
 				? [
-						{ label: 'Share…', run: () => (sharing = true) },
-						{ label: 'Duplicate', run: duplicate },
+						{
+							label: 'Share…',
+							disabled: !id,
+							hint: !id ? 'Waiting to sync' : undefined,
+							run: () => (sharing = true),
+						},
+						{
+							label: 'Duplicate',
+							disabled: !id,
+							hint: !id ? 'Waiting to sync' : undefined,
+							run: duplicate,
+						},
 						{
 							label: start.archived ? 'Unarchive' : 'Archive',
+							disabled: !id,
+							hint: !id ? 'Waiting to sync' : undefined,
 							run: () => act({ archived: !start.archived }, start.archived ? 'Unarchived' : 'Note archived'),
 						},
 						{ label: 'Delete', danger: true, run: () => act({ trashed: true }, 'Moved to Trash') },
@@ -1204,6 +1282,10 @@
 	.mini[aria-pressed='true'] {
 		background: var(--ink);
 		color: var(--card);
+	}
+	.mini:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
 	}
 	.chips {
 		display: flex;

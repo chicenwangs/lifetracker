@@ -141,3 +141,38 @@ test('checklist row: unfocused right side does not delete, input has room, delet
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await expect(dlg.getByPlaceholder('List item')).toHaveCount(2);
 });
+
+// #618: an open note menu sheet must never be covered by an active Keep toast (portrait + landscape)
+test('note menu buttons are never covered by an active toast (#618)', async () => {
+	const title = `MenuToast ${test.info().project.name}`;
+	await page.evaluate(async (t) => {
+		await fetch('/api/keep/notes', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				title: t,
+				type: 'checklist',
+				items: ['Alpha', 'Beta'].map((text) => ({ text, checked: false, parentId: null })),
+			}),
+		});
+	}, title);
+	await page.goto('/keep');
+	await page.locator('article.note', { hasText: title }).getByText(title).click();
+	const dlg = page.getByRole('dialog', { name: title, exact: true });
+	await dlg.getByPlaceholder('List item').first().focus();
+	await dlg.getByRole('button', { name: 'Delete Alpha' }).click();
+	const toast = page.locator('.toast');
+	await expect(toast).toBeVisible();
+	await dlg.getByRole('button', { name: 'Note menu' }).click();
+	const menu = page.getByRole('dialog', { name: `Actions for ${title}` });
+	await expect(menu).toBeVisible();
+	const archive = menu.getByRole('button', { name: 'Archive', exact: true });
+	await expect(archive).toBeVisible();
+	const tb = (await toast.boundingBox())!;
+	const ab = (await archive.boundingBox())!;
+	const overlaps =
+		tb.x < ab.x + ab.width && tb.x + tb.width > ab.x && tb.y < ab.y + ab.height && tb.y + tb.height > ab.y;
+	expect(overlaps).toBe(false);
+	await page.goBack();
+	await page.goBack();
+});
