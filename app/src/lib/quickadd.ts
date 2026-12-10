@@ -1073,7 +1073,10 @@ export function parseQuickAdd(text: string, ctx: QAContext): QAParse {
 		.join(' ')
 		.replace(/^[\s,;:\-–—]+|[\s,;:\-–—]+$/g, '')
 		.trim();
+	const full = title;
 	title = clip(title, 300);
+	// #636: the 300 cap never eats text without a word
+	if (title !== full) warnings.push('Title shortened to 300 characters (the limit).');
 	if (!tokens.length) problems.unshift('Type something to add, like `gym tmr 6pm to 8pm`.');
 	else if (!title)
 		problems.push(
