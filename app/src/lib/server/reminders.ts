@@ -25,7 +25,7 @@ import { undoable, type UndoRef } from './undo';
 export type Source = 'planner_item' | 'planner_block' | 'keep_note' | 'database_record' | 'page_todo';
 const db = () => handle().sqlite;
 export const MAX_OPEN = 500;
-type Row = { id: string; owner_id: string; source_type: Source; source_id: string; rule_kind: 'relative' | 'absolute'; rel_value: number | null; rel_unit: Unit | null; at_time: string | null; due_at: string | null; status: string; attempts: number; sent_at: string | null }; // prettier-ignore
+type Row = { id: string; owner_id: string; source_type: Source; source_id: string; rule_kind: 'relative' | 'absolute'; rel_value: number | null; rel_unit: Unit | null; at_time: string | null; due_at: string | null; status: string; attempts: number; sent_at: string | null; seen_at?: string | null }; // prettier-ignore
 
 export interface SourceInfo {
 	title: string;
@@ -332,6 +332,9 @@ export function recalc(ownerId: string, type: Source, sourceId: string, now = Da
 		// D-V4-46: a page to-do cancellation is final — a tick, a deleted block and a trashed page all cancel it, and
 		// unticking or restoring the page must not bring it back. Only the tick's toast Undo (a journal restore) does.
 		if (type === 'page_todo' && r.status === 'cancelled') continue;
+		// #635: a row that already fired and was cancelled (a completion) stays dead; only the undo journal brings
+		// it back. Unfired cancellations (trash, past due) still follow the source as before.
+		if (r.status === 'cancelled' && (r.seen_at || r.sent_at)) continue;
 		const due = info?.live ? dueOf(r, info, now) : null;
 		const status = due && Date.parse(due) > now ? 'scheduled' : 'cancelled';
 		db()
