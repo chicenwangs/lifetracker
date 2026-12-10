@@ -599,7 +599,7 @@ export function patch(meId: string, rawId: string, p: ItemPatch): ItemRow {
 					let nr = cur.rrule as string;
 					const r = parseRRule(nr);
 					if (r?.count)
-						nr = formatRRule({ ...r, count: Math.max(1, r.count - countBefore(cur.date, nr, targetOcc)) });
+						nr = formatRRule({ ...r, count: Math.max(1, r.count - countBefore(cur.date, nr, addDays(cut, 1))) });
 					newRule = retargetRRule(nr, targetOcc, newDate);
 					const shift = diffDays(targetOcc, newDate);
 					// review: keep every deleted date from the new start on; shift only the following half's

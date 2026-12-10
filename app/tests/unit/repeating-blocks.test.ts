@@ -151,6 +151,52 @@ describe('repeating planner blocks', () => {
 		]);
 	});
 
+	it('#596 a following move before the series start moves the series to that date', () => {
+		const s = blocks.create(
+			me,
+			blocks.blockCreateSchema.parse({
+				label: 'Daily',
+				startAt: at('2026-12-07', '09:00'),
+				endAt: at('2026-12-07', '10:00'),
+				rrule: 'FREQ=DAILY;UNTIL=2026-12-13',
+			}),
+		);
+		blocks.patch(me, `${s.id}@2026-12-10`, {
+			startAt: at('2026-12-05', '09:00'),
+			endAt: at('2026-12-05', '10:00'),
+			scope: 'following',
+		});
+		const series = blocks.mustOwn(me, s.id);
+		expect(utcToLocal(series.startAt, TZ).date).toBe('2026-12-05');
+		const days = week('2026-12-01', '2026-12-14').map((b) => utcToLocal(b.startAt, TZ).date).sort();
+		expect(days[0]).toBe('2026-12-05');
+	});
+
+	it('#596 COUNT keeps the series length when following moves earlier', () => {
+		const s = blocks.create(
+			me,
+			blocks.blockCreateSchema.parse({
+				label: 'Daily count',
+				startAt: at('2026-12-07', '09:00'),
+				endAt: at('2026-12-07', '10:00'),
+				rrule: 'FREQ=DAILY;COUNT=5',
+			}),
+		);
+		blocks.patch(me, `${s.id}@2026-12-09`, {
+			startAt: at('2026-12-08', '09:00'),
+			endAt: at('2026-12-08', '10:00'),
+			scope: 'following',
+		});
+		const days = week('2026-12-07', '2026-12-14').map((b) => utcToLocal(b.startAt, TZ).date);
+		expect(days.sort()).toEqual([
+			'2026-12-07',
+			'2026-12-08',
+			'2026-12-09',
+			'2026-12-10',
+			'2026-12-11',
+		]);
+	});
+
 	it('#566 review: a date deleted before the split stays gone when following moves earlier', () => {
 		const s = blocks.create(
 			me,

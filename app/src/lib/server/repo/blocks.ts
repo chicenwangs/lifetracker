@@ -334,7 +334,7 @@ export function patch(meId: string, rawId: string, p: BlockPatch): BlockRow {
 					const rule = cur.rrule as string;
 					const r = parseRRule(rule);
 					// COUNT: the new series gets what is left of it
-					const left = r?.count ? formatRRule({ ...r, count: Math.max(1, r.count - countBefore(first, rule, occDate)) }) : rule; // prettier-ignore
+					const left = r?.count ? formatRRule({ ...r, count: Math.max(1, r.count - countBefore(first, rule, addDays(cut, 1))) }) : rule; // prettier-ignore
 					db().update(blocks).set({ rrule: withUntil(rule, cut), updatedAt: nowUtcIso(), updatedBy: meId }).where(eq(blocks.id, cur.id)).run(); // prettier-ignore
 					const made = single(
 						meId,
@@ -356,8 +356,9 @@ export function patch(meId: string, rawId: string, p: BlockPatch): BlockRow {
 				})();
 		}
 		// all (or following from the first date): move the series by what this occurrence moved
-		const dS = set.startAt ? ms(set.startAt) - ms(occ.startAt) : 0;
-		const dE = set.endAt ? ms(set.endAt) - ms(occ.endAt) : dS;
+		const base = eff === 'following' && occDate > first ? cur : occ;
+		const dS = set.startAt ? ms(set.startAt) - ms(base.startAt) : 0;
+		const dE = set.endAt ? ms(set.endAt) - ms(base.endAt) : dS;
 		const next: BlockPatch = { ...set };
 		if (set.startAt || set.endAt) {
 			next.startAt = isoPlus(cur.startAt, dS);
