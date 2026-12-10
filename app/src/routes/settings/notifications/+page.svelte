@@ -70,12 +70,14 @@
 			showError(e);
 		}
 	}
-	async function kind(p: Record<string, boolean>) {
+	async function kind(p: Record<string, boolean>, input?: HTMLInputElement) {
 		try {
 			await patch('/api/me/prefs', p);
 			await invalidateAll();
 			showToast('Saved');
 		} catch (e) {
+			// #631: the control goes back to what the server has (the toast is transient, the checkbox is not)
+			if (input) input.checked = !input.checked;
 			showError(e);
 		}
 	}
@@ -163,21 +165,21 @@
 		><input
 			type="checkbox"
 			checked={u.notifyPlanner}
-			onchange={(e) => kind({ notifyPlanner: e.currentTarget.checked })}
+			onchange={(e) => kind({ notifyPlanner: e.currentTarget.checked }, e.currentTarget)}
 		/> Planner items and blocks</label
 	>
 	<label class="opt"
 		><input
 			type="checkbox"
 			checked={u.notifyKeep}
-			onchange={(e) => kind({ notifyKeep: e.currentTarget.checked })}
+			onchange={(e) => kind({ notifyKeep: e.currentTarget.checked }, e.currentTarget)}
 		/> Keep notes</label
 	>
 	<label class="opt"
 		><input
 			type="checkbox"
 			checked={u.notifyPages}
-			onchange={(e) => kind({ notifyPages: e.currentTarget.checked })}
+			onchange={(e) => kind({ notifyPages: e.currentTarget.checked }, e.currentTarget)}
 		/> Database records</label
 	>
 	<p class="hint">Off = those reminders are skipped (not saved for later). No quiet hours (D-15).</p>
