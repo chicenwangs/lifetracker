@@ -713,9 +713,23 @@
 				onstate?.(pending ? 'saving' : 'saved');
 				onsaved?.(r.page);
 			} catch (e) {
+				const conflict = (e as { status?: number }).status === 409;
+				// #594: a lost reply may have committed on the server; verify before reporting a conflict
+				if (conflict) {
+					try {
+						const cur = await get<{ page: PageDTO }>(`/api/pages/${page.id}`);
+						if (JSON.stringify(cur.page.doc) === JSON.stringify(doc)) {
+							revision = cur.page.revision;
+							onstate?.(pending ? 'saving' : 'saved');
+							onsaved?.(cur.page);
+							return;
+						}
+					} catch {
+						/* fall through to conflict */
+					}
+				}
 				ok = false;
 				pending = true; // text stays here; next change or Retry tries again
-				const conflict = (e as { status?: number }).status === 409;
 				onstate?.(conflict ? 'conflict' : 'failed');
 				showError(e);
 			} finally {
@@ -725,6 +739,7 @@
 		await inflight;
 		return ok;
 	}
+	export const getRevision = () => revision;
 	export const setRevision = (r: number) => (revision = r);
 	export const retry = () => ((pending = true), flush());
 	export const dirty = () => pending || !!inflight;

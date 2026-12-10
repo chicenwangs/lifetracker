@@ -3,7 +3,8 @@
 	import { onMount, tick } from 'svelte';
 	import { backCloses } from '$lib/client/layers';
 	import { modal } from '$lib/client/modal';
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
+	import { askConfirm } from '$lib/client/dialog.svelte';
 	import { invalidateAll, refreshing } from '$lib/client/refresh';
 	import { del, get, patch, post, apiFetch, ApiError } from '$lib/client/api';
 	import { takeFocusTitle, takeStarterHint } from '$lib/client/newPage';
@@ -96,9 +97,12 @@
 	}
 
 	let tt: ReturnType<typeof setTimeout> | null = null;
+	let titleDirty = false;
+	let leaving = false;
 	/** title saves run one at a time: two PATCHes could return out of order and hand the editor an old revision */
 	let titleChain: Promise<boolean> = Promise.resolve(true);
 	function onTitle() {
+		titleDirty = true;
 		saveState = 'saving';
 		if (tt) clearTimeout(tt);
 		tt = setTimeout(() => {
@@ -118,18 +122,58 @@
 			// bump the revision, or the stale editor would overwrite the other writer's text.
 			const flushing = editor?.dirty() === true;
 			if ((await editor?.flush()) === false) return false;
-			const r = await patch<{ page: PageDTO }>(`/api/pages/${pg.id}`, { title });
+			const rev = editor?.getRevision() ?? pg.revision;
+			const r = await patch<{ page: PageDTO }>(`/api/pages/${pg.id}`, { title, revision: rev });
 			editor?.setRevision(r.page.revision);
+			titleDirty = false;
 			saveState = 'saved';
 			// the flush already refreshed through onsaved; a title-only save is what still needs its own load
 			if (!flushing) await refresh();
 			return true;
 		} catch (e) {
-			saveState = 'failed';
+			const conflict = (e as { status?: number }).status === 409;
+			saveState = conflict ? 'conflict' : 'failed';
 			showError(e);
 			return false;
 		}
 	}
+	/** #591: Retry must resend a failed title save as well as any pending body save */
+	async function retryAll(): Promise<void> {
+		const hadTitle = titleDirty;
+		if (hadTitle) {
+			const ok = await flushTitle();
+			if (!ok) return;
+		}
+		if (editor?.dirty() || !hadTitle) await editor?.retry();
+	}
+	/** #588: warn before discarding unsaved/failed page edits on client-side navigation */
+	beforeNavigate((nav) => {
+		if (leaving || pg.access === 'view') return;
+		const hasUnsaved = saveState === 'failed' || saveState === 'conflict' || titleDirty || editor?.dirty();
+		if (!hasUnsaved) return;
+		nav.cancel();
+		const dest = nav.to?.url;
+		void (async () => {
+			if (saveState !== 'failed' && saveState !== 'conflict') {
+				const ok1 = titleDirty ? await flushTitle() : true;
+				const ok2 = editor?.dirty() ? await editor.flush() : true;
+				if (ok1 && ok2) {
+					leaving = true;
+					if (dest) await goto(dest.pathname + dest.search + dest.hash);
+					else history.back();
+					return;
+				}
+			}
+			const ok = await askConfirm("Unsaved changes couldn't be saved. Leave and discard them?", {
+				ok: 'Leave',
+				danger: true,
+			});
+			if (!ok) return;
+			leaving = true;
+			if (dest) await goto(dest.pathname + dest.search + dest.hash);
+			else history.back();
+		})();
+	});
 	/** card 17 fix: a title still inside the 500 ms window (or being saved now) is saved before a duplicate copies it */
 	async function flushTitle(): Promise<boolean> {
 		if (tt) {
@@ -468,7 +512,7 @@
 			{#if saveState === 'saving'}Saving…{:else if saveState === 'saved'}Saved{:else if saveState === 'failed'}<button
 					class="btn sm"
 					type="button"
-					onclick={() => editor?.retry()}>Save failed · Retry</button
+					onclick={() => void retryAll()}>Save failed · Retry</button
 				>{:else if saveState === 'conflict'}Changed elsewhere: copy your text, then <a
 					href="/pages/{pg.id}"
 					data-sveltekit-reload>reload</a

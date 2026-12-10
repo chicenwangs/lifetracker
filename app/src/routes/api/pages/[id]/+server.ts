@@ -27,6 +27,18 @@ export const PATCH = api(async (e) => {
 		const r = pages.setCover(owner, id, { ...p, coverAttachmentId: cover }, u.id);
 		page = r.page;
 		undo = r.undo;
+	} else if (p.title !== undefined && p.doc === undefined && p.icon === undefined) {
+		// #575: a finished page rename is one undo entry over the pages row
+		const oldTitle = pages.get(owner, id, false).title || 'Untitled';
+		if (oldTitle !== (p.title || 'Untitled')) {
+			const r = undoable(u.id, `Rename "${oldTitle}"`, [{ t: 'pages', id }], () => ({
+				result: pages.update(owner, id, p, u.id),
+			}));
+			page = r.result;
+			undo = r.undo;
+		} else {
+			page = pages.update(owner, id, p, u.id);
+		}
 	} else if (p.icon === undefined) {
 		// card 30: the save settles the page's to-do reminders (ticked = one undo entry, deleted = cancelled)
 		const saved = pages.updateWithTodoReminders(owner, id, p, u.id);
