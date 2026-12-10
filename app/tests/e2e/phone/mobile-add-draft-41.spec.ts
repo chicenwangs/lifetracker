@@ -45,4 +45,41 @@ test('#610: mobile Add draft survives close and reload, and Clear empties it', a
 	await expect(page.getByLabel('Note')).toHaveValue('Remember milk');
 	await page.getByRole('button', { name: 'Clear', exact: true }).click();
 	await expect(page.getByLabel('Note')).toHaveValue('');
+	await page.getByRole('button', { name: 'Close', exact: true }).click();
+	await expect(page.getByRole('dialog')).toBeHidden();
+});
+
+test('#610: saving a Quick note online or offline clears the draft so Add opens empty next time', async () => {
+	const openBtn = page.locator('nav.mbar button.add');
+	await page.goto('/today');
+
+	// Online save must remove the saved note draft before the sheet closes
+	await openBtn.click();
+	await page.getByRole('tab', { name: 'Quick note' }).click();
+	await page.getByLabel('Note').fill('Saved online draft check');
+	await page.getByRole('button', { name: 'Save note', exact: true }).click();
+	await expect(page.getByRole('dialog')).toBeHidden();
+
+	await openBtn.click();
+	await page.getByRole('tab', { name: 'Quick note' }).click();
+	await expect(page.getByLabel('Note')).toHaveValue('');
+	await expect(page.getByRole('button', { name: 'Save note', exact: true })).toBeDisabled();
+
+	// Offline save ("Waiting to sync") must also remove the saved note draft
+	await page.getByLabel('Note').fill('Saved offline draft check');
+	await page.context().setOffline(true);
+	try {
+		await page.getByRole('button', { name: 'Save note', exact: true }).click();
+		await expect(page.locator('.toast')).toContainText('Waiting to sync');
+		await expect(page.getByRole('dialog')).toBeHidden();
+	} finally {
+		await page.context().setOffline(false);
+	}
+
+	await openBtn.click();
+	await page.getByRole('tab', { name: 'Quick note' }).click();
+	await expect(page.getByLabel('Note')).toHaveValue('');
+	await expect(page.getByRole('button', { name: 'Save note', exact: true })).toBeDisabled();
+	await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+	await expect(page.getByRole('dialog')).toBeHidden();
 });

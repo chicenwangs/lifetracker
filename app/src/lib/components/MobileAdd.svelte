@@ -6,7 +6,15 @@
 	import { enqueue, enqueueAction, isOffline } from '$lib/client/offline';
 	import { calendarChanged } from '$lib/client/bus.svelte';
 	import { qaPrefs } from '$lib/client/itemtypes.svelte';
-	import { addSheet, closeAdd } from '$lib/client/mobile.svelte';
+	import {
+		addSheet,
+		clearDraft,
+		closeAdd,
+		NOTE_DRAFT,
+		persistAddDrafts,
+		PLAN_DRAFT,
+		restoreAddDrafts,
+	} from '$lib/client/mobile.svelte';
 	import { buzz } from '$lib/client/haptics';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { createFromTemplate, createPage, createStarter } from '$lib/client/newPage';
@@ -33,8 +41,6 @@
 	let busy = $state(false);
 	let starterBusy = $state(false);
 	let problem = $state('');
-	const PLAN_DRAFT = 'lt_add_plan_draft';
-	const NOTE_DRAFT = 'lt_add_note_draft';
 	let note = $state('');
 	let syncedOpen = false;
 	$effect(() => {
@@ -46,28 +52,10 @@
 		const noteText = note;
 		if (!syncedOpen) {
 			syncedOpen = true;
-			try {
-				if (!planText) {
-					const d = sessionStorage.getItem(PLAN_DRAFT);
-					if (d) addSheet.text = d;
-				}
-				if (!noteText) {
-					const d = sessionStorage.getItem(NOTE_DRAFT);
-					if (d) note = d;
-				}
-			} catch {
-				/* private mode */
-			}
+			note = restoreAddDrafts(noteText);
 			return;
 		}
-		try {
-			if (planText) sessionStorage.setItem(PLAN_DRAFT, planText);
-			else sessionStorage.removeItem(PLAN_DRAFT);
-			if (noteText) sessionStorage.setItem(NOTE_DRAFT, noteText);
-			else sessionStorage.removeItem(NOTE_DRAFT);
-		} catch {
-			/* private mode */
-		}
+		persistAddDrafts(planText, noteText);
 	});
 	// card 22 review: the Page tab places the copy with the same Put under chooser as desktop (default root)
 	let treePages = $state<PageNode[]>([]);
@@ -118,6 +106,7 @@
 				ms: r.warnings?.length ? 8000 : undefined,
 			});
 			addSheet.text = ''; // batch add: sheet stays open
+			if (!addSheet.prefilled) clearDraft(PLAN_DRAFT);
 			problem = '';
 			calendarChanged();
 		} catch (e) {
@@ -131,6 +120,7 @@
 				buzz('success');
 				showToast(`Added "${parsed.title}" · Waiting to sync`);
 				addSheet.text = '';
+				if (!addSheet.prefilled) clearDraft(PLAN_DRAFT);
 				problem = '';
 				return;
 			}
@@ -147,6 +137,7 @@
 		try {
 			await post('/api/keep/notes', { body: note });
 			note = '';
+			clearDraft(NOTE_DRAFT);
 			buzz('success');
 			showToast('Note saved');
 			close();
@@ -159,6 +150,7 @@
 					payload: { body: note },
 				});
 				note = '';
+				clearDraft(NOTE_DRAFT);
 				buzz('success');
 				showToast('Note saved · Waiting to sync');
 				close();
@@ -237,7 +229,11 @@
 					{#if addSheet.text.trim()}<button
 							class="btn ghost"
 							type="button"
-							onclick={() => ((addSheet.text = ''), (problem = ''))}>Clear</button
+							onclick={() => {
+								addSheet.text = '';
+								if (!addSheet.prefilled) clearDraft(PLAN_DRAFT);
+								problem = '';
+							}}>Clear</button
 						>{/if}
 					<button class="btn primary" type="button" disabled={busy || !addSheet.text.trim()} onclick={plan}
 						>Add</button
@@ -280,7 +276,13 @@
 				></textarea>
 				<div class="row">
 					<button class="btn wide" type="button" onclick={close}>Close</button>
-					{#if note.trim()}<button class="btn ghost" type="button" onclick={() => (note = '')}>Clear</button
+					{#if note.trim()}<button
+							class="btn ghost"
+							type="button"
+							onclick={() => {
+								note = '';
+								clearDraft(NOTE_DRAFT);
+							}}>Clear</button
 						>{/if}
 					<button class="btn primary" type="button" disabled={busy || !note.trim()} onclick={saveNote}
 						>Save note</button
