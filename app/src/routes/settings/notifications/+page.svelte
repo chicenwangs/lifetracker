@@ -71,6 +71,7 @@
 		}
 	}
 	async function kind(p: Record<string, boolean>, input?: HTMLInputElement) {
+		if (input) input.disabled = true; // one change at a time: a double click cannot race the revert
 		try {
 			await patch('/api/me/prefs', p);
 			await invalidateAll();
@@ -79,6 +80,8 @@
 			// #631: the control goes back to what the server has (the toast is transient, the checkbox is not)
 			if (input) input.checked = !input.checked;
 			showError(e);
+		} finally {
+			if (input) input.disabled = false;
 		}
 	}
 	/** Daily agenda (card 12): users column only, so no undo toast — Off is the reversal (C11) */

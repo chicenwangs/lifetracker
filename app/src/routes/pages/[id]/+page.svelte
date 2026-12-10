@@ -16,6 +16,7 @@
 	import MarkdownImport from '$lib/components/MarkdownImport.svelte';
 	import BottomSheet from '$lib/components/BottomSheet.svelte';
 	import { isPhone } from '$lib/client/phone';
+	import { isApp } from '$lib/client/native';
 	import { DEFAULT_TZ } from '$lib/time';
 	import type { PageDTO, PageNode, BacklinkDTO, UndoRef } from '$lib/types';
 
@@ -564,7 +565,10 @@
 							showToast('Link copied');
 						} catch {
 							// #638: never claim a copy that did not happen
-							showToast("Couldn't copy the link. Copy it from the address bar.", { kind: 'error' });
+							showToast(
+								isApp() ? "Couldn't copy the link." : "Couldn't copy the link. Copy it from the address bar.",
+								{ kind: 'error' },
+							);
 						}
 					}}>Copy link</button
 				>
