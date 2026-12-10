@@ -232,6 +232,16 @@
 			transform: none;
 			bottom: calc(76px + env(safe-area-inset-bottom));
 		}
+		/* #618: in phone landscape, center a narrower toast at the bottom so the right-side Speak button stays exposed */
+		@media (pointer: coarse) and (max-height: 500px) {
+			.wrap {
+				left: 50%;
+				right: auto;
+				transform: translateX(-50%);
+				width: max-content;
+				max-width: min(360px, calc(100vw - 16px));
+			}
+		}
 		/* O-10 / D-V4-17: an open BottomSheet publishes its height; the phone sheet is flush to the
 		   viewport bottom, so its top edge is (100dvh - height) and the toast sits 8 px above it, never
 		   covering the sheet's button row. A 92 dvh sheet (phone landscape) leaves too little room, so

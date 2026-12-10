@@ -34,6 +34,7 @@
 		onclose,
 		onchanged,
 		shared,
+		queuedKey,
 	}: {
 		/** null = new note */
 		note: NoteDTO | null;
@@ -46,6 +47,8 @@
 		onchanged: () => void;
 		/** someone else's note shared with me: edit = text + checklist only; view = read only */
 		shared?: 'view' | 'edit';
+		/** #547: queue key when editing an offline-created note not yet on the server */
+		queuedKey?: string;
 	} = $props();
 	let sharing = $state(false);
 	// phone (#107): top bar Back · Pin · bell · ⋮, bottom + · colour; the rest in sheets
@@ -61,7 +64,9 @@
 	const start = note;
 	// svelte-ignore state_referenced_locally
 	const initialSeed = seed;
-	let id = $state(start?.id ?? null);
+	// svelte-ignore state_referenced_locally
+	const initialQueuedKey = queuedKey;
+	let id = $state(initialQueuedKey ? null : (start?.id ?? null));
 	let revision = $state(start?.revision ?? 0);
 	let type = $state<'text' | 'checklist'>(start?.type ?? 'text');
 	let title = $state(start?.title ?? initialSeed?.title ?? '');
@@ -73,9 +78,11 @@
 	let noteBinders = $state<string[]>(start?.binders ?? []);
 	let images = $state(start?.images ?? []);
 	let brokenImgs = $state<string[]>([]); // previews that failed to load: filename card (#312)
-	let saveState = $state<'idle' | 'saving' | 'saved' | 'failed' | 'offline'>('idle');
-	const localKey = `new_${Math.random().toString(36).slice(2)}`; // a note made offline has no id yet
-	const newNoteId = `kn_${uid().replaceAll('-', '').slice(0, 26)}`; // same id on every create attempt: no duplicate (#308 #309)
+	let saveState = $state<'idle' | 'saving' | 'saved' | 'failed' | 'offline'>(
+		initialQueuedKey ? 'offline' : 'idle',
+	);
+	const localKey = initialQueuedKey ?? `new_${Math.random().toString(36).slice(2)}`; // a note made offline has no id yet
+	const newNoteId = initialQueuedKey && start?.id ? start.id : `kn_${uid().replaceAll('-', '').slice(0, 26)}`; // same id on every create attempt: no duplicate (#308 #309)
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let dirty = false;
 	let saving: Promise<void> | null = null;
@@ -324,8 +331,17 @@
 
 	function removeItem(i: number) {
 		const [a, b] = subtree(i);
-		items.splice(a, b - a);
+		const removed = items.splice(a, b - a);
 		changed();
+		// #616: offer Undo when deleting a non-empty checklist item
+		if (removed.some((x) => x.text.trim())) {
+			showToast('Item removed', {
+				undo: () => {
+					items.splice(a, 0, ...removed);
+					changed();
+				},
+			});
+		}
 	}
 	function toChecklist() {
 		if (type === 'checklist') {
@@ -648,7 +664,7 @@
 									aria-expanded={it.open !== false}
 									onclick={() => (it.open = it.open === false)}>{it.open === false ? '▸' : '▾'}</button
 								>
-							{:else}<span class="mini sp"></span>{/if}
+							{:else}<span class="sp"></span>{/if}
 							<label class="tick"
 								><input
 									type="checkbox"
@@ -1063,14 +1079,20 @@
 		min-width: 0;
 		font-size: 14px;
 	}
+	.sp {
+		flex: none;
+		width: 24px;
+	}
 	.ops {
 		display: flex;
 		gap: 2px;
 		opacity: 0;
+		pointer-events: none;
 	}
 	li:hover .ops,
 	li:focus-within .ops {
 		opacity: 1;
+		pointer-events: auto;
 	}
 	.grip {
 		border: 0;
@@ -1098,17 +1120,21 @@
 		background: color-mix(in srgb, currentColor 8%, transparent);
 		border-radius: 6px;
 	}
-	/* touch: rows are just text (Keep-style); drag the handle to move/indent, × on the row being edited */
+	/* touch: rows are just text (Keep-style); drag the handle to move/indent, × on the row being edited (#616 #617) */
 	@media (hover: none) {
-		.ops .mv:not(.ind) {
+		.sp {
 			display: none;
 		}
-		.ops .ind {
-			min-width: 48px;
-			min-height: 48px;
+		.ops {
+			display: none;
+		}
+		.ops .mv {
+			display: none;
 		}
 		li:focus-within .ops {
+			display: flex;
 			opacity: 1;
+			pointer-events: auto;
 		}
 		.grip {
 			opacity: 0.6;
@@ -1153,10 +1179,6 @@
 		cursor: pointer;
 		font: inherit;
 		font-size: 12px;
-	}
-	.mini.sp {
-		border: 0;
-		display: inline-block;
 	}
 	.mini.wide {
 		padding: 0 8px;

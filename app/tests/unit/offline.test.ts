@@ -83,6 +83,23 @@ describe('stale note edit', () => {
 		expect(calls[1]).toContain('(offline copy)');
 		expect(queued()).toBe(0);
 	});
+
+	it('does not count or drop a conflict copy when the copy POST fails with 500 (#629)', async () => {
+		enqueue({ key: 'k1', noteId: 'k1', revision: 1, payload: { title: 'Mine' } });
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) => {
+				if (url.endsWith('/k1'))
+					return new Response(JSON.stringify({ message: 'conflict' }), { status: 409 });
+				return new Response(JSON.stringify({ code: 'internal', message: 'Something broke' }), {
+					status: 500,
+				});
+			}),
+		);
+		const r = await flushQueue();
+		expect(r).toMatchObject({ sent: 0, copies: 0 });
+		expect(queued()).toBe(1);
+	});
 });
 
 // #313: a sign-out that never reached the server must not wipe the queue

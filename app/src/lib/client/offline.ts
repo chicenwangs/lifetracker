@@ -62,6 +62,8 @@ const writeActions = (q: ActionOp[]) => {
 };
 
 export const queued = () => read().length + readActions().length;
+/** queued new notes waiting to sync (#547) */
+export const queuedNewNotes = (): Op[] => read().filter((o) => o.noteId === null);
 /** is this note's edit still waiting to sync (#286) */
 export const noteQueued = (key: string) => read().some((o) => o.key === key);
 export const isOffline = (e: unknown) => e instanceof ApiError && e.code === 'offline';
@@ -125,8 +127,13 @@ async function flushOnce(): Promise<{ sent: number; copies: number; planner: num
 			if (keepForLater(e)) break; // offline / signed out / server down: keep the rest for next time (#181)
 			if (e instanceof ApiError && e.status === 409) {
 				const p = op.payload as { title?: string };
-				await post('/api/keep/notes', { ...op.payload, title: `${p.title ?? ''} (offline copy)`.trim() }).catch(() => {}); // prettier-ignore
-				copies++;
+				try {
+					await post('/api/keep/notes', { ...op.payload, title: `${p.title ?? ''} (offline copy)`.trim() });
+					copies++;
+				} catch (copyErr) {
+					// #629: do not drop the op or claim a copy was saved if the copy POST failed transiently
+					if (keepForLater(copyErr)) break;
+				}
 			}
 		}
 		write(read().filter((o) => o.key !== op.key));

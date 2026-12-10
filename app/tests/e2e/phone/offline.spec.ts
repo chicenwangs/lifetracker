@@ -145,3 +145,27 @@ test('a settings form submitted offline stays on the page with the typed value',
 	await expect(input).toHaveValue('LT-TEST-0000-0000');
 	await page.context().setOffline(false);
 });
+
+// #547: an offline-created Keep note appears immediately with a Waiting to sync tag, can be edited offline, and syncs on reconnect
+test('offline-created Keep note shows Waiting to sync, can be edited offline, and syncs (#547)', async () => {
+	const title = `OfflineNote547 ${test.info().project.name}`;
+	await page.goto('/keep');
+	await page.context().setOffline(true);
+	await page.getByRole('button', { name: 'New note' }).click();
+	const dlg = page.getByRole('dialog');
+	await dlg.getByPlaceholder('Title').fill(title);
+	await dlg.locator('textarea').fill('Draft 1');
+	await dlg.getByRole('button', { name: 'Back', exact: true }).click();
+	const card = page.locator('article.note', { hasText: title });
+	await expect(card).toBeVisible();
+	await expect(card.getByText('Waiting to sync')).toBeVisible();
+	// reopen and edit while still offline
+	await card.getByRole('button', { name: /Open note/ }).click();
+	await page.getByRole('dialog').locator('textarea').fill('Draft 2');
+	await page.getByRole('dialog').getByRole('button', { name: 'Back', exact: true }).click();
+	await expect(card.getByText('Draft 2')).toBeVisible();
+	// reconnect -> syncs with "1 note sent"
+	await page.context().setOffline(false);
+	await expect(page.getByText(/Back online: 1 note sent/)).toBeVisible();
+	await expect(card.getByText('Waiting to sync')).toBeHidden();
+});
