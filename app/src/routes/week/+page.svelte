@@ -168,7 +168,8 @@
 			// #565: both actions are journaled; undo the newer one first (item create), then the block change
 			showToast(`Moved "${b.label}" to Not scheduled`, {
 				undo: async () => {
-					if (itemUndo) await undoLast(itemUndo.id);
+					// review: if the first undo fails, stop - restoring the block as well would leave both
+					if (itemUndo && !(await undoLast(itemUndo.id))) return void (await refresh());
 					if (blockDel.undo) await undoLast(blockDel.undo.id);
 					await refresh();
 				},

@@ -589,50 +589,54 @@ export function patch(meId: string, rawId: string, p: ItemPatch): ItemRow {
 			if (newDate === null || newEnd === newDate) newEnd = null;
 			// #596: cut before the earlier of the two, or the old and new halves overlap on the days between
 			const cut = addDays(newDate && newDate < targetOcc ? newDate : targetOcc, -1);
-			if (cut < cur.date) bad('the new date is before this series starts: edit the whole series instead');
-			// #155: the new half keeps what is left of a COUNT and the dates the user already deleted;
-			// #164: a moved start date takes the rule's weekday / day of month with it
-			let newRule = fields.rrule !== undefined ? fields.rrule : (cur.rrule as string);
-			let newEx: string[] = [];
-			if (fields.rrule === undefined && newDate) {
-				let nr = cur.rrule as string;
-				const r = parseRRule(nr);
-				if (r?.count)
-					nr = formatRRule({ ...r, count: Math.max(1, r.count - countBefore(cur.date, nr, targetOcc)) });
-				newRule = retargetRRule(nr, targetOcc, newDate);
-				const shift = diffDays(targetOcc, newDate);
-				newEx = parseExdates(cur.exdates)
-					.filter((d) => d >= targetOcc)
-					.map((d) => addDays(d, shift));
+			// review: a new date at/before the series start = the whole series moves (the all path below)
+			if (cut >= cur.date) {
+				// #155: the new half keeps what is left of a COUNT and the dates the user already deleted;
+				// #164: a moved start date takes the rule's weekday / day of month with it
+				let newRule = fields.rrule !== undefined ? fields.rrule : (cur.rrule as string);
+				let newEx: string[] = [];
+				if (fields.rrule === undefined && newDate) {
+					let nr = cur.rrule as string;
+					const r = parseRRule(nr);
+					if (r?.count)
+						nr = formatRRule({ ...r, count: Math.max(1, r.count - countBefore(cur.date, nr, targetOcc)) });
+					newRule = retargetRRule(nr, targetOcc, newDate);
+					const shift = diffDays(targetOcc, newDate);
+					// review: keep every deleted date from the new start on; shift only the following half's
+					const earliest = newDate < targetOcc ? newDate : targetOcc;
+					newEx = parseExdates(cur.exdates)
+						.filter((d) => d >= earliest)
+						.map((d) => (d >= targetOcc ? addDays(d, shift) : d));
+				}
+				return handle().sqlite.transaction(() => {
+					db()
+						.update(items)
+						.set({
+							rrule: withUntil(cur.rrule as string, cut),
+							updatedAt: now,
+							updatedBy: meId,
+						})
+						.where(eq(items.id, cur.id))
+						.run();
+					const made = create(
+						meId,
+						itemCreateSchema.parse({
+							title: fields.title ?? cur.title,
+							type: fields.type !== undefined ? fields.type : cur.type,
+							status: fields.status ?? cur.status,
+							date: newDate,
+							time: fields.time !== undefined ? fields.time : newDate === null ? null : cur.time,
+							endDate: newEnd,
+							notes: fields.notes !== undefined ? fields.notes : cur.notes,
+							private: fields.private !== undefined ? fields.private : cur.private,
+							rrule: newDate === null ? null : newRule,
+						}),
+					);
+					if (!newEx.length || !made.rrule) return made;
+					db().update(items).set({ exdates: newEx }).where(eq(items.id, made.id)).run();
+					return mustOwn(meId, made.id);
+				})();
 			}
-			return handle().sqlite.transaction(() => {
-				db()
-					.update(items)
-					.set({
-						rrule: withUntil(cur.rrule as string, cut),
-						updatedAt: now,
-						updatedBy: meId,
-					})
-					.where(eq(items.id, cur.id))
-					.run();
-				const made = create(
-					meId,
-					itemCreateSchema.parse({
-						title: fields.title ?? cur.title,
-						type: fields.type !== undefined ? fields.type : cur.type,
-						status: fields.status ?? cur.status,
-						date: newDate,
-						time: fields.time !== undefined ? fields.time : newDate === null ? null : cur.time,
-						endDate: newEnd,
-						notes: fields.notes !== undefined ? fields.notes : cur.notes,
-						private: fields.private !== undefined ? fields.private : cur.private,
-						rrule: newDate === null ? null : newRule,
-					}),
-				);
-				if (!newEx.length || !made.rrule) return made;
-				db().update(items).set({ exdates: newEx }).where(eq(items.id, made.id)).run();
-				return mustOwn(meId, made.id);
-			})();
 		}
 	}
 

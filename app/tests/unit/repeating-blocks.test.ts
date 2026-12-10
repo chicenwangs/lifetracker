@@ -151,6 +151,27 @@ describe('repeating planner blocks', () => {
 		]);
 	});
 
+	it('#566 review: a date deleted before the split stays gone when following moves earlier', () => {
+		const s = blocks.create(
+			me,
+			blocks.blockCreateSchema.parse({
+				label: 'Daily',
+				startAt: at('2026-12-07', '09:00'),
+				endAt: at('2026-12-07', '10:00'),
+				rrule: 'FREQ=DAILY;UNTIL=2026-12-13',
+			}),
+		);
+		blocks.softDelete(me, `${s.id}@2026-12-09`, 'this');
+		blocks.patch(me, `${s.id}@2026-12-10`, {
+			startAt: at('2026-12-08', '09:00'),
+			endAt: at('2026-12-08', '10:00'),
+			scope: 'following',
+		});
+		const days = week('2026-12-07', '2026-12-14').map((b) => utcToLocal(b.startAt, TZ).date);
+		expect(days).not.toContain('2026-12-09');
+		expect(new Set(days).size).toBe(days.length);
+	});
+
 	it('quick add: a timed repeat is a repeating planner block, no time stays on the calendar', () => {
 		const ctx = { today: '2026-12-01', nowMinutes: 9 * 60 };
 		expect(parseQuickAdd('Lecture every fri 3pm to 5pm until 2027-03-05', ctx)).toMatchObject({ ok: true, target: 'planner' }); // prettier-ignore

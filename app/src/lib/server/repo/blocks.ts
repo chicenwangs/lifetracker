@@ -324,33 +324,37 @@ export function patch(meId: string, rawId: string, p: BlockPatch): BlockRow {
 				addExdate(meId, cur, occDate, nowUtcIso());
 				return single(meId, cur, occ, set, set.rrule ?? null);
 			})();
-		if (eff === 'following' && occDate > first)
-			return handle().sqlite.transaction(() => {
-				const rule = cur.rrule as string;
-				const r = parseRRule(rule);
-				const moved = set.startAt ? utcToLocal(set.startAt, tz).date : occDate;
-				// #596: cut before the earlier of the two, or the old and new halves overlap
-				const cut = addDays(occDate < moved ? occDate : moved, -1);
-				if (cut < first) bad('the new date is before this series starts: edit the whole series instead');
-				// COUNT: the new series gets what is left of it
-				const left = r?.count ? formatRRule({ ...r, count: Math.max(1, r.count - countBefore(first, rule, occDate)) }) : rule; // prettier-ignore
-				db().update(blocks).set({ rrule: withUntil(rule, cut), updatedAt: nowUtcIso(), updatedBy: meId }).where(eq(blocks.id, cur.id)).run(); // prettier-ignore
-				const made = single(
-					meId,
-					cur,
-					occ,
-					set,
-					set.rrule !== undefined ? set.rrule : retargetRRule(left, occDate, moved),
-				);
-				// #567: the dates already deleted from the old half stay deleted, shifted with the series
-				const shift = diffDays(occDate, moved);
-				const ex = parseExdates(cur.exdates)
-					.filter((d) => d >= occDate)
-					.map((d) => addDays(d, shift));
-				if (ex.length && made.rrule)
-					db().update(blocks).set({ exdates: ex }).where(eq(blocks.id, made.id)).run();
-				return mustOwn(meId, made.id);
-			})();
+		if (eff === 'following' && occDate > first) {
+			const moved = set.startAt ? utcToLocal(set.startAt, tz).date : occDate;
+			// #596: cut before the earlier of the two, or the old and new halves overlap
+			const cut = addDays(occDate < moved ? occDate : moved, -1);
+			// review: a new date at/before the series start = the whole series moves (the 'all' path below)
+			if (cut >= first)
+				return handle().sqlite.transaction(() => {
+					const rule = cur.rrule as string;
+					const r = parseRRule(rule);
+					// COUNT: the new series gets what is left of it
+					const left = r?.count ? formatRRule({ ...r, count: Math.max(1, r.count - countBefore(first, rule, occDate)) }) : rule; // prettier-ignore
+					db().update(blocks).set({ rrule: withUntil(rule, cut), updatedAt: nowUtcIso(), updatedBy: meId }).where(eq(blocks.id, cur.id)).run(); // prettier-ignore
+					const made = single(
+						meId,
+						cur,
+						occ,
+						set,
+						set.rrule !== undefined ? set.rrule : retargetRRule(left, occDate, moved),
+					);
+					// #567: the dates already deleted from the old half stay deleted, shifted with the series;
+					// review: dates between the new start and the split stay unshifted
+					const shift = diffDays(occDate, moved);
+					const earliest = moved < occDate ? moved : occDate;
+					const ex = parseExdates(cur.exdates)
+						.filter((d) => d >= earliest)
+						.map((d) => (d >= occDate ? addDays(d, shift) : d));
+					if (ex.length && made.rrule)
+						db().update(blocks).set({ exdates: ex }).where(eq(blocks.id, made.id)).run();
+					return mustOwn(meId, made.id);
+				})();
+		}
 		// all (or following from the first date): move the series by what this occurrence moved
 		const dS = set.startAt ? ms(set.startAt) - ms(occ.startAt) : 0;
 		const dE = set.endAt ? ms(set.endAt) - ms(occ.endAt) : dS;
