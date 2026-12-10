@@ -23,7 +23,7 @@
 	import { leavingPage } from '$lib/client/layers';
 	import Tour from '$lib/components/Tour.svelte';
 	import { patch } from '$lib/client/api';
-	import { flushQueue, markSignOut, queued, settleSignOut } from '$lib/client/offline';
+	import { flushQueue, markSignOut, queued, settleSignOut, startQueueRetry } from '$lib/client/offline';
 	import { showToast } from '$lib/client/toast.svelte';
 	import { dropPush, resyncPush } from '$lib/client/push';
 	import { signOutNative } from '$lib/client/native';
@@ -50,6 +50,14 @@
 	// a visible offline / Waiting to sync badge, Keep + planner edits queued offline and sent when back.
 	let online = $state(true);
 	let waiting = $state(0);
+	// #568 review: the warning stays while nothing is queued (page and database edits are not queued offline)
+	const badge = $derived(
+		!online
+			? `Offline · ${waiting ? `Waiting to sync (${waiting})` : "changes aren't saved (Keep notes wait on this device)"}`
+			: waiting
+				? `Waiting to sync (${waiting})`
+				: '',
+	);
 	async function back() {
 		online = true;
 		waiting = queued();
@@ -79,6 +87,12 @@
 		const out = (e: SubmitEvent) => {
 			const f = e.target as HTMLFormElement;
 			if (!f.action?.endsWith('/logout') || f.dataset.out) return;
+			// #612: offline the POST never reaches the server and SvelteKit replaces the app with the error page
+			if (!navigator.onLine) {
+				e.preventDefault();
+				showToast("You're offline. Sign out when you're back online.", { kind: 'error' });
+				return;
+			}
 			markSignOut();
 			// a signed-out phone must not keep showing private reminder titles: drop its push first (max 2 s)
 			e.preventDefault();
@@ -105,7 +119,10 @@
 		addEventListener('online', on);
 		addEventListener('lt:queue', syncCount);
 		addEventListener('submit', out, true);
+		// #619: the server can come back while the device stayed online: retry the queue, don't wait for an event
+		const stopRetry = startQueueRetry(() => void back());
 		return () => {
+			stopRetry();
 			visualViewport?.removeEventListener('resize', keep);
 			removeEventListener('offline', off);
 			removeEventListener('online', on);
@@ -142,12 +159,7 @@
 {/if}
 <UndoToast />
 <Dialog />
-{#if !online}<div class="offline" role="status">
-		Offline · changes aren't saved (Keep notes wait on this device){#if waiting}
-			· Waiting to sync ({waiting}){/if}
-	</div>{:else if waiting}<div class="offline" role="status">
-		Waiting to sync ({waiting})
-	</div>{/if}
+{#if badge}<div class="offline" role="status">{badge}</div>{/if}
 {#if tourOn && data.user}<Tour onend={endTour} />{/if}
 <svelte:window onkeydown={(e) => data.user && onUndoKey(e)} />
 

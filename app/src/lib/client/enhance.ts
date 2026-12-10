@@ -10,9 +10,12 @@ export function formEnhance(busy?: (b: boolean) => void): SubmitFunction {
 		return async ({ result, update }) => {
 			busy?.(false);
 			if (result.type === 'error') {
-				showToast("Couldn't save: you may be offline. Nothing typed was lost - try again.", {
-					kind: 'error',
-				});
+				showToast(
+					navigator.onLine
+						? "Couldn't save: the server had an error. Nothing typed was lost."
+						: "Couldn't save: you're offline. Nothing typed was lost.",
+					{ kind: 'error' },
+				);
 				return;
 			}
 			await update({ reset: false });

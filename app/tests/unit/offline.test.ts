@@ -7,6 +7,7 @@ import {
 	markSignOut,
 	queued,
 	settleSignOut,
+	startQueueRetry,
 } from '../../src/lib/client/offline';
 
 const store = new Map<string, string>();
@@ -40,6 +41,28 @@ describe('offline queue flush', () => {
 		reply(200);
 		expect((await flushQueue()).planner).toBe(1);
 		expect(queued()).toBe(0);
+	});
+
+	// #577: two tabs share one queue; the flush runs under a web lock so they never send the same op twice
+	it('runs under the lt-flush lock when the browser has one', async () => {
+		const names: string[] = [];
+		vi.stubGlobal('navigator', {
+			locks: {
+				request: (name: string, fn: () => Promise<unknown>) => {
+					names.push(name);
+					return fn();
+				},
+			},
+		});
+		try {
+			enqueueAction({ key: 'a', method: 'PATCH', path: '/api/items/a', payload: { title: 'x' } });
+			reply(200);
+			await flushQueue();
+			expect(names).toEqual(['lt-flush']);
+			expect(queued()).toBe(0);
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });
 
@@ -78,5 +101,27 @@ describe('sign-out wipe', () => {
 		markSignOut();
 		settleSignOut(false);
 		expect(queued()).toBe(0);
+	});
+});
+
+// #619: a queued op is retried every 30 s while online (the server can come back without an online event)
+describe('queue retry', () => {
+	it('startQueueRetry retries every 30 s while online and stops cleanly', async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal('navigator', { onLine: true });
+		vi.stubGlobal('document', { addEventListener: () => {}, removeEventListener: () => {} });
+		try {
+			enqueueAction({ key: 'a', method: 'PATCH', path: '/api/items/a', payload: { title: 'x' } });
+			let calls = 0;
+			const stop = startQueueRetry(() => calls++);
+			await vi.advanceTimersByTimeAsync(90_000);
+			expect(calls).toBe(3);
+			stop();
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(calls).toBe(3);
+		} finally {
+			vi.useRealTimers();
+			vi.unstubAllGlobals();
+		}
 	});
 });

@@ -106,7 +106,7 @@
 		{#if data.unused.length}
 			<h3>Codes not used yet</h3>
 			{#each data.unused as k (k.id)}
-				<form method="post" action="?/cancel" use:enhance class="line">
+				<form method="post" action="?/cancel" use:enhance={formEnhance()} class="line">
 					<input type="hidden" name="id" value={k.id} />
 					<span>Shows {kinds(k.visibleTypes)} · until {when(k.expiresAt)}</span>
 					<button class="btn sm" type="submit">Cancel</button>
@@ -117,7 +117,7 @@
 
 	<section class="card panel">
 		<h2>See someone else's calendar</h2>
-		<form method="post" action="?/redeem" use:enhance class="redeem">
+		<form method="post" action="?/redeem" use:enhance={formEnhance()} class="redeem">
 			<label class="field grow">
 				<span class="label">Code from the other person</span>
 				<input
@@ -146,14 +146,14 @@
 					>{g.name.slice(0, 1).toUpperCase()}</span
 				>
 				<span class="who"><b>{g.name}</b><span class="hint">Shows {kinds(g.visibleTypes)}</span></span>
-				<form method="post" action="?/overlap" use:enhance>
+				<form method="post" action="?/overlap" use:enhance={formEnhance()}>
 					<input type="hidden" name="id" value={g.id} />
 					<input type="hidden" name="on" value={g.inOverlap ? '0' : '1'} />
 					<button class="btn sm" type="submit" aria-pressed={g.inOverlap}
 						>{g.inOverlap ? 'Shown' : 'Hidden'}</button
 					>
 				</form>
-				<form method="post" action="?/leave" use:enhance>
+				<form method="post" action="?/leave" use:enhance={formEnhance()}>
 					<input type="hidden" name="id" value={g.id} />
 					<button class="btn sm danger" type="submit">Leave</button>
 				</form>
@@ -175,7 +175,7 @@
 						>Sees {kinds(g.visibleTypes)}{g.hiddenAs === 'busy' ? ', rest as Busy' : ''}</span
 					></span
 				>
-				<form method="post" action="?/remove" use:enhance>
+				<form method="post" action="?/remove" use:enhance={formEnhance()}>
 					<input type="hidden" name="id" value={g.id} />
 					<button class="btn sm danger" type="submit">Remove</button>
 				</form>

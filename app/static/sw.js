@@ -97,8 +97,13 @@ self.addEventListener('fetch', (e) => {
 					() => c.match(u.pathname),
 					// #225: page data is asked for with a changing ?x-sveltekit-invalidated=…; any copy of that page will do
 					() => (u.pathname.endsWith('/__data.json') ? c.match(r, { ignoreSearch: true }) : null),
-					() => (r.mode === 'navigate' ? c.match('/today') : null),
-					() => (r.mode === 'navigate' ? c.match('/') : null),
+					// #613: only the home screens fall back to Today / home; any other route says it is offline
+					() =>
+						r.mode === 'navigate' && (u.pathname === '/' || u.pathname === '/today')
+							? c.match('/today')
+							: null,
+					() =>
+						r.mode === 'navigate' && (u.pathname === '/' || u.pathname === '/today') ? c.match('/') : null,
 				);
 				if (hit) return hit;
 				if (r.mode === 'navigate') {
