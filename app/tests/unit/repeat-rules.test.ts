@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { freshDb } from './helpers';
 import * as usersRepo from '../../src/lib/server/repo/users';
 import * as items from '../../src/lib/server/repo/items';
+import * as calendars from '../../src/lib/server/repo/calendars';
 import * as rem from '../../src/lib/server/reminders';
 import { itemView } from '../../src/lib/server/itemview';
 import { expandRRule, parseExdates } from '../../src/lib/rrule';
@@ -57,6 +58,24 @@ describe('#296 clearing repeat after a tick', () => {
 		const i = mk({ date: '2028-06-05', rrule: 'FREQ=DAILY;COUNT=1' });
 		items.cycle(me, `${i.id}@2028-06-05`);
 		expect(() => items.patch(me, i.id, { rrule: null })).toThrow(/delete the series/);
+	});
+});
+
+describe('#596 this and following with an earlier date', () => {
+	it('does not duplicate the overlapping days', () => {
+		const cal = calendars.defaultFor(me).id;
+		const i = mk({ date: '2026-12-07', rrule: 'FREQ=DAILY;UNTIL=2026-12-13' });
+		items.patch(me, `${i.id}@2026-12-10`, { date: '2026-12-08', scope: 'following' });
+		const days = items.inRange(cal, '2026-12-07', '2026-12-14').map((r) => r.date);
+		expect(days.sort()).toEqual([
+			'2026-12-07',
+			'2026-12-08',
+			'2026-12-09',
+			'2026-12-10',
+			'2026-12-11',
+			'2026-12-12',
+			'2026-12-13',
+		]);
 	});
 });
 

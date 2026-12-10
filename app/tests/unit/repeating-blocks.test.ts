@@ -6,7 +6,7 @@ import * as usersRepo from '../../src/lib/server/repo/users';
 import * as blocks from '../../src/lib/server/repo/blocks';
 import * as calendars from '../../src/lib/server/repo/calendars';
 import { parseQuickAdd } from '../../src/lib/quickadd';
-import { localToUtc } from '../../src/lib/time';
+import { localToUtc, utcToLocal } from '../../src/lib/time';
 
 const TZ = 'Asia/Kuala_Lumpur'; // the default zone of a new account
 let me: string;
@@ -103,6 +103,52 @@ describe('repeating planner blocks', () => {
 	it('a date the rule does not have is a 404', () => {
 		const s = lecture();
 		expect(() => blocks.patch(me, `${s.id}@2026-12-05`, { label: 'x' })).toThrow();
+	});
+
+	it('#566 a detached date is a 404 on a second tick, not a second detached block', () => {
+		const s = lecture();
+		blocks.cycle(me, `${s.id}@2026-12-11`);
+		expect(() => blocks.cycle(me, `${s.id}@2026-12-11`)).toThrow();
+		const detached = week('2026-12-07', '2026-12-21').filter((b) => !b.rrule);
+		expect(detached).toHaveLength(1);
+	});
+
+	it('#567 this-and-following keeps the dates deleted from the old half', () => {
+		const s = lecture();
+		blocks.softDelete(me, `${s.id}@2026-12-25`, 'this');
+		blocks.patch(me, `${s.id}@2026-12-18`, { label: 'Lecture B', scope: 'following' });
+		const days = week('2026-12-14', '2027-01-01')
+			.filter((b) => b.label === 'Lecture B')
+			.map((b) => utcToLocal(b.startAt, TZ).date);
+		expect(days[0]).toBe('2026-12-18');
+		expect(days).not.toContain('2026-12-25');
+	});
+
+	it('#596 this-and-following from an earlier date does not duplicate days', () => {
+		const s = blocks.create(
+			me,
+			blocks.blockCreateSchema.parse({
+				label: 'Daily',
+				startAt: at('2026-12-07', '09:00'),
+				endAt: at('2026-12-07', '10:00'),
+				rrule: 'FREQ=DAILY;UNTIL=2026-12-13',
+			}),
+		);
+		blocks.patch(me, `${s.id}@2026-12-10`, {
+			startAt: at('2026-12-08', '09:00'),
+			endAt: at('2026-12-08', '10:00'),
+			scope: 'following',
+		});
+		const days = week('2026-12-07', '2026-12-14').map((b) => utcToLocal(b.startAt, TZ).date);
+		expect(days.sort()).toEqual([
+			'2026-12-07',
+			'2026-12-08',
+			'2026-12-09',
+			'2026-12-10',
+			'2026-12-11',
+			'2026-12-12',
+			'2026-12-13',
+		]);
 	});
 
 	it('quick add: a timed repeat is a repeating planner block, no time stays on the calendar', () => {

@@ -587,6 +587,9 @@ export function patch(meId: string, rawId: string, p: ItemPatch): ItemRow {
 			let newEnd =
 				fields.endDate !== undefined ? fields.endDate : newDate && span > 0 ? addDays(newDate, span) : null;
 			if (newDate === null || newEnd === newDate) newEnd = null;
+			// #596: cut before the earlier of the two, or the old and new halves overlap on the days between
+			const cut = addDays(newDate && newDate < targetOcc ? newDate : targetOcc, -1);
+			if (cut < cur.date) bad('the new date is before this series starts: edit the whole series instead');
 			// #155: the new half keeps what is left of a COUNT and the dates the user already deleted;
 			// #164: a moved start date takes the rule's weekday / day of month with it
 			let newRule = fields.rrule !== undefined ? fields.rrule : (cur.rrule as string);
@@ -606,7 +609,7 @@ export function patch(meId: string, rawId: string, p: ItemPatch): ItemRow {
 				db()
 					.update(items)
 					.set({
-						rrule: withUntil(cur.rrule as string, addDays(targetOcc, -1)),
+						rrule: withUntil(cur.rrule as string, cut),
 						updatedAt: now,
 						updatedBy: meId,
 					})
