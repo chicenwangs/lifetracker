@@ -82,3 +82,9 @@ test('a share link alone saves nothing: the note is saved only when you close it
 	await page.goBack();
 	await expect.poll(count).toBe(1);
 });
+
+test('#628 ? on the phone does not open the desktop shortcuts sheet', async () => {
+	await page.goto('/today');
+	await page.keyboard.press('?');
+	await expect(page.getByRole('heading', { name: 'Shortcuts' })).toHaveCount(0);
+});

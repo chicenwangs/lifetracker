@@ -267,7 +267,7 @@
 	onclick={(e) => menu && !(e.target as HTMLElement).closest('.acct') && (menu = false)}
 	onkeydown={(e) => {
 		if (e.key === 'Escape' && menu) menu = false;
-		else if (e.key === '?' && !typingIn(e.target) && !e.ctrlKey && !e.metaKey) help = !help;
+		else if (e.key === '?' && $finePointer && !typingIn(e.target) && !e.ctrlKey && !e.metaKey) help = !help;
 	}}
 />
 
