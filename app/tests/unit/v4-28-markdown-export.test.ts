@@ -360,3 +360,41 @@ describe('card 28 · Markdown export', () => {
 		expect(allText(content(rootPage.doc))).toContain('callout body'); // prettier-ignore
 	});
 });
+
+describe('v4.1.0 export fixes', () => {
+	const mdOf = (nodes: unknown[]) =>
+		pageToMarkdown(
+			{ title: 'T', links: {}, doc: doc(...(nodes as never[])) } as unknown as PageDTO,
+			() => null,
+		);
+
+	it('#574 a code block containing a fence is fenced with a longer run', () => {
+		const code = 'before\n```\ninner\n```\nafter';
+		const out = mdOf([{ type: 'codeBlock', content: [{ type: 'text', text: code }] }]);
+		expect(out.startsWith('````')).toBe(true);
+		expect(out).toContain(code);
+	});
+
+	it('#603 two paragraphs in one table cell stay two lines', () => {
+		const out = mdOf([
+			{
+				type: 'table',
+				content: [
+					{ type: 'tableRow', content: [{ type: 'tableHeader', content: [p('H')] }] },
+					{ type: 'tableRow', content: [{ type: 'tableCell', content: [p('one'), p('two')] }] },
+				],
+			},
+		]);
+		expect(out).toContain('one<br>two');
+	});
+
+	it('#637 a paragraph starting with # stays a paragraph on re-import', () => {
+		const out = mdOf([p('# looks like a heading')]);
+		expect(out).toContain('\\# looks like a heading');
+		const imported = importMarkdown(me, 'Hash.md', out, null);
+		expect(imported.pageIds).toHaveLength(1);
+		const back = pages.get(me, imported.pageIds[0]!, false);
+		expect(content(back.doc)).toHaveLength(1);
+		expect(content(back.doc)[0]!.type).toBe('paragraph');
+	});
+});
