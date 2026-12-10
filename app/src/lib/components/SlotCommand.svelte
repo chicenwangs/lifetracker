@@ -24,6 +24,7 @@
 		onparsed,
 		ondone,
 		oncancel,
+		onleave,
 	}: {
 		date: string;
 		start?: number;
@@ -33,6 +34,9 @@
 		onparsed?: (p: QAParse) => void;
 		ondone: () => void;
 		oncancel: () => void;
+		/** blur with an empty box: may be a stale blur (the pointer went down on the grid to open the next
+		 *  slot), so the host closes on its own terms. Default = oncancel. */
+		onleave?: () => void;
 	} = $props();
 
 	let text = $state('');
@@ -116,7 +120,7 @@
 		onenter={submit}
 		onescape={oncancel}
 		oninput={() => (problem = '')}
-		onblur={() => !text.trim() && !busy && oncancel()}
+		onblur={() => !text.trim() && !busy && (onleave ?? oncancel)()}
 	/>
 	<QASlots {parsed} slot />
 	<div class="row">
