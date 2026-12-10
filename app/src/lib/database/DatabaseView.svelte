@@ -15,6 +15,7 @@
 	import CalendarView from './CalendarView.svelte';
 	import DbCell from './DbCell.svelte';
 	import GalleryView from './GalleryView.svelte';
+	import { uid } from '$lib/client/uid';
 
 	let { databaseId, access = 'view' }: { databaseId: string; access?: 'owner' | 'edit' | 'view' } = $props();
 	// D-V4-35: only the page owner may change the schema or a view (those routes are owner-scoped); an edit
@@ -260,7 +261,7 @@
 						type: 'select',
 						config: {
 							options: ['To do', 'Doing', 'Done'].map((label, i) => ({
-								id: crypto.randomUUID().slice(0, 8),
+								id: uid().slice(0, 8),
 								label,
 								color: OPTION_COLORS[i % OPTION_COLORS.length] as string,
 							})),
@@ -282,7 +283,7 @@
 		const options = labels.map(
 			(label, i) =>
 				old.find((o) => o.label === label) ?? {
-					id: crypto.randomUUID().slice(0, 8),
+					id: uid().slice(0, 8),
 					label,
 					color: OPTION_COLORS[(old.length + i) % OPTION_COLORS.length] as string,
 				},

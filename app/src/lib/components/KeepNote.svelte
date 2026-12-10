@@ -23,6 +23,7 @@
 	} from '$lib/client/speech';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import type { BinderDTO, ChecklistItem, LabelDTO, NoteDTO } from '$lib/types';
+	import { uid } from '$lib/client/uid';
 
 	let {
 		note,
@@ -74,7 +75,7 @@
 	let brokenImgs = $state<string[]>([]); // previews that failed to load: filename card (#312)
 	let saveState = $state<'idle' | 'saving' | 'saved' | 'failed' | 'offline'>('idle');
 	const localKey = `new_${Math.random().toString(36).slice(2)}`; // a note made offline has no id yet
-	const newNoteId = `kn_${crypto.randomUUID().replaceAll('-', '').slice(0, 26)}`; // same id on every create attempt: no duplicate (#308 #309)
+	const newNoteId = `kn_${uid().replaceAll('-', '').slice(0, 26)}`; // same id on every create attempt: no duplicate (#308 #309)
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let dirty = false;
 	let saving: Promise<void> | null = null;
