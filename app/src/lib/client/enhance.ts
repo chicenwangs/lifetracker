@@ -1,0 +1,21 @@
+// #630: a form submitted while offline must keep the page and what was typed. SvelteKit's default enhance
+// turns the failed fetch into an error result and applies it: the root +error.svelte replaces the page.
+import type { SubmitFunction } from '@sveltejs/kit';
+import { showToast } from './toast.svelte';
+
+/** use:enhance for a plain settings form. `busy` (optional) also blocks a double submit. */
+export function formEnhance(busy?: (b: boolean) => void): SubmitFunction {
+	return () => {
+		busy?.(true);
+		return async ({ result, update }) => {
+			busy?.(false);
+			if (result.type === 'error') {
+				showToast("Couldn't save: you may be offline. Nothing typed was lost - try again.", {
+					kind: 'error',
+				});
+				return;
+			}
+			await update({ reset: false });
+		};
+	};
+}
