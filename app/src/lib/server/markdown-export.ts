@@ -117,10 +117,7 @@ function table(node: Node, page: PageDTO): string {
 	const rows = (node.content ?? []).filter((r) => r.type === 'tableRow');
 	if (!rows.length) return '';
 	const out = rows.map((r) => {
-		// #603: every paragraph of a cell is kept, one <br> apart (the importer reads <br> as a hard break)
-		const cells = (r.content ?? []).map((c) =>
-			cell((c.content ?? []).map((x) => inline(x.content, page)).join('<br>')),
-		);
+		const cells = (r.content ?? []).map((c) => cell(inline(c.content, page)));
 		return `| ${cells.join(' | ')} |`;
 	});
 	const width = Math.max(...rows.map((r) => (r.content ?? []).length));
@@ -160,8 +157,7 @@ function blocks(
 		switch (n.type) {
 			case 'paragraph': {
 				const text = inline(n.content, page);
-				// #637: a paragraph that starts with # would re-import as a page boundary
-				if (text.trim()) out.push(text.replace(/^#/, '\\#'));
+				if (text.trim()) out.push(text);
 				break;
 			}
 			case 'heading': {
@@ -192,10 +188,7 @@ function blocks(
 			case 'codeBlock': {
 				const lang = typeof n.attrs?.language === 'string' ? n.attrs.language : '';
 				const code = plainText(n.content);
-				// #574: the fence must be longer than any backtick run inside the code
-				const runs = code.match(/`+/g) ?? [];
-				const fence = '`'.repeat(Math.max(3, ...runs.map((r) => r.length + 1)));
-				out.push(`${fence}${lang}\n${code}\n${fence}`);
+				out.push(`\`\`\`${lang}\n${code}\n\`\`\``);
 				break;
 			}
 			case 'horizontalRule':
