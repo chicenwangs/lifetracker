@@ -33,7 +33,40 @@
 	let busy = $state(false);
 	let starterBusy = $state(false);
 	let problem = $state('');
+	const PLAN_DRAFT = 'lt_add_plan_draft';
+	const NOTE_DRAFT = 'lt_add_note_draft';
 	let note = $state('');
+	$effect(() => {
+		if (!addSheet.open) return;
+		try {
+			if (!addSheet.text) {
+				const d = sessionStorage.getItem(PLAN_DRAFT);
+				if (d) addSheet.text = d;
+			}
+			if (!note) {
+				const d = sessionStorage.getItem(NOTE_DRAFT);
+				if (d) note = d;
+			}
+		} catch {
+			/* private mode */
+		}
+	});
+	$effect(() => {
+		try {
+			if (addSheet.text) sessionStorage.setItem(PLAN_DRAFT, addSheet.text);
+			else sessionStorage.removeItem(PLAN_DRAFT);
+		} catch {
+			/* private mode */
+		}
+	});
+	$effect(() => {
+		try {
+			if (note) sessionStorage.setItem(NOTE_DRAFT, note);
+			else sessionStorage.removeItem(NOTE_DRAFT);
+		} catch {
+			/* private mode */
+		}
+	});
 	// card 22 review: the Page tab places the copy with the same Put under chooser as desktop (default root)
 	let treePages = $state<PageNode[]>([]);
 	let treeLoaded = $state(false);
@@ -199,6 +232,11 @@
 				{#if problem}<p class="alert" role="alert">{problem}</p>{/if}
 				<div class="row">
 					<button class="btn wide" type="button" onclick={close}>Close</button>
+					{#if addSheet.text.trim()}<button
+							class="btn ghost"
+							type="button"
+							onclick={() => ((addSheet.text = ''), (problem = ''))}>Clear</button
+						>{/if}
 					<button class="btn primary" type="button" disabled={busy || !addSheet.text.trim()} onclick={plan}
 						>Add</button
 					>
