@@ -90,3 +90,109 @@ test('the block menu removes it after a confirm, and Cancel keeps it', async ({ 
 	await expect(page.getByRole('button', { name: 'New record' })).toHaveCount(0);
 	await expect.poll(() => savedHasDb(page, id), { timeout: 5000 }).toBe(false);
 });
+
+test('#620 Tab between cells with delayed PATCH saves both in table and record page', async ({ page }) => {
+	const dbRes = await page.evaluate(async () => {
+		const r = await fetch('/api/databases', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ title: `TabQueue ${Date.now()}` }),
+		});
+		const { database } = (await r.json()) as { database: { id: string; pageId: string } };
+		const p1 = (
+			(await (
+				await fetch(`/api/databases/${database.id}/properties`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ name: 'ColA', type: 'text' }),
+				})
+			).json()) as { prop: { id: string } }
+		).prop.id;
+		const p2 = (
+			(await (
+				await fetch(`/api/databases/${database.id}/properties`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ name: 'ColB', type: 'text' }),
+				})
+			).json()) as { prop: { id: string } }
+		).prop.id;
+		const rec = (
+			(await (
+				await fetch(`/api/databases/${database.id}/records`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ values: { [p1]: 'a0', [p2]: 'b0' } }),
+				})
+			).json()) as { row: { id: string } }
+		).row;
+		const recPage = (
+			(await (await fetch(`/api/database-records/${rec.id}/page`, { method: 'POST' })).json()) as {
+				pageId: string;
+			}
+		).pageId;
+		return { dbPageId: database.pageId, recId: rec.id, recPageId: recPage, p1, p2 };
+	});
+
+	await page.route(`**/api/database-records/${dbRes.recId}`, async (route) => {
+		if (route.request().method() === 'PATCH') {
+			await new Promise((r) => setTimeout(r, 200));
+		}
+		return route.continue();
+	});
+
+	try {
+		// 1. Table view: type in ColA, Tab to ColB, type, blur -> both saved
+		await page.goto(`/pages/${dbRes.dbPageId}`);
+		const cellA = page.getByRole('textbox', { name: 'ColA' }).first();
+		const cellB = page.getByRole('textbox', { name: 'ColB' }).first();
+		await cellA.click();
+		await cellA.fill('a1');
+		await cellA.press('Tab');
+		await cellB.fill('b1');
+		await cellB.press('Tab');
+		await expect
+			.poll(async () => {
+				const r = await page.evaluate(
+					async (id) =>
+						(
+							(await (await fetch(`/api/database-records/${id}`)).json()) as {
+								row: { values: Record<string, unknown> };
+							}
+						).row.values,
+					dbRes.recId,
+				);
+				return [r[dbRes.p1], r[dbRes.p2]];
+			})
+			.toEqual(['a1', 'b1']);
+		await expect(page.getByText('Changed elsewhere')).toHaveCount(0);
+
+		// 2. Record page: type in ColA, Tab to ColB, type, blur -> both saved
+		await page.goto(`/pages/${dbRes.recPageId}`);
+		const rA = page.getByRole('textbox', { name: 'ColA' }).first();
+		const rB = page.getByRole('textbox', { name: 'ColB' }).first();
+		await rA.click();
+		await rA.fill('a2');
+		await rA.press('Tab');
+		await rB.fill('b2');
+		await rB.press('Tab');
+		await expect
+			.poll(async () => {
+				const r = await page.evaluate(
+					async (id) =>
+						(
+							(await (await fetch(`/api/database-records/${id}`)).json()) as {
+								row: { values: Record<string, unknown> };
+							}
+						).row.values,
+					dbRes.recId,
+				);
+				return [r[dbRes.p1], r[dbRes.p2]];
+			})
+			.toEqual(['a2', 'b2']);
+		await expect(page.getByText('Changed elsewhere')).toHaveCount(0);
+	} finally {
+		await page.unroute(`**/api/database-records/${dbRes.recId}`);
+		await api(page, 'DELETE', `/api/pages/${dbRes.dbPageId}`);
+	}
+});

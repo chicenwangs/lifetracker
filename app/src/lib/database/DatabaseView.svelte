@@ -305,7 +305,14 @@
 	}
 
 	// ---------- records ----------
-	async function setValue(r: DbRow, p: DbProp, v: unknown): Promise<string | null> {
+	// #620: serialize saves per record so Tabbing between cells reads the updated revision after the first PATCH returns
+	const saves: Record<string, Promise<unknown>> = {};
+	function setValue(r: DbRow, p: DbProp, v: unknown): Promise<string | null> {
+		const next = (saves[r.id] ?? Promise.resolve()).then(() => setValueNow(r, p, v));
+		saves[r.id] = next.catch(() => null);
+		return next;
+	}
+	async function setValueNow(r: DbRow, p: DbProp, v: unknown): Promise<string | null> {
 		try {
 			const out = await patch<{ values: Record<string, unknown>; revision?: number }>(
 				`/api/database-records/${r.id}`,

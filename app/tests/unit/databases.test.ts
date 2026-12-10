@@ -148,11 +148,14 @@ describe('Databases', () => {
 		expect(() => dbs.create(other, { pageId: dbs.get(me, id).pageId, title: 'x' })).toThrow(/Not found/);
 	});
 
-	it('stale record revision returns 409 conflict (#620)', () => {
+	it('stale record revision returns 409 conflict unless sent values already match (#620)', () => {
 		const { id } = dbs.create(me, { pageId: null, title: 'ConflictDB' });
 		const titleProp = dbs.get(me, id).props[0]?.id ?? '';
 		const r = dbs.addRecord(me, id, { [titleProp]: 'A' });
 		dbs.setValues(me, r.id, { [titleProp]: 'B' }, r.revision);
+		// lost-reply retry with the exact same value succeeds idempotently
+		expect(dbs.setValues(me, r.id, { [titleProp]: 'B' }, r.revision)).toEqual({ [titleProp]: 'B' });
+		// a different value with stale revision still conflicts
 		expect(() => dbs.setValues(me, r.id, { [titleProp]: 'C' }, r.revision)).toThrow(/Changed elsewhere/);
 		expect(dbs.getRecord(me, r.id).row.values[titleProp]).toBe('B');
 	});

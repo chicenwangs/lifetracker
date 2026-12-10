@@ -84,13 +84,26 @@
 	});
 
 	const rec = $derived(data.record);
-	async function setValue(propId: string, v: unknown): Promise<string | null> {
+	let recRev = $derived(rec?.row.revision);
+	// #620: serialize property saves on the record page so Tabbing between cells uses the updated revision
+	let recChain: Promise<unknown> = Promise.resolve();
+	function setValue(propId: string, v: unknown): Promise<string | null> {
+		const next = recChain.then(() => setValueNow(propId, v));
+		recChain = next.catch(() => null);
+		return next;
+	}
+	async function setValueNow(propId: string, v: unknown): Promise<string | null> {
 		if (!rec) return null;
+		const rev = recRev ?? rec.row.revision;
 		try {
-			await patch(`/api/database-records/${rec.recordId}`, {
-				values: { [propId]: v },
-				...(rec.row.revision !== undefined ? { revision: rec.row.revision } : {}),
-			});
+			const out = await patch<{ values: Record<string, unknown>; revision?: number }>(
+				`/api/database-records/${rec.recordId}`,
+				{
+					values: { [propId]: v },
+					...(rev !== undefined ? { revision: rev } : {}),
+				},
+			);
+			if (out.revision !== undefined) recRev = out.revision;
 			await invalidateAll();
 			return null;
 		} catch (e) {
