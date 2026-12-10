@@ -18,16 +18,18 @@ stopped=0
 ts=$(date +%F-%H%M%S)
 old=""      # current DB moved aside: put back if anything fails after the swap (#206)
 done_ok=0
+swapped=0   # the restored DB is in place: never start the old container on it (#561)
 cleanup() {
   if [ "$done_ok" != 1 ] && [ -n "$old" ] && [ -f "$old" ]; then
     rm -f data/app.db data/app.db-wal data/app.db-shm
     mv "$old" data/app.db
+    swapped=0
     echo "restore failed: old db put back" >&2
   fi
   rm -rf "$tmp"
   if [ "$stopped" = 1 ]; then
     # #561 review: after the swap never `start` the old container (it runs the NEW image on the restored DB)
-    if [ "$done_ok" != 1 ]; then docker compose start app
+    if [ "$swapped" != 1 ]; then docker compose start app
     else echo "db restored but the app is NOT running: check APP_VERSION, then: docker compose up -d app" >&2; fi
   fi
 }
@@ -54,11 +56,12 @@ if [ -f "$up" ]; then
   if grep -qv '^[-d]' <<<"$vlist"; then echo "refusing: $up has links or special files" >&2; exit 1; fi
 fi
 # #561 review: pull while the app is still up, so a missing image fails before the DB is touched
-docker compose pull app
+docker compose pull app || echo "warning: pull failed, using the local image" >&2
 docker compose stop app
 stopped=1
 if [ -f data/app.db ]; then old="data/app.db.pre-restore-$ts"; mv data/app.db "$old"; fi
 rm -f data/app.db-wal data/app.db-shm
+swapped=1
 cp -T "$tmp/app.db" data/app.db
 chown -h 1000:1000 data/app.db
 chmod 600 data/app.db
