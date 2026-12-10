@@ -28,7 +28,8 @@ if (typeof window !== 'undefined') {
 			const a = (e.target as Element | null)?.closest?.('a[href^="/item/"]') as HTMLAnchorElement | null;
 			const id = a?.pathname.match(/^\/item\/([^/]+)$/)?.[1];
 			if (!a || !id || a.hasAttribute('data-sveltekit-reload') || e.defaultPrevented) return;
-			if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || !isPhone()) return;
+			// #625: with a sheet already open, an /item/ link swaps the sheet on desktop too (no sheet over sheet)
+			if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || (!isPhone() && !peek.id)) return;
 			e.preventDefault(); // SvelteKit's router skips prevented clicks
 			openItem(id);
 		},

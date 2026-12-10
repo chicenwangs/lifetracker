@@ -71,7 +71,7 @@
 		type RescheduleKind,
 	} from '$lib/client/reschedule';
 	import { undoLast } from '$lib/client/undo.svelte';
-	import { get, patch, post } from '$lib/client/api';
+	import { get, patch, post, ApiError } from '$lib/client/api';
 	import { enqueueAction, isOffline } from '$lib/client/offline';
 	import { backCloses } from '$lib/client/layers';
 	import { calendarBus } from '$lib/client/bus.svelte';
@@ -117,6 +117,7 @@
 	// svelte-ignore state_referenced_locally
 	let v = $state<View | null>(initial);
 	let failed = $state(false);
+	let missing = $state(false); // #627: the row was deleted elsewhere
 	let planDate = $state('');
 	let dayBlocks = $state<BlockDTO[]>([]);
 	// #158: editing one date of a repeating item detaches it into its own row; keep showing that row
@@ -131,6 +132,7 @@
 	}
 	/** #278: the address follows the row on screen, so a reload or a copied link shows the same item */
 	function showAt(itemId: string) {
+		if (!itemId) return; // #626: the sheet closed while a load was in flight; the prop is null now
 		const url = `/item/${encodeURIComponent(itemId)}`;
 		try {
 			// the page route must move through the router: with a raw replaceState invalidateAll re-runs the old URL's load (#362)
@@ -158,8 +160,17 @@
 			v = r;
 			fromCompletion = !!r.item.repeatFromCompletion;
 			failed = false;
+			missing = false;
 		} catch (e) {
 			if (n !== loadSeq) return;
+			if (gone) return; // #626: the sheet is closed; a late failure must not move the address
+			if (e instanceof ApiError && e.status === 404) {
+				// #627: the row is deleted elsewhere: say so, do not keep the dead item editable or offer Retry
+				v = null;
+				missing = true;
+				failed = true;
+				return;
+			}
 			const back = takeCameFrom(viewId);
 			if (back) {
 				// C5 / D-V4-16: Undo removed the detached occurrence this sheet shows (toast Undo or Ctrl+Z) -> close
@@ -568,7 +579,8 @@
 		});
 	}
 
-	const fmtZ = (z: string | null) => (z ? prettyDate(z.slice(0, 10)) : '—');
+	// #608: history stamps are UTC; show the owner-local day, not the UTC one
+	const fmtZ = (z: string | null) => (z ? prettyDate(utcToLocal(z, v?.tz ?? 'Asia/Kuala_Lumpur').date) : '—');
 	const fmtBlock = (b: BlockDTO) => {
 		if (!v) return { date: '', text: '' };
 		const s = utcToLocal(b.startAt, v.tz);
@@ -624,7 +636,14 @@
 
 	{#if !v || !it}
 		<div class="loading">
-			{#if failed}
+			{#if missing}
+				This item was deleted.
+				{#if peek}
+					<button class="btn sm" type="button" onclick={() => onclose?.()}>Close</button>
+				{:else}
+					<a class="btn sm" href="/">Home</a>
+				{/if}
+			{:else if failed}
 				Could not load this item.
 				<button
 					class="btn sm"
@@ -648,7 +667,11 @@
 						ink={c.edge}
 						oncycle={() => cycle(it.id, it.status, it.title, it.date)}
 					/>
-					<span>{(it.type ?? 'None').toUpperCase()} · {STATUS_WORD[it.status].toUpperCase()}</span>
+					<span
+						>{(typeOf(it.type)?.name ?? 'No type').toUpperCase()} · {STATUS_WORD[
+							it.status
+						].toUpperCase()}</span
+					>
 					{#if cd}
 						<span class="count" class:soon={cd.days <= 3}>{cd.long}</span>
 					{/if}
