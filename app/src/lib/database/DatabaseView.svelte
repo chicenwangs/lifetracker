@@ -7,7 +7,7 @@
 	import { onMount, tick } from 'svelte';
 	import { askConfirm, askText } from '$lib/client/dialog.svelte';
 	import { goto } from '$app/navigation';
-	import { del, get, patch, post, ApiError } from '$lib/client/api';
+	import { del, get, patch, post, ApiError, isNoReply, NO_REPLY } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { asText, boardDefaults, cardDefaults, dateProps, NO_VALUE_OPS, OP_LABEL, OPTION_COLORS, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
 	import type { DatabaseDTO, DbProp, DbRow } from '$lib/types';
@@ -328,6 +328,7 @@
 			} catch (e) {
 				// #593: the POST may have landed with its reply lost: show what the server has before another click
 				await load();
+				if (isNoReply(e)) return void showToast(NO_REPLY, { kind: 'error' });
 				throw e;
 			}
 		}, false);

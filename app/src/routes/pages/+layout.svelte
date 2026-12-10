@@ -3,11 +3,11 @@
 	import { goto } from '$app/navigation';
 	import { invalidateAll } from '$lib/client/refresh';
 	import { page } from '$app/state';
-	import { post } from '$lib/client/api';
+	import { post, del } from '$lib/client/api';
 	import { createPage } from '$lib/client/newPage';
 	import { treeReveal } from '$lib/client/tree.svelte';
 	import NewPageMenu from '$lib/components/NewPageMenu.svelte';
-	import { showError } from '$lib/client/toast.svelte';
+	import { showError, showToast } from '$lib/client/toast.svelte';
 	import type { PageNode } from '$lib/types';
 
 	let { data, children } = $props();
@@ -31,9 +31,22 @@
 	$effect(() => {
 		for (const id of treeReveal.ids) open[id] = true;
 	});
-	async function create(parentId: string | null) {
+	async function create(parentId: string | null, undo = false) {
 		if (parentId) open[parentId] = true;
-		await createPage(parentId);
+		const id = await createPage(parentId);
+		if (!id || !undo) return;
+		showToast('Created page', {
+			undo: async () => {
+				try {
+					await del(`/api/pages/${id}`);
+					// the new page is in Trash now: leave its route before the refresh can 404
+					if (page.url.pathname === `/pages/${id}`) await goto('/pages');
+					await invalidateAll();
+				} catch (e) {
+					showError(e);
+				}
+			},
+		});
 	}
 	async function createDb() {
 		try {
@@ -156,7 +169,7 @@
 									type="button"
 									aria-label="New page inside {n.title || 'Untitled'}"
 									title="New subpage"
-									onclick={() => create(n.id)}>+</button
+									onclick={() => create(n.id, true)}>+</button
 								>
 							</div>
 							{#if has && open[n.id]}{@render branch(n.id, depth + 1)}{/if}

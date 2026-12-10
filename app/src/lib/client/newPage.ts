@@ -78,6 +78,7 @@ export async function createFromTemplate(
 	creating = true;
 	try {
 		const r = await post<{ page: { id: string } }>(`/api/pages/${templateId}/from-template`, { parentId });
+		markFocusTitle(r.page.id);
 		showToast('Created from template', {
 			undo: async () => {
 				try {
@@ -111,6 +112,7 @@ export async function createStarter(kind: StarterKind): Promise<string | null> {
 	try {
 		const r = await post<{ page: { id: string }; pageIds: string[] }>('/api/pages/starter', { kind });
 		created = r.page.id;
+		markFocusTitle(r.page.id);
 		const ids = r.pageIds.length ? r.pageIds : [r.page.id];
 		try {
 			sessionStorage.setItem(`${HINT}${r.page.id}`, '1');

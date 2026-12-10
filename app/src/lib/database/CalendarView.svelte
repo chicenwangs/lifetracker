@@ -5,7 +5,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { del, post } from '$lib/client/api';
+	import { del, post, isNoReply, NO_REPLY } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { calendarRows } from '$lib/dbvalues';
 	import {
@@ -117,7 +117,8 @@
 			if (filtered) await onreload();
 		} catch (e) {
 			await onreload(); // #593: the POST may have landed with its reply lost: show what the server has
-			showError(e);
+			if (isNoReply(e)) showToast(NO_REPLY, { kind: 'error' });
+			else showError(e);
 		} finally {
 			adding = false;
 		}

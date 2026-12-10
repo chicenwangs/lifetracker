@@ -5,7 +5,7 @@
      card up, then a column chip moves it. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { del, patch, post } from '$lib/client/api';
+	import { del, patch, post, isNoReply, NO_REPLY } from '$lib/client/api';
 	import { isPhone } from '$lib/client/phone';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import ActionSheet from '$lib/components/ActionSheet.svelte';
@@ -135,7 +135,8 @@
 			if (filtered) await onreload();
 		} catch (e) {
 			await onreload(); // #593: the POST may have landed with its reply lost: show what the server has
-			showError(e);
+			if (isNoReply(e)) showToast(NO_REPLY, { kind: 'error' });
+			else showError(e);
 		} finally {
 			adding = false;
 		}
