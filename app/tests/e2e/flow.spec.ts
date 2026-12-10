@@ -1236,7 +1236,7 @@ test('v2 P8: phone Week/Month/More, PWA manifest, offline badge + Keep queue, He
 	await d.getByPlaceholder('Title').fill('offline idea');
 	await expect(d.locator('[role=dialog].note .state')).toHaveText('Saved');
 	await ctx.setOffline(true);
-	await expect(d.getByText("Offline · changes aren't saved")).toBeVisible();
+	await expect(d.getByText('Offline', { exact: true })).toBeVisible();
 	await d.locator('[role=dialog].note textarea.body').fill('written on the train');
 	await expect(d.locator('[role=dialog].note .state')).toContainText("will save when you're back");
 	await d.locator('[role=dialog].note').getByRole('button', { name: 'Close' }).click();
