@@ -397,4 +397,16 @@ describe('v4.1.0 export fixes', () => {
 		expect(content(back.doc)).toHaveLength(1);
 		expect(content(back.doc)[0]!.type).toBe('paragraph');
 	});
+
+	it('#637 a # after a line break is escaped too', () => {
+		const out = mdOf([
+			{
+				type: 'paragraph',
+				content: [{ type: 'text', text: 'a' }, { type: 'hardBreak' }, { type: 'text', text: '# b' }],
+			},
+		]);
+		expect(out).toContain('a  \n\\# b');
+		const imported = importMarkdown(me, 'Break.md', out, null);
+		expect(imported.pageIds).toHaveLength(1);
+	});
 });

@@ -160,8 +160,8 @@ function blocks(
 		switch (n.type) {
 			case 'paragraph': {
 				const text = inline(n.content, page);
-				// #637: a paragraph that starts with # would re-import as a page boundary
-				if (text.trim()) out.push(text.replace(/^#/, '\\#'));
+				// #637: a paragraph that starts with # (also after a line break) would re-import as a page boundary
+				if (text.trim()) out.push(text.replace(/(^|\n)#/g, '$1\\#'));
 				break;
 			}
 			case 'heading': {
