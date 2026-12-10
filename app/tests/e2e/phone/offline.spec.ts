@@ -41,8 +41,8 @@ test('airplane mode: reload Today from cache, tick an item, see Waiting to sync,
 	await page.reload();
 	const row = page.locator('.ent', { hasText: T });
 	await expect(row).toBeVisible();
-	// #568: queued changes are kept on the device, so the badge never says "aren't saved"
-	await expect(page.getByText('Offline', { exact: true })).toBeVisible();
+	// #568: nothing queued yet = the warning stays (page and database edits are not queued)
+	await expect(page.getByText("Offline · changes aren't saved")).toBeVisible();
 
 	// Tick the item while offline -> queued with "Waiting to sync"
 	await row.locator('button.sq').click();
@@ -110,7 +110,19 @@ test('Keep note: Offline status clears once the queued text is synced (#286)', a
 	await expect(status).toHaveText('Saved', { timeout: 15_000 });
 });
 
-// #612: offline the logout POST cannot reach the server; the app must stay, not turn into the browser error page
+// #613: a never-cached route offline must not show someone else's cached Today
+test('offline: a never-cached route shows the offline page, not Today', async () => {
+	await page.goto('/today');
+	await page.evaluate(async () => {
+		await navigator.serviceWorker?.ready;
+	});
+	await page.reload(); // the worker controls this page now
+	await page.context().setOffline(true);
+	await page.goto('/week');
+	await expect(page.getByRole('heading', { name: "You're offline" })).toBeVisible();
+	await expect(page.locator('.ent')).toHaveCount(0);
+	await page.context().setOffline(false);
+});
 test('sign out while offline keeps the app and says why', async () => {
 	await page.goto('/more');
 	await page.context().setOffline(true);
@@ -128,7 +140,7 @@ test('a settings form submitted offline stays on the page with the typed value',
 	await input.fill('LT-TEST-0000-0000');
 	await page.context().setOffline(true);
 	await form.locator('button[type=submit]').click();
-	await expect(page.getByText(/Couldn't save: you may be offline/)).toBeVisible();
+	await expect(page.getByText(/Couldn't save: you're offline/)).toBeVisible();
 	await expect(page.locator('h1')).toBeVisible(); // not the 500 error page
 	await expect(input).toHaveValue('LT-TEST-0000-0000');
 	await page.context().setOffline(false);

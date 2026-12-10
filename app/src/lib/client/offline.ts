@@ -145,6 +145,19 @@ async function flushOnce(): Promise<{ sent: number; copies: number; planner: num
 	return { sent, copies, planner };
 }
 
+/** #619: retry the queue every 30 s (and when the tab becomes visible) while online. Returns the stop function. */
+export function startQueueRetry(retry: () => void, everyMs = 30_000): () => void {
+	const run = () => {
+		if (navigator.onLine && queued()) retry();
+	};
+	const t = setInterval(run, everyMs);
+	document.addEventListener('visibilitychange', run);
+	return () => {
+		clearInterval(t);
+		document.removeEventListener('visibilitychange', run);
+	};
+}
+
 export const wipe = () => {
 	write([]);
 	writeActions([]);
