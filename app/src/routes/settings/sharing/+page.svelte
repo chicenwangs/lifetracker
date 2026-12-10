@@ -2,7 +2,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { formEnhance } from '$lib/client/enhance';
-	import { showToast } from '$lib/client/toast.svelte';
 	import { colorsFor } from '$lib/colors';
 	import { prettyDate, utcToLocal } from '$lib/time';
 	import { typeName, typesState } from '$lib/client/itemtypes.svelte';
@@ -25,6 +24,7 @@
 		k === 'Blocks' ? 'Planner blocks' : k === 'None' ? 'No type' : (typeName(k) ?? 'a custom type');
 	const kinds = (v: string[]) => v.map(label).join(', ') || 'nothing';
 	let copied = $state(false);
+	let making = $state(false);
 </script>
 
 <svelte:head><title>Sharing · Life Tracker</title></svelte:head>
@@ -61,16 +61,10 @@
 		<form
 			method="post"
 			action="?/make"
-			use:enhance={() =>
-				async ({ result, update }) => {
-					copied = false;
-					// #630: a failed submit (offline) must not replace the page
-					if (result.type === 'error') {
-						showToast("Couldn't save: you may be offline. Try again.", { kind: 'error' });
-						return;
-					}
-					await update({ reset: false });
-				}}
+			use:enhance={(submit) => {
+				copied = false;
+				return formEnhance((b) => (making = b))(submit);
+			}}
 		>
 			<fieldset>
 				<legend class="label">They can see</legend>
@@ -103,7 +97,9 @@
 				</label>
 			</div>
 			<div class="row">
-				<button class="btn primary" type="submit">Make a code</button>
+				<button class="btn primary" type="submit" disabled={making}
+					>{making ? 'Making…' : 'Make a code'}</button
+				>
 				{#if form?.makeMsg}<span class="alert">{form.makeMsg}</span>{/if}
 			</div>
 		</form>

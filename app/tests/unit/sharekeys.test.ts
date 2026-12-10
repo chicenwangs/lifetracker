@@ -66,3 +66,19 @@ describe('share codes', () => {
 		expect(grants.removeGiven(c, g.id)).toBe(false);
 	});
 });
+// #600 review: the 21st open code is a form message, not a 500
+describe('make action', () => {
+	it('reports the 20-code limit instead of throwing', async () => {
+		const { actions } = await import('../../src/routes/settings/sharing/+page.server');
+		for (let i = 0; i < 20; i++) keys.create(a, view);
+		const fd = new FormData();
+		fd.set('hiddenAs', 'busy');
+		fd.set('expiry', '7d');
+		const r = await actions.make!({
+			locals: { user: usersRepo.safe(usersRepo.byId(a)!) },
+			request: new Request('http://localhost/settings/sharing?/make', { method: 'POST', body: fd }),
+		} as never);
+		expect(r).toMatchObject({ status: 400 });
+		expect((r as { data: { makeMsg?: string } }).data.makeMsg).toMatch(/20 open codes/);
+	});
+});

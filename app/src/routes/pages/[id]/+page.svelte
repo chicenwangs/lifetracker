@@ -17,6 +17,7 @@
 	import MarkdownImport from '$lib/components/MarkdownImport.svelte';
 	import BottomSheet from '$lib/components/BottomSheet.svelte';
 	import { isPhone } from '$lib/client/phone';
+	import { isApp } from '$lib/client/native';
 	import { DEFAULT_TZ } from '$lib/time';
 	import type { PageDTO, PageNode, BacklinkDTO, UndoRef } from '$lib/types';
 
@@ -562,11 +563,20 @@
 				<button
 					role="menuitem"
 					type="button"
-					onclick={() => (
-						navigator.clipboard?.writeText(location.href),
-						(menu = false),
-						showToast('Link copied')
-					)}>Copy link</button
+					onclick={async () => {
+						menu = false;
+						try {
+							if (!navigator.clipboard) throw new Error('no clipboard');
+							await navigator.clipboard.writeText(location.href);
+							showToast('Link copied');
+						} catch {
+							// #638: never claim a copy that did not happen
+							showToast(
+								isApp() ? "Couldn't copy the link." : "Couldn't copy the link. Copy it from the address bar.",
+								{ kind: 'error' },
+							);
+						}
+					}}>Copy link</button
 				>
 				<!-- card 28 (DESIGN §2.6 line 100): its own group, offered on a view-only share and archived pages -->
 				<div class="rule" role="separator"></div>

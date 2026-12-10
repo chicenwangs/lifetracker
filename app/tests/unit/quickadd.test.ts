@@ -552,3 +552,11 @@ describe('day on screen (#93)', () => {
 		expect(p('gym 6pm').date).toBe('2026-11-06');
 	});
 });
+
+describe('title limit (#636)', () => {
+	it('a title over 300 chars is cut with a warning, never silently', () => {
+		const r = p('w'.repeat(490) + ' /calendar');
+		expect(r.title).toHaveLength(300);
+		expect(r.warnings.join(' ')).toMatch(/shortened to 300/);
+	});
+});

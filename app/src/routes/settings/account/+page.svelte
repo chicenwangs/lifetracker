@@ -4,6 +4,7 @@
 	import { formEnhance } from '$lib/client/enhance';
 	import { USER_COLORS } from '$lib/colors';
 	let { data, form } = $props();
+	let busy = $state(false); // #580: one submit at a time (a double click raced the session rotation)
 	const NAMES: Record<string, string> = {
 		'#1C1917': 'Ink',
 		'#0F766E': 'Teal',
@@ -18,7 +19,7 @@
 
 <svelte:head><title>Account · Life Tracker</title></svelte:head>
 
-<form class="card panel" method="post" action="?/profile" use:enhance={formEnhance()}>
+<form class="card panel" method="post" action="?/profile" use:enhance={formEnhance((b) => (busy = b))}>
 	<h1>Account</h1>
 	<p class="muted">Signed in as <b>@{data.user?.username}</b> · {data.user?.role}</p>
 	<div class="field">
@@ -38,13 +39,13 @@
 		</div>
 	</fieldset>
 	<div class="row">
-		<button class="btn primary" type="submit">Save</button>
+		<button class="btn primary" type="submit" disabled={busy}>Save</button>
 		{#if form?.profileOk}<span class="ok-note">Saved.</span>{/if}
 		{#if form?.profileMsg}<span class="alert">{form.profileMsg}</span>{/if}
 	</div>
 </form>
 
-<form class="card panel" method="post" action="?/password" use:enhance={formEnhance()}>
+<form class="card panel" method="post" action="?/password" use:enhance={formEnhance((b) => (busy = b))}>
 	<h2>Change password</h2>
 	<p class="hint">Signs out every other device.</p>
 	<div class="field">
@@ -78,14 +79,14 @@
 		/>
 	</div>
 	<div class="row">
-		<button class="btn primary" type="submit">Change password</button>
+		<button class="btn primary" type="submit" disabled={busy}>Change password</button>
 		{#if form?.pwOk}<span class="ok-note">Password changed. Other devices signed out.</span>{/if}
 		{#if form?.pwMsg}<span class="alert">{form.pwMsg}</span>{/if}
 	</div>
 </form>
 
 {#if data.v1 || form?.v1Ok !== undefined}
-	<form class="card panel" method="post" action="?/importV1" use:enhance={formEnhance()}>
+	<form class="card panel" method="post" action="?/importV1" use:enhance={formEnhance((b) => (busy = b))}>
 		<h2>Old v1 data</h2>
 		{#if form?.v1Ok !== undefined}
 			<p class="ok-note">Done: {form.v1Ok} notes in Keep, labelled "From v1".</p>
@@ -99,7 +100,7 @@
 				they are.
 			</p>
 			<div class="row">
-				<button class="btn primary" type="submit">Bring them into Keep</button>
+				<button class="btn primary" type="submit" disabled={busy}>Bring them into Keep</button>
 				{#if form?.v1Msg}<span class="alert">{form.v1Msg}</span>{/if}
 			</div>
 		{/if}
