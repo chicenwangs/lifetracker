@@ -1,12 +1,16 @@
 <!-- "/" menu popup. Driven by one $state object from the Slash extension; click or Enter picks. -->
 <script lang="ts">
 	import type { SlashItem } from './extensions.svelte';
+	import { backCloses } from '$lib/client/layers';
 	let {
 		s,
 		onpick,
+		onclose = () => {},
 	}: {
 		s: { items: SlashItem[]; index: number; x: number; y: number; top: number };
 		onpick: (i: SlashItem) => void;
+		/** #578: Back closes just the menu */
+		onclose?: () => void;
 	} = $props();
 	let ih = $state(innerHeight); // shrinks with the on-screen keyboard (#282)
 	const below = $derived(ih - s.y - 64); // 64 = docked toolbar
@@ -23,6 +27,7 @@
 
 <div
 	bind:this={box}
+	use:backCloses={onclose}
 	class="slash"
 	role="listbox"
 	aria-label="Insert block"
