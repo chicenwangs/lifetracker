@@ -131,7 +131,9 @@ test('#575 rename with typing pause = one undo entry, keeps body text, and updat
 		await page.waitForLoadState('networkidle');
 		await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 		await page.keyboard.press('Control+z');
-		await expect(page.getByRole('status').filter({ hasText: 'Undid: Rename "KumquatOrig575"' })).toBeVisible();
+		await expect(
+			page.getByRole('status').filter({ hasText: 'Undid: Rename "KumquatOrig575"' }),
+		).toBeVisible();
 		await page.goto(`/pages/${id}`);
 		await expect(page.getByLabel('Page title')).toHaveValue('KumquatOrig575');
 		await expect(page.getByLabel('Page content')).toContainText('Body stays intact');

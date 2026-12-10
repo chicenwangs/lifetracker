@@ -188,12 +188,14 @@
 		const proceed = async () => {
 			leaving = true;
 			if (popDelta !== null) {
+				// Let the confirm dialog's backCloses teardown pop its own layer history entry and settle first
 				await new Promise((r) => setTimeout(r, 20));
 				history.go(popDelta);
 			} else if (dest) {
 				leave();
 				await goto(dest.pathname + dest.search + dest.hash);
 			} else {
+				// Let the confirm dialog's backCloses teardown pop its own layer history entry and settle first
 				await new Promise((r) => setTimeout(r, 20));
 				history.back();
 			}
