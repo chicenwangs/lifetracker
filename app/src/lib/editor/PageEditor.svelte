@@ -1361,6 +1361,7 @@
 		.t {
 			min-width: 48px;
 			min-height: 48px;
+			padding: 0 6px;
 			flex: none;
 		}
 		.desk {
@@ -1381,12 +1382,16 @@
 			top: auto;
 			z-index: 60;
 			margin: 0;
-			padding: 0 calc(4px + env(safe-area-inset-right)) env(safe-area-inset-bottom)
+			padding: 0 calc(16px + env(safe-area-inset-right)) env(safe-area-inset-bottom)
 				calc(4px + env(safe-area-inset-left));
 			border-radius: 0;
-			flex-wrap: wrap;
+			flex-wrap: nowrap;
+			overflow-x: auto;
+			scrollbar-width: none;
 			background: var(--card);
 			border-top: 1.5px solid var(--rule);
+			/* #634: single scrollable row with subtle right-edge scroll affordance */
+			box-shadow: inset -16px 0 12px -12px color-mix(in srgb, var(--ink) 28%, transparent);
 		}
 		.tools.typing::-webkit-scrollbar {
 			display: none;

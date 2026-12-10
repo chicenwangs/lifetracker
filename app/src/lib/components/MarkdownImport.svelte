@@ -397,8 +397,8 @@ Rules:
 	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
 		.guide summary {
 			min-height: 48px;
-			display: flex;
-			align-items: center;
+			padding: 12px 0;
+			line-height: 24px;
 		}
 	}
 	.guide ul,
