@@ -615,8 +615,20 @@ export function act(
 						},
 					);
 				} else {
-					markSent();
-					itemsRepo.patch(ownerId, target, { status: 'done', seenDate });
+					// #605: journal plain reminder Done so general Undo can revert it
+					undoable(
+						ownerId,
+						`Status "${info?.title ?? 'item'}"`,
+						[
+							{ t: 'items', id: r.source_id },
+							{ t: 'reminders', id },
+						],
+						() => {
+							markSent();
+							const result = itemsRepo.patch(ownerId, target, { status: 'done', seenDate });
+							return { result };
+						},
+					);
 				}
 			} catch {
 				/* item gone meanwhile: the reminder is still marked handled */

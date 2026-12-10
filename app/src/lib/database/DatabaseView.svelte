@@ -346,7 +346,10 @@
 			}))
 		)
 			return;
-		void run(() => del(`/api/database-records/${r.id}`));
+		void run(async () => {
+			await del(`/api/database-records/${r.id}`);
+			showToast('Row deleted');
+		});
 	}
 	const toggle = (p: typeof panel) => (panel = panel === p ? null : p);
 </script>
