@@ -77,6 +77,7 @@
 			const r = await post<{
 				item: { id: string; title: string } | null;
 				block: { id: string; label: string } | null;
+				warnings?: string[];
 			}>('/api/quickadd', {
 				text: text.trim(),
 				slot: day ? { date, start: 0, end: 0, day: true } : { date, start, end },
@@ -89,7 +90,9 @@
 					: parsed.target === 'calendar'
 						? 'calendar'
 						: 'calendar + planner';
-			showToast(`Added "${name}" to ${where}`, {
+			// #636 review: a warning (title shortened, reminder time passed) is said here too
+			const extra = r.warnings?.length ? ` · ${r.warnings.join(' · ')}` : '';
+			showToast(`Added "${name}" to ${where}${extra}`, {
 				undo: async () => {
 					await del(path);
 					calendarChanged();

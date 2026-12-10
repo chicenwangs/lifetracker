@@ -1,7 +1,7 @@
 <!-- FR-S1..S9 (rev 2026-11-08). Swap codes: make yours + send it; enter theirs. View-only; pick what each code shows. -->
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { showToast } from '$lib/client/toast.svelte';
+	import { formEnhance } from '$lib/client/enhance';
 	import { colorsFor } from '$lib/colors';
 	import { prettyDate, utcToLocal } from '$lib/time';
 	import { typeName, typesState } from '$lib/client/itemtypes.svelte';
@@ -61,17 +61,9 @@
 		<form
 			method="post"
 			action="?/make"
-			use:enhance={() => {
-				making = true;
-				return async ({ result, update }) => {
-					making = false;
-					copied = false;
-					if (result.type === 'error') {
-						showToast("Couldn't save: you may be offline. Try again.", { kind: 'error' });
-						return;
-					}
-					await update({ reset: false });
-				};
+			use:enhance={(submit) => {
+				copied = false;
+				return formEnhance((b) => (making = b))(submit);
 			}}
 		>
 			<fieldset>

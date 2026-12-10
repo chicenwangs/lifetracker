@@ -28,7 +28,9 @@ test('#601 a double click on Make a code makes one code', async ({ page }) => {
 	const before = await rows.count();
 	await page.getByRole('button', { name: /Make a code/ }).dblclick();
 	await expect(page.getByRole('button', { name: 'Make a code' })).toBeEnabled();
-	await expect.poll(() => rows.count(), { timeout: 10_000 }).toBe(before + 1);
+	await expect(page.getByText(/Shown once/)).toBeVisible(); // the code panel
+	await page.reload(); // the server's unused list is the truth
+	await expect(rows).toHaveCount(before + 1);
 });
 
 test('#631 a failed reminder-kind save puts the checkbox back', async ({ page }) => {
@@ -66,4 +68,16 @@ test('#638 Copy link does not claim success when the clipboard is denied', async
 	await page.evaluate(async (id) => {
 		await fetch(`/api/pages/${id}`, { method: 'DELETE' });
 	}, id);
+});
+
+test('#580 the Change password button is disabled while the request runs', async ({ page }) => {
+	await signIn(page);
+	await page.goto('/settings/account');
+	await page.fill('#cur', 'not my current password');
+	await page.fill('#np', 'a fine new password 1');
+	await page.fill('#cp', 'a fine new password 1');
+	const btn = page.getByRole('button', { name: 'Change password' });
+	await btn.click();
+	await expect(btn).toBeDisabled(); // a second click cannot race the session rotation
+	await expect(btn).toBeEnabled({ timeout: 15_000 }); // after the wrong-password answer
 });
