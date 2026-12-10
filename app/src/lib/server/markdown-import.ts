@@ -129,6 +129,10 @@ function inline(tokens: Token[] | undefined, marks: Mark[] = []): Node[] {
 				break;
 			}
 			case 'html': {
+				if (/^<br\s*\/?>$/i.test((t as Tokens.HTML).text.trim())) {
+					out.push({ type: 'hardBreak' });
+					break;
+				}
 				const text = stripHtml((t as Tokens.HTML).text);
 				if (text) pushText(out, text, marks);
 				break;
