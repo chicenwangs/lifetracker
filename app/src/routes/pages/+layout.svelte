@@ -306,8 +306,10 @@
 		opacity: 1;
 	}
 	@media (hover: none) {
-		.add {
+		.mini.add {
 			opacity: 1;
+			min-width: 48px;
+			min-height: 48px;
 		}
 	}
 	.foot {
