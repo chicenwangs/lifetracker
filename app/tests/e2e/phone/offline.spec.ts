@@ -41,7 +41,8 @@ test('airplane mode: reload Today from cache, tick an item, see Waiting to sync,
 	await page.reload();
 	const row = page.locator('.ent', { hasText: T });
 	await expect(row).toBeVisible();
-	await expect(page.getByText(/Offline · changes aren't saved/)).toBeVisible();
+	// #568: queued changes are kept on the device, so the badge never says "aren't saved"
+	await expect(page.getByText('Offline', { exact: true })).toBeVisible();
 
 	// Tick the item while offline -> queued with "Waiting to sync"
 	await row.locator('button.sq').click();
@@ -107,4 +108,28 @@ test('Keep note: Offline status clears once the queued text is synced (#286)', a
 	await expect(status).toContainText('Offline');
 	await page.context().setOffline(false);
 	await expect(status).toHaveText('Saved', { timeout: 15_000 });
+});
+
+// #612: offline the logout POST cannot reach the server; the app must stay, not turn into the browser error page
+test('sign out while offline keeps the app and says why', async () => {
+	await page.goto('/more');
+	await page.context().setOffline(true);
+	await page.getByRole('button', { name: 'Sign out' }).click();
+	await expect(page.getByText(/You're offline\. Sign out when you're back online\./)).toBeVisible();
+	await expect(page.locator('h1')).toBeVisible(); // still the app's page
+	await page.context().setOffline(false);
+});
+
+// #630: a Settings form submitted offline keeps its page and the typed value
+test('a settings form submitted offline stays on the page with the typed value', async () => {
+	await page.goto('/settings/sharing');
+	const form = page.locator('form[action="?/redeem"]');
+	const input = form.locator('input[name=code]');
+	await input.fill('LT-TEST-0000-0000');
+	await page.context().setOffline(true);
+	await form.locator('button[type=submit]').click();
+	await expect(page.getByText(/Couldn't save: you may be offline/)).toBeVisible();
+	await expect(page.locator('h1')).toBeVisible(); // not the 500 error page
+	await expect(input).toHaveValue('LT-TEST-0000-0000');
+	await page.context().setOffline(false);
 });

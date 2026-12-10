@@ -79,6 +79,12 @@
 		const out = (e: SubmitEvent) => {
 			const f = e.target as HTMLFormElement;
 			if (!f.action?.endsWith('/logout') || f.dataset.out) return;
+			// #612: offline the POST never reaches the server and SvelteKit replaces the app with the error page
+			if (!navigator.onLine) {
+				e.preventDefault();
+				showToast("You're offline. Sign out when you're back online.", { kind: 'error' });
+				return;
+			}
 			markSignOut();
 			// a signed-out phone must not keep showing private reminder titles: drop its push first (max 2 s)
 			e.preventDefault();
@@ -105,7 +111,16 @@
 		addEventListener('online', on);
 		addEventListener('lt:queue', syncCount);
 		addEventListener('submit', out, true);
+		// #619: the server can come back while the device stayed online: retry the queue, don't wait for an event
+		const retry = () => {
+			if (navigator.onLine && queued()) void back();
+		};
+		const timer = setInterval(retry, 30_000);
+		const vis = () => document.visibilityState === 'visible' && retry();
+		document.addEventListener('visibilitychange', vis);
 		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', vis);
 			visualViewport?.removeEventListener('resize', keep);
 			removeEventListener('offline', off);
 			removeEventListener('online', on);
@@ -143,7 +158,7 @@
 <UndoToast />
 <Dialog />
 {#if !online}<div class="offline" role="status">
-		Offline · changes aren't saved (Keep notes wait on this device){#if waiting}
+		Offline{#if waiting}
 			· Waiting to sync ({waiting}){/if}
 	</div>{:else if waiting}<div class="offline" role="status">
 		Waiting to sync ({waiting})
