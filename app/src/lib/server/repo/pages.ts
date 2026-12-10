@@ -413,7 +413,7 @@ function save(
 				? syncPageTodos(ownerId, id, todoState(p.doc), todoBefore, actor, journalTodo)
 				: { cancelled: [] };
 		return {
-			page: get(ownerId, id, false),
+			page: get(ownerId, id, false, actor),
 			undo: todo.undo,
 			todoCancelled: todo.cancelled.length ? todo.cancelled : undefined,
 		};

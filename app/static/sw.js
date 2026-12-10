@@ -66,6 +66,15 @@ self.addEventListener('fetch', (e) => {
 				const res = await fetch(r);
 				// session expired / revoked: what this device kept is no longer this viewer's to see (#205)
 				if (res.status === 401 || res.status === 403 || res.url.includes('/login')) await caches.delete(DATA);
+				if (res.status === 404) {
+					const c = await caches.open(DATA);
+					const base = u.pathname.replace(/\/__data\.json$/, '') || '/';
+					await Promise.all([
+						c.delete(r, { ignoreSearch: true }),
+						c.delete(base, { ignoreSearch: true }),
+						c.delete(`${base === '/' ? '' : base}/__data.json`, { ignoreSearch: true }),
+					]);
+				}
 				if (
 					res.ok &&
 					!u.pathname.startsWith('/login') &&

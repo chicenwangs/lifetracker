@@ -5,6 +5,7 @@
 // then writes the before-rows back in one transaction.
 import { handle } from './db';
 import { ApiFail } from './http';
+import { need } from './repo/shares';
 import { newId } from './crypto';
 import { isoPlus, nowUtcIso } from '$lib/time';
 
@@ -102,6 +103,7 @@ export function undo(userId: string, id?: string): { label: string } {
 			if (!a) throw new ApiFail(404, 'nothing_to_undo', 'Nothing to undo.');
 			const rows = JSON.parse(a.rows) as Snap[];
 			for (const r of rows) {
+				if (r.t === 'pages') need('page', userId, r.id, 'edit');
 				const cur = get(r.t, r.id);
 				if (comparable(r.t, cur ?? null) !== comparable(r.t, r.after))
 					throw new ApiFail(409, 'cant_undo', `Can't undo safely: "${a.label}" was changed since.`);
