@@ -5,6 +5,7 @@
      reaches the Notion import. -->
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { formEnhance } from '$lib/client/enhance';
 	import { onMount } from 'svelte';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { showToast } from '$lib/client/toast.svelte';
@@ -237,17 +238,7 @@
 					{#each data.report.warnings as w (w)}<li>{w}</li>{/each}
 				</ul>
 			{/if}
-			<form
-				method="post"
-				use:enhance={() => {
-					busy = true;
-					return async ({ update }) => {
-						await update({ reset: false });
-						busy = false;
-					};
-				}}
-				class="row"
-			>
+			<form method="post" use:enhance={formEnhance((b) => (busy = b))} class="row">
 				<label class="field">
 					<span class="label">Import into</span>
 					<select class="input" name="owner">

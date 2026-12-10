@@ -1,6 +1,7 @@
 <!-- FR-A10. Profile + change password (kills other sessions). -->
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { formEnhance } from '$lib/client/enhance';
 	import { USER_COLORS } from '$lib/colors';
 	let { data, form } = $props();
 	const NAMES: Record<string, string> = {
@@ -17,14 +18,7 @@
 
 <svelte:head><title>Account · Life Tracker</title></svelte:head>
 
-<form
-	class="card panel"
-	method="post"
-	action="?/profile"
-	use:enhance={() =>
-		async ({ update }) =>
-			update({ reset: false })}
->
+<form class="card panel" method="post" action="?/profile" use:enhance={formEnhance()}>
 	<h1>Account</h1>
 	<p class="muted">Signed in as <b>@{data.user?.username}</b> · {data.user?.role}</p>
 	<div class="field">
@@ -50,7 +44,7 @@
 	</div>
 </form>
 
-<form class="card panel" method="post" action="?/password" use:enhance>
+<form class="card panel" method="post" action="?/password" use:enhance={formEnhance()}>
 	<h2>Change password</h2>
 	<p class="hint">Signs out every other device.</p>
 	<div class="field">
@@ -91,7 +85,7 @@
 </form>
 
 {#if data.v1 || form?.v1Ok !== undefined}
-	<form class="card panel" method="post" action="?/importV1" use:enhance>
+	<form class="card panel" method="post" action="?/importV1" use:enhance={formEnhance()}>
 		<h2>Old v1 data</h2>
 		{#if form?.v1Ok !== undefined}
 			<p class="ok-note">Done: {form.v1Ok} notes in Keep, labelled "From v1".</p>
