@@ -105,24 +105,31 @@ export function undo(userId: string, id?: string): { label: string } {
 		}
 		// parents before children on re-insert (a step needs its item), children first on delete
 		const order = (t: Table) => TABLES.indexOf(t);
-		for (const r of [...rows].sort((x, y) => order(x.t) - order(y.t) || Number(!!y.before?.parent_id) - Number(!!x.before?.parent_id)).reverse())
-			if (!r.before) db().prepare(`DELETE FROM ${r.t} WHERE id = ?`).run(r.id);
-		for (const r of [...rows].sort((x, y) => (x.t === y.t ? Number(!!x.before?.parent_id) - Number(!!y.before?.parent_id) : order(x.t) - order(y.t)))) {
-			if (!r.before) continue;
-			const values =
-				r.t === 'items'
-					? withoutIcsUid(r.before, r.id)
-					: r.t === 'pages'
-						? withoutVolatile(r.before)
-						: r.before;
-			const cols = Object.keys(values).filter((c) => c !== 'id');
-			if (get(r.t, r.id)) {
-				// UPDATE, never INSERT OR REPLACE: REPLACE deletes the row first and fires ON DELETE SET NULL on children
-				db().prepare(`UPDATE ${r.t} SET ${cols.map((c) => `"${c}" = @${c}`).join(', ')} WHERE id = @id`).run(values);
-			} else {
-				const all = Object.keys(values);
-				db().prepare(`INSERT INTO ${r.t} (${all.map((c) => `"${c}"`).join(', ')}) VALUES (${all.map((c) => `@${c}`).join(', ')})`).run(values);
+		try {
+			for (const r of [...rows].sort((x, y) => order(x.t) - order(y.t) || Number(!!y.before?.parent_id) - Number(!!x.before?.parent_id)).reverse())
+				if (!r.before) db().prepare(`DELETE FROM ${r.t} WHERE id = ?`).run(r.id);
+			for (const r of [...rows].sort((x, y) => (x.t === y.t ? Number(!!x.before?.parent_id) - Number(!!y.before?.parent_id) : order(x.t) - order(y.t)))) {
+				if (!r.before) continue;
+				const values =
+					r.t === 'items'
+						? withoutIcsUid(r.before, r.id)
+						: r.t === 'pages'
+							? withoutVolatile(r.before)
+							: r.before;
+				const cols = Object.keys(values).filter((c) => c !== 'id');
+				if (get(r.t, r.id)) {
+					// UPDATE, never INSERT OR REPLACE: REPLACE deletes the row first and fires ON DELETE SET NULL on children
+					db().prepare(`UPDATE ${r.t} SET ${cols.map((c) => `"${c}" = @${c}`).join(', ')} WHERE id = @id`).run(values);
+				} else {
+					const all = Object.keys(values);
+					db().prepare(`INSERT INTO ${r.t} (${all.map((c) => `"${c}"`).join(', ')}) VALUES (${all.map((c) => `@${c}`).join(', ')})`).run(values);
+				}
 			}
+		} catch (e) {
+			// #571: a unique key taken since (a type re-made with the old slug) = a clean refusal, not a 500
+			if ((e as { code?: string })?.code?.startsWith('SQLITE_CONSTRAINT'))
+				throw new ApiFail(409, 'cant_undo', `Can't undo: "${a.label}" conflicts with something added since.`);
+			throw e;
 		}
 		db().prepare(`UPDATE undo_actions SET undone_at = ? WHERE id = ?`).run(now, a.id);
 		return { label: a.label };
