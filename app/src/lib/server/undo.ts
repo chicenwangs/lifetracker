@@ -88,45 +88,62 @@ function withoutIcsUid(row: Row, id: string): Row {
 
 /** undo the newest live action of this user (or a given one). Returns its label. */
 export function undo(userId: string, id?: string): { label: string } {
-	return db().transaction(() => {
-		const now = nowUtcIso();
-		const a = db()
-			.prepare(
-				`SELECT id, label, rows FROM undo_actions WHERE user_id = ? AND undone_at IS NULL AND expires_at > ?
-				 ${id ? 'AND id = ?' : ''} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-			)
-			.get(...(id ? [userId, now, id] : [userId, now])) as { id: string; label: string; rows: string } | undefined;
-		if (!a) throw new ApiFail(404, 'nothing_to_undo', 'Nothing to undo.');
-		const rows = JSON.parse(a.rows) as Snap[];
-		for (const r of rows) {
-			const cur = get(r.t, r.id);
-			if (comparable(r.t, cur ?? null) !== comparable(r.t, r.after))
-				throw new ApiFail(409, 'cant_undo', `Can't undo safely: "${a.label}" was changed since.`);
-		}
-		// parents before children on re-insert (a step needs its item), children first on delete
-		const order = (t: Table) => TABLES.indexOf(t);
-		for (const r of [...rows].sort((x, y) => order(x.t) - order(y.t) || Number(!!y.before?.parent_id) - Number(!!x.before?.parent_id)).reverse())
-			if (!r.before) db().prepare(`DELETE FROM ${r.t} WHERE id = ?`).run(r.id);
-		for (const r of [...rows].sort((x, y) => (x.t === y.t ? Number(!!x.before?.parent_id) - Number(!!y.before?.parent_id) : order(x.t) - order(y.t)))) {
-			if (!r.before) continue;
-			const values =
-				r.t === 'items'
-					? withoutIcsUid(r.before, r.id)
-					: r.t === 'pages'
-						? withoutVolatile(r.before)
-						: r.before;
-			const cols = Object.keys(values).filter((c) => c !== 'id');
-			if (get(r.t, r.id)) {
-				// UPDATE, never INSERT OR REPLACE: REPLACE deletes the row first and fires ON DELETE SET NULL on children
-				db().prepare(`UPDATE ${r.t} SET ${cols.map((c) => `"${c}" = @${c}`).join(', ')} WHERE id = @id`).run(values);
-			} else {
-				const all = Object.keys(values);
-				db().prepare(`INSERT INTO ${r.t} (${all.map((c) => `"${c}"`).join(', ')}) VALUES (${all.map((c) => `@${c}`).join(', ')})`).run(values);
+	// #571 review: an entry the restore cannot replay is retired after the rollback, or it blocks Ctrl+Z forever
+	let stuck: string | undefined;
+	try {
+		return db().transaction(() => {
+			const now = nowUtcIso();
+			const a = db()
+				.prepare(
+					`SELECT id, label, rows FROM undo_actions WHERE user_id = ? AND undone_at IS NULL AND expires_at > ?
+					 ${id ? 'AND id = ?' : ''} ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+				)
+				.get(...(id ? [userId, now, id] : [userId, now])) as { id: string; label: string; rows: string } | undefined;
+			if (!a) throw new ApiFail(404, 'nothing_to_undo', 'Nothing to undo.');
+			const rows = JSON.parse(a.rows) as Snap[];
+			for (const r of rows) {
+				const cur = get(r.t, r.id);
+				if (comparable(r.t, cur ?? null) !== comparable(r.t, r.after))
+					throw new ApiFail(409, 'cant_undo', `Can't undo safely: "${a.label}" was changed since.`);
 			}
-		}
-		db().prepare(`UPDATE undo_actions SET undone_at = ? WHERE id = ?`).run(now, a.id);
-		return { label: a.label };
-	})();
+			// parents before children on re-insert (a step needs its item), children first on delete
+			const order = (t: Table) => TABLES.indexOf(t);
+			try {
+				for (const r of [...rows].sort((x, y) => order(x.t) - order(y.t) || Number(!!y.before?.parent_id) - Number(!!x.before?.parent_id)).reverse())
+					if (!r.before) db().prepare(`DELETE FROM ${r.t} WHERE id = ?`).run(r.id);
+				for (const r of [...rows].sort((x, y) => (x.t === y.t ? Number(!!x.before?.parent_id) - Number(!!y.before?.parent_id) : order(x.t) - order(y.t)))) {
+					if (!r.before) continue;
+					const values =
+						r.t === 'items'
+							? withoutIcsUid(r.before, r.id)
+							: r.t === 'pages'
+								? withoutVolatile(r.before)
+								: r.before;
+					const cols = Object.keys(values).filter((c) => c !== 'id');
+					if (get(r.t, r.id)) {
+						// UPDATE, never INSERT OR REPLACE: REPLACE deletes the row first and fires ON DELETE SET NULL on children
+						db().prepare(`UPDATE ${r.t} SET ${cols.map((c) => `"${c}" = @${c}`).join(', ')} WHERE id = @id`).run(values);
+					} else {
+						const all = Object.keys(values);
+						db().prepare(`INSERT INTO ${r.t} (${all.map((c) => `"${c}"`).join(', ')}) VALUES (${all.map((c) => `@${c}`).join(', ')})`).run(values);
+					}
+				}
+			} catch (e) {
+				// #571: a unique key taken since (a type re-made with the old slug) = a clean refusal, not a 500
+				if ((e as { code?: string })?.code?.startsWith('SQLITE_CONSTRAINT')) {
+					stuck = a.id;
+					throw new ApiFail(409, 'cant_undo', `Can't undo: "${a.label}" conflicts with something added since.`);
+				}
+				throw e;
+			}
+			db().prepare(`UPDATE undo_actions SET undone_at = ? WHERE id = ?`).run(now, a.id);
+			return { label: a.label };
+		})();
+	} catch (e) {
+		// outside the rolled-back transaction: the refused entry is gone so the next Ctrl+Z reaches older ones
+		if (stuck) db().prepare(`UPDATE undo_actions SET undone_at = ? WHERE id = ?`).run(nowUtcIso(), stuck);
+		throw e;
+	}
 } // prettier-ignore
 
 export function purgeExpired(now: number = Date.now()): void {

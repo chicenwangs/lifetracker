@@ -33,6 +33,7 @@
 	import StatusSquare from '$lib/components/StatusSquare.svelte';
 	import { addDays, clock, isDate, nowLocalMinutes, prettyDate, utcToLocal } from '$lib/time';
 	import { get } from '$lib/client/api';
+	import { baseItemId } from '$lib/rrule';
 	import { nextStatus, type BlockDTO, type ItemDTO, type Status } from '$lib/types';
 
 	let { data } = $props();
@@ -73,17 +74,25 @@
 		return l.minutes + (l.date < data.day ? -1440 : l.date > data.day ? 1440 : 0);
 	};
 	const entries = $derived<Entry[]>(
-		[
-			...shown(data.cal.blocks).map((b: BlockDTO) => ({ key: b.id, start: mins(b.startAt), end: mins(b.endAt), label: b.label, block: b })),
-			...shown(data.cal.items)
-				.filter((i: ItemDTO) => i.time && i.date === data.day)
-				.map((i: ItemDTO) => {
+		(() => {
+			const its = shown(data.cal.items).filter((i: ItemDTO) => i.time && i.date === data.day);
+			// #622: a repeating /both entry lists its item occurrence too; hide the linked block row for the
+			// same day AND time (a block at another hour is a real row). Skip this one lives on the item row.
+			const at = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+			const slots = new Set(its.map((i: ItemDTO) => `${baseItemId(i.id)}@${at(i.time as string)}`));
+			const bls = shown(data.cal.blocks).filter(
+				(b: BlockDTO) => !(b.rrule && b.itemId && slots.has(`${b.itemId}@${mins(b.startAt)}`)),
+			);
+			return [
+				...bls.map((b: BlockDTO) => ({ key: b.id, start: mins(b.startAt), end: mins(b.endAt), label: b.label, block: b })),
+				...its.map((i: ItemDTO) => {
 					const s = Number(i.time?.slice(0, 2)) * 60 + Number(i.time?.slice(3, 5));
 					return { key: i.id, start: s, end: s + 60, label: i.title, item: i }; // timed items count as 60 min (plan-ahead rule)
 				}),
-		]
-			.filter((e) => e.end > 0 && e.start < 1440)
-			.sort((a, b) => a.start - b.start),
+			]
+				.filter((e) => e.end > 0 && e.start < 1440)
+				.sort((a, b) => a.start - b.start);
+		})(),
 	); // prettier-ignore
 
 	// ---------- Now card ----------
