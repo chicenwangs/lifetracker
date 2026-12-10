@@ -346,9 +346,16 @@
 			}))
 		)
 			return;
+		const snap = { ...r.values };
 		void run(async () => {
 			await del(`/api/database-records/${r.id}`);
-			showToast('Row deleted');
+			// #542: offer Undo toast that recreates the deleted row with its values
+			showToast('Row deleted', {
+				undo: async () => {
+					await post(`/api/databases/${databaseId}/records`, { values: snap });
+					await load();
+				},
+			});
 		});
 	}
 	const toggle = (p: typeof panel) => (panel = panel === p ? null : p);

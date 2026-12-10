@@ -5,7 +5,9 @@ import * as usersRepo from '../../src/lib/server/repo/users';
 import * as items from '../../src/lib/server/repo/items';
 import * as itemtypes from '../../src/lib/server/repo/itemtypes';
 import * as blocks from '../../src/lib/server/repo/blocks';
+import { handle } from '../../src/lib/server/db';
 import { undo, undoable } from '../../src/lib/server/undo';
+import * as reminders from '../../src/lib/server/reminders';
 import { quickAdd } from '../../src/lib/server/quickadd-server';
 
 let me: string;
@@ -122,4 +124,40 @@ describe('undo journal', () => {
 		expect(items.getOwn(me, copy.id)).toBeUndefined();
 		expect(items.getOwn(me, src.id)).toBeDefined();
 	}); // prettier-ignore
+
+	it('#605: reminder Done on plain and repeating items is undoable without leaving duplicate exception rows', () => {
+		const plain = items.create(me, items.itemCreateSchema.parse({ title: 'Pay bill', date: '2026-12-10' }));
+		const r1 = reminders.add(
+			me,
+			'planner_item',
+			plain.id,
+			{ at: '2026-12-10T01:00:00Z' },
+			Date.parse('2026-12-10T00:00:00Z'),
+		);
+		const res1 = reminders.actWithUndo(me, r1.id, 'done', Date.parse('2026-12-10T01:01:00Z'));
+		expect(res1.undo?.id).toBeTruthy();
+		expect(items.getOwn(me, plain.id)?.status).toBe('done');
+		undo(me, res1.undo?.id);
+		expect(items.getOwn(me, plain.id)?.status).toBe('todo');
+
+		const rep = items.create(
+			me,
+			items.itemCreateSchema.parse({ title: 'Daily stretch', date: '2026-12-10', rrule: 'FREQ=DAILY' }),
+		);
+		const r2 = reminders.add(
+			me,
+			'planner_item',
+			rep.id,
+			{ at: '2026-12-10T01:00:00Z' },
+			Date.parse('2026-12-10T00:00:00Z'),
+		);
+		const res2 = reminders.actWithUndo(me, r2.id, 'done', Date.parse('2026-12-10T01:01:00Z'));
+		expect(res2.undo?.id).toBeTruthy();
+		undo(me, res2.undo?.id);
+		const rowsOnDay = handle()
+			.sqlite.prepare(`SELECT status FROM items WHERE title = ?`)
+			.all('Daily stretch') as { status: string }[];
+		expect(rowsOnDay).toHaveLength(1);
+		expect(rowsOnDay[0]?.status).toBe('todo');
+	});
 });

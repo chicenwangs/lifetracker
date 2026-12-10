@@ -559,6 +559,15 @@ export function act(
 	action: 'done' | 'snooze10' | 'tomorrow',
 	now = Date.now(),
 ): ReminderDTO | null {
+	return actWithUndo(ownerId, id, action, now).reminder;
+}
+
+export function actWithUndo(
+	ownerId: string,
+	id: string,
+	action: 'done' | 'snooze10' | 'tomorrow',
+	now = Date.now(),
+): { reminder: ReminderDTO | null; undo?: { id: string; label: string } } {
 	const r = db().prepare(`SELECT * FROM reminders WHERE id = ? AND owner_id = ?`).get(id, ownerId) as Row | undefined; // prettier-ignore
 	if (!r) return notFound() as never;
 	// card 09: a completion cancels the finished occurrence's exact reminders; Done on one afterwards is gone
@@ -590,12 +599,13 @@ export function act(
 				const occ = expandRRule(rep.date, rep.rrule, rep.exdates, from, addDays(from, 400))[0];
 				if (occ) target = `${r.source_id}@${occ}`;
 			}
+			let undoRef: { id: string; label: string } | undefined;
 			try {
 				if (rep?.fromCompletion) {
 					// card 09: the finished occurrence's reminders die with it — the acting row whatever its kind,
 					// every exact row and the relative ones already fired — all in this action's undo entry
 					const finish = [...new Set([id, ...completionReminderIds(ownerId, r.source_id)])];
-					undoable(
+					undoRef = undoable(
 						ownerId,
 						`Status "${info?.title ?? 'item'}"`,
 						[{ t: 'items', id: target }, ...finish.map((rid) => ({ t: 'reminders' as const, id: rid }))],
@@ -613,10 +623,10 @@ export function act(
 								created: result.doneCopyId ? [{ t: 'items' as const, id: result.doneCopyId }] : [],
 							};
 						},
-					);
+					).undo;
 				} else {
-					// #605: journal plain reminder Done so general Undo can revert it
-					undoable(
+					// #605: journal plain reminder Done (including created occurrence exception row) so Undo reverts cleanly
+					undoRef = undoable(
 						ownerId,
 						`Status "${info?.title ?? 'item'}"`,
 						[
@@ -626,20 +636,24 @@ export function act(
 						() => {
 							markSent();
 							const result = itemsRepo.patch(ownerId, target, { status: 'done', seenDate });
-							return { result };
+							return {
+								result,
+								created: result.id !== r.source_id ? [{ t: 'items' as const, id: result.id }] : [],
+							};
 						},
-					);
+					).undo;
 				}
 			} catch {
 				/* item gone meanwhile: the reminder is still marked handled */
 			}
+			return { reminder: null, undo: undoRef };
 		} else {
 			markSent();
 			// a repeating block's series status is every date's: Done from a reminder leaves it alone
 			if (r.source_type === 'planner_block')
 				db().prepare(`UPDATE blocks SET status = 'done', updated_at = ? WHERE id = ? AND rrule IS NULL AND calendar_id IN (SELECT id FROM calendars WHERE owner_id = ?)`).run(t, r.source_id, ownerId); // prettier-ignore
 		}
-		return null;
+		return { reminder: null };
 	}
 	const tz = (db().prepare(`SELECT timezone FROM users WHERE id = ?`).get(ownerId) as { timezone: string } | undefined)?.timezone ?? 'Asia/Kuala_Lumpur'; // prettier-ignore
 	const due =
@@ -649,7 +663,7 @@ export function act(
 	db()
 		.prepare(`UPDATE reminders SET rule_kind = 'absolute', rel_value = NULL, rel_unit = NULL, at_time = ?, due_at = ?, status = 'scheduled', attempts = 0, sent_at = NULL, seen_at = NULL, last_error = NULL, updated_at = ? WHERE id = ?`)
 		.run(due, due, t, id); // prettier-ignore
-	return toDTO(db().prepare(`SELECT * FROM reminders WHERE id = ?`).get(id) as Row);
+	return { reminder: toDTO(db().prepare(`SELECT * FROM reminders WHERE id = ?`).get(id) as Row) };
 }
 
 export const backlog = () =>
