@@ -286,12 +286,21 @@
 			padding: 0;
 			margin: 0;
 			break-after: page;
+			/* #598: one A4 landscape sheet = 210mm - 2x8mm page margin; the grid gets the rest, so a 7-day
+			   week with a few items cannot spill a second nearly blank page */
+			height: 194mm;
+			display: flex;
+			flex-direction: column;
+			overflow: hidden;
+			break-inside: avoid;
 		}
 		.sheet:last-of-type {
 			break-after: auto;
 		}
 		.grid {
-			grid-template-rows: auto auto 165mm;
+			flex: 1;
+			min-height: 0;
+			grid-template-rows: auto auto minmax(0, 1fr);
 		}
 	}
 </style>

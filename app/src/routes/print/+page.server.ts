@@ -17,7 +17,10 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	if (diffDays(from, last) >= MAX_DAYS) last = addDays(from, MAX_DAYS - 1);
 	const to = addDays(last, 1);
 	const cal = agenda(me, from, to, { maxDays: MAX_DAYS });
-	const blocks = cal.blocks.filter((b) => !b.theirs);
+	// #599: /week hides the blocks of hidden types; print must too (agenda() also feeds digest, widgets and
+	// the ICS feed, whose hidden-type rule is a separate decision)
+	const hidden = new Set(me.hiddenTypes ?? []);
+	const blocks = cal.blocks.filter((b) => !b.theirs && !hidden.has(b.itemType ?? b.type ?? 'None'));
 	const items = cal.items.filter((i) => !i.theirs);
 
 	// crop: earliest start / latest end over every block piece and timed item in the range (whole hours)
