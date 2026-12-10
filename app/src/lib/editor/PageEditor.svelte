@@ -376,8 +376,8 @@
 	};
 	function pressDown(e: PointerEvent) {
 		if (!editor || !editor.isEditable || e.pointerType === 'mouse') return;
-		// #592: long-pressing inside an embedded database board/view must not also start page block-selection
-		if ((e.target as HTMLElement | null)?.closest('.db, .board, [data-db-card]')) return;
+		// #592: long-pressing a database board card must not also start page block-selection (keep database block header long-press working)
+		if ((e.target as HTMLElement | null)?.closest('.board .card')) return;
 		const i = blockIndexAt(e.clientX, e.clientY);
 		if (i === null) return;
 		const ed = editor;
