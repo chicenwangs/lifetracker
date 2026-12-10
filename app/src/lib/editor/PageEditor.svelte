@@ -864,6 +864,25 @@
 	let typing = $state(false);
 	let blockMenu = $state(false);
 	let colourMenu = $state(false);
+	let toolsEl: HTMLDivElement | undefined = $state();
+	let toolsLeft = $state(false);
+	let toolsRight = $state(false);
+	function syncToolsScroll() {
+		if (!toolsEl) return;
+		toolsLeft = toolsEl.scrollLeft > 2;
+		toolsRight = toolsEl.scrollLeft + toolsEl.clientWidth < toolsEl.scrollWidth - 2;
+	}
+	$effect(() => {
+		if (!typing || !toolsEl) {
+			toolsLeft = false;
+			toolsRight = false;
+			return;
+		}
+		syncToolsScroll();
+		const ro = new ResizeObserver(syncToolsScroll);
+		ro.observe(toolsEl);
+		return () => ro.disconnect();
+	});
 	onMount(() => {
 		const dom = el?.querySelector('.pm');
 		const on = () => (typing = true);
@@ -885,6 +904,10 @@
 <div
 	class="tools"
 	class:typing
+	class:fade-l={toolsLeft}
+	class:fade-r={toolsRight}
+	bind:this={toolsEl}
+	onscroll={syncToolsScroll}
 	role="toolbar"
 	tabindex="-1"
 	aria-label="Formatting and block tools"
@@ -1390,8 +1413,18 @@
 			scrollbar-width: none;
 			background: var(--card);
 			border-top: 1.5px solid var(--rule);
-			/* #634: single scrollable row with subtle right-edge scroll affordance */
-			box-shadow: inset -16px 0 12px -12px color-mix(in srgb, var(--ink) 28%, transparent);
+		}
+		/* #634: dynamic edge shadows show only when more toolbar buttons exist in that scroll direction */
+		.tools.typing.fade-l {
+			box-shadow: inset 16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent);
+		}
+		.tools.typing.fade-r {
+			box-shadow: inset -16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent);
+		}
+		.tools.typing.fade-l.fade-r {
+			box-shadow:
+				inset 16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent),
+				inset -16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent);
 		}
 		.tools.typing::-webkit-scrollbar {
 			display: none;

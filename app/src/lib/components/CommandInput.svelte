@@ -255,7 +255,7 @@
 	.lg .ghost,
 	.lg .in {
 		font-size: 15px;
-		padding: 12px 16px;
+		padding: max(6px, calc(26px - 0.7em)) 16px;
 		min-height: 52px;
 		line-height: 1.4;
 	}
