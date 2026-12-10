@@ -168,7 +168,9 @@ describe('repeating planner blocks', () => {
 		});
 		const series = blocks.mustOwn(me, s.id);
 		expect(utcToLocal(series.startAt, TZ).date).toBe('2026-12-05');
-		const days = week('2026-12-01', '2026-12-14').map((b) => utcToLocal(b.startAt, TZ).date).sort();
+		const days = week('2026-12-01', '2026-12-14')
+			.map((b) => utcToLocal(b.startAt, TZ).date)
+			.sort();
 		expect(days[0]).toBe('2026-12-05');
 	});
 
@@ -188,13 +190,7 @@ describe('repeating planner blocks', () => {
 			scope: 'following',
 		});
 		const days = week('2026-12-07', '2026-12-14').map((b) => utcToLocal(b.startAt, TZ).date);
-		expect(days.sort()).toEqual([
-			'2026-12-07',
-			'2026-12-08',
-			'2026-12-09',
-			'2026-12-10',
-			'2026-12-11',
-		]);
+		expect(days.sort()).toEqual(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11']);
 	});
 
 	it('#566 review: a date deleted before the split stays gone when following moves earlier', () => {

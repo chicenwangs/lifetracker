@@ -83,13 +83,7 @@ describe('#596 this and following with an earlier date', () => {
 		const i = mk({ date: '2026-12-07', rrule: 'FREQ=DAILY;COUNT=5' });
 		items.patch(me, `${i.id}@2026-12-09`, { date: '2026-12-08', scope: 'following' });
 		const days = items.inRange(cal, '2026-12-07', '2026-12-14').map((r) => r.date);
-		expect(days.sort()).toEqual([
-			'2026-12-07',
-			'2026-12-08',
-			'2026-12-09',
-			'2026-12-10',
-			'2026-12-11',
-		]);
+		expect(days.sort()).toEqual(['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11']);
 	});
 });
 
