@@ -134,6 +134,7 @@
 			});
 			if (filtered) await onreload();
 		} catch (e) {
+			await onreload(); // #593: the POST may have landed with its reply lost: show what the server has
 			showError(e);
 		} finally {
 			adding = false;

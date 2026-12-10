@@ -842,7 +842,7 @@ export const Slash = Extension.create<{ items: (q: string) => SlashItem[] }>({
 							host = document.body.appendChild(document.createElement('div'));
 							host.dataset.slash = '';
 							sync(p);
-							// #578: Back on the phone closes the menu, not the page (same as the link menu)
+							// issue 578: Back on the phone closes the menu, not the page (same as the link menu)
 							comp = mount(SlashMenu, {
 								target: host,
 								props: {
