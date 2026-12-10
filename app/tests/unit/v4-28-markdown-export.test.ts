@@ -373,6 +373,11 @@ describe('v4.1.0 export fixes', () => {
 		const out = mdOf([{ type: 'codeBlock', content: [{ type: 'text', text: code }] }]);
 		expect(out.startsWith('````')).toBe(true);
 		expect(out).toContain(code);
+		const imported = importMarkdown(me, 'Fence.md', out, null);
+		const back = pages.get(me, imported.pageIds[0]!, false);
+		expect(content(back.doc)).toHaveLength(1);
+		expect(content(back.doc)[0]!.type).toBe('codeBlock');
+		expect(content(back.doc)[0]!.content?.[0]?.text).toBe(code);
 	});
 
 	it('#603 two paragraphs in one table cell stay two lines', () => {
@@ -386,6 +391,13 @@ describe('v4.1.0 export fixes', () => {
 			},
 		]);
 		expect(out).toContain('one<br>two');
+		const imported = importMarkdown(me, 'Table.md', out, null);
+		const back = pages.get(me, imported.pageIds[0]!, false);
+		const cell = content(back.doc).find((n) => n.type === 'table')?.content?.[1]?.content?.[0];
+		const text = (cell?.content?.[0]?.content ?? [])
+			.map((n) => (n.type === 'text' ? n.text : n.type === 'hardBreak' ? '<br>' : ''))
+			.join('');
+		expect(text).toBe('one<br>two');
 	});
 
 	it('#637 a paragraph starting with # stays a paragraph on re-import', () => {
