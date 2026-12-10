@@ -77,10 +77,11 @@
 		(() => {
 			const its = shown(data.cal.items).filter((i: ItemDTO) => i.time && i.date === data.day);
 			// #622: a repeating /both entry lists its item occurrence too; hide the linked block row for the
-			// days the item row is shown (Skip this one lives on the item row)
-			const itemBase = new Set(its.map((i: ItemDTO) => baseItemId(i.id)));
+			// same day AND time (a block at another hour is a real row). Skip this one lives on the item row.
+			const at = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+			const slots = new Set(its.map((i: ItemDTO) => `${baseItemId(i.id)}@${at(i.time as string)}`));
 			const bls = shown(data.cal.blocks).filter(
-				(b: BlockDTO) => !(b.rrule && b.itemId && itemBase.has(b.itemId)),
+				(b: BlockDTO) => !(b.rrule && b.itemId && slots.has(`${b.itemId}@${mins(b.startAt)}`)),
 			);
 			return [
 				...bls.map((b: BlockDTO) => ({ key: b.id, start: mins(b.startAt), end: mins(b.endAt), label: b.label, block: b })),

@@ -76,6 +76,7 @@ describe('undo journal', () => {
 	});
 
 	it('#571 a unique clash on restore is a clean 409, not a 500', () => {
+		const i = mk('older action'); // an older journal entry the next undo must still reach
 		const t = itemtypes.create(me, { name: 'Old', bg: '#123456', slug: 'reuse' });
 		undoable(me, 'Delete type', [{ t: 'item_types' as const, id: t.id }], () => ({
 			result: itemtypes.remove(me, t.id, null),
@@ -83,6 +84,9 @@ describe('undo journal', () => {
 		itemtypes.create(me, { name: 'New', bg: '#654321', slug: 'reuse' }); // takes the old slug
 		expect(() => undo(me)).toThrow(/Can't undo/);
 		expect(itemtypes.list(me).map((x) => x.name)).toContain('New'); // nothing was half-written
+		// review: the refused entry is retired, so Ctrl+Z reaches the older action instead of stuck forever
+		expect(undo(me).label).toBe('Add');
+		expect(items.getOwn(me, i.id)).toBeUndefined();
 	});
 
 	it('quick add /both = one undo removes item + block', () => {

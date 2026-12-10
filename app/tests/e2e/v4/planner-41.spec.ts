@@ -44,10 +44,13 @@ test('#622 a repeating /both entry is one row on Today', async ({ page }) => {
 	const d = await day(page);
 	const it = (await api(page, 'POST', '/api/items', { title: 'Both probe', date: d, time: '11:00', rrule: 'FREQ=DAILY' })).j.item.id as string; // prettier-ignore
 	const blk = (await api(page, 'POST', '/api/blocks', { itemId: it, startAt: `${d}T03:00:00Z`, endAt: `${d}T04:00:00Z`, rrule: 'FREQ=DAILY' })).j.block.id as string; // prettier-ignore
+	// review: a block linked to the same item at another hour is a real row, not a duplicate
+	const blk2 = (await api(page, 'POST', '/api/blocks', { itemId: it, startAt: `${d}T05:00:00Z`, endAt: `${d}T06:00:00Z`, rrule: 'FREQ=DAILY' })).j.block.id as string; // prettier-ignore
 	try {
 		await page.goto('/today');
-		await expect(page.getByRole('group', { name: 'Both probe' })).toHaveCount(1);
+		await expect(page.getByRole('group', { name: 'Both probe' })).toHaveCount(2);
 	} finally {
+		await api(page, 'DELETE', `/api/blocks/${blk2}?scope=all`);
 		await api(page, 'DELETE', `/api/blocks/${blk}?scope=all`);
 		await api(page, 'DELETE', `/api/items/${it}`);
 	}

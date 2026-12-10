@@ -410,13 +410,14 @@ export function completionReminderIds(ownerId: string, sourceId: string): string
 	return rows.map((r) => r.id);
 }
 
-/** cancel reminders by id (the caller's undo entry captures them first); a row already gone is skipped */
+/** cancel reminders by id (the caller's undo entry captures them first); a row already gone is skipped.
+ *  seen_at marks it as handled so a recalc never schedules it again (#635 review). */
 export function cancelIds(ownerId: string, ids: string[], now = Date.now()): void {
 	const t = nowUtcIso(now);
 	const st = db().prepare(
-		`UPDATE reminders SET status = 'cancelled', updated_at = ? WHERE id = ? AND owner_id = ?`,
+		`UPDATE reminders SET status = 'cancelled', seen_at = COALESCE(seen_at, ?), updated_at = ? WHERE id = ? AND owner_id = ?`,
 	);
-	for (const id of ids) st.run(t, id, ownerId);
+	for (const id of ids) st.run(t, t, id, ownerId);
 }
 
 /** After a reminder on a repeating item fires (#72, #261), schedule the next occurrence if one exists. */
