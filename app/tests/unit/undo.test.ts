@@ -5,6 +5,8 @@ import * as usersRepo from '../../src/lib/server/repo/users';
 import * as items from '../../src/lib/server/repo/items';
 import * as itemtypes from '../../src/lib/server/repo/itemtypes';
 import * as blocks from '../../src/lib/server/repo/blocks';
+import * as pages from '../../src/lib/server/repo/pages';
+import * as shares from '../../src/lib/server/repo/shares';
 import { undo, undoable } from '../../src/lib/server/undo';
 import { quickAdd } from '../../src/lib/server/quickadd-server';
 
@@ -122,4 +124,30 @@ describe('undo journal', () => {
 		expect(items.getOwn(me, copy.id)).toBeUndefined();
 		expect(items.getOwn(me, src.id)).toBeDefined();
 	}); // prettier-ignore
+
+	it('hardening: refused entry retires so older undo entries remain reachable', () => {
+		const other = usersRepo.createWithCalendar({
+			username: 'neina',
+			displayName: 'N',
+			passwordHash: 'x',
+			role: 'member',
+		}).id;
+		const p = pages.create(me, { parentId: null, title: 'SharedPage' });
+		const list = shares.put('page', me, p.id, { username: 'neina', permission: 'edit' });
+		// other creates an own older entry first
+		const ownItem = undoable(other, 'Add own', [], () => {
+			const r = items.create(other, items.itemCreateSchema.parse({ title: 'Own item', date: '2026-11-13' }));
+			return { result: r, created: [{ t: 'items', id: r.id }] };
+		}).result;
+		// other edits the shared page's icon (journaled for other)
+		undoable(other, 'Icon', [{ t: 'pages', id: p.id }], () => ({
+			result: pages.update(me, p.id, { icon: '⭐' }, other),
+		}));
+		// owner removes share -> first undo is refused and retired, second undo reaches own older item
+		shares.revoke('page', me, p.id, list[0]!.id);
+		expect(() => undo(other)).toThrow(/Not found/);
+		expect(pages.get(me, p.id, false).icon).toBe('⭐');
+		expect(undo(other).label).toBe('Add own');
+		expect(items.getOwn(other, ownItem.id)).toBeUndefined();
+	});
 });

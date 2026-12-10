@@ -105,19 +105,26 @@ export function undo(userId: string, id?: string): { label: string } {
 			for (const r of rows) {
 				const cur = get(r.t, r.id);
 				const ref = cur ?? r.before;
-				if (r.t === 'pages' && ref?.owner_id !== userId) {
-					need('page', userId, r.id, 'edit');
-				} else if (r.t === 'reminders' && ref?.owner_id !== userId) {
-					if (ref?.source_type === 'page_todo' && typeof ref.source_id === 'string')
-						need('page', userId, ref.source_id, 'edit');
-					else throw new ApiFail(404, 'not_found', 'Not found');
-				} else if (r.t === 'attachment_refs' && ref?.owner_id !== userId) {
-					if ((ref?.ref_type === 'page_cover' || ref?.ref_type === 'page_block') && typeof ref.ref_id === 'string')
-						need('page', userId, ref.ref_id, 'edit');
-					else throw new ApiFail(404, 'not_found', 'Not found');
+				try {
+					if (r.t === 'pages' && ref?.owner_id !== userId) {
+						need('page', userId, r.id, 'edit');
+					} else if (r.t === 'reminders' && ref?.owner_id !== userId) {
+						if (ref?.source_type === 'page_todo' && typeof ref.source_id === 'string')
+							need('page', userId, ref.source_id, 'edit');
+						else throw new ApiFail(404, 'not_found', 'Not found');
+					} else if (r.t === 'attachment_refs' && ref?.owner_id !== userId) {
+						if ((ref?.ref_type === 'page_cover' || ref?.ref_type === 'page_block') && typeof ref.ref_id === 'string')
+							need('page', userId, ref.ref_id, 'edit');
+						else throw new ApiFail(404, 'not_found', 'Not found');
+					}
+				} catch (e) {
+					stuck = a.id;
+					throw e;
 				}
-				if (comparable(r.t, cur ?? null) !== comparable(r.t, r.after))
+				if (comparable(r.t, cur ?? null) !== comparable(r.t, r.after)) {
+					stuck = a.id;
 					throw new ApiFail(409, 'cant_undo', `Can't undo safely: "${a.label}" was changed since.`);
+				}
 			}
 			// parents before children on re-insert (a step needs its item), children first on delete
 			const order = (t: Table) => TABLES.indexOf(t);

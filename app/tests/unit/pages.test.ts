@@ -6,6 +6,7 @@ import * as usersRepo from '../../src/lib/server/repo/users';
 import * as pages from '../../src/lib/server/repo/pages';
 import * as dbs from '../../src/lib/server/repo/databases';
 import * as keep from '../../src/lib/server/repo/keep';
+import * as shares from '../../src/lib/server/repo/shares';
 import { search } from '../../src/lib/server/search';
 import { undo, undoable } from '../../src/lib/server/undo';
 
@@ -263,5 +264,12 @@ describe('Pages', () => {
 				.sort(),
 		).toEqual([a.id, n.id].sort());
 		expect(search(me, '"* OR NEAR(')).toEqual([]);
+	});
+
+	it('hardening: shared edit returns caller access', () => {
+		const a = page('Shared');
+		shares.put('page', me, a.id, { username: 'neina', permission: 'edit' });
+		const updated = pages.update(me, a.id, { title: 'Edited' }, other);
+		expect(updated.access).toBe('edit');
 	});
 });
