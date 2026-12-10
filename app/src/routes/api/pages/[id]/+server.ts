@@ -28,12 +28,16 @@ export const PATCH = api(async (e) => {
 		page = r.page;
 		undo = r.undo;
 	} else if (p.title !== undefined && p.doc === undefined && p.icon === undefined) {
-		// #575: a finished page rename is one undo entry over the pages row
+		// #575: a finished page rename is one undo entry over the pages row (coalesced per edit session)
 		const oldTitle = pages.get(owner, id, false).title || 'Untitled';
 		if (oldTitle !== (p.title || 'Untitled')) {
-			const r = undoable(u.id, `Rename "${oldTitle}"`, [{ t: 'pages', id, cols: ['title'] }], () => ({
-				result: pages.update(owner, id, p, u.id),
-			}));
+			const r = undoable(
+				u.id,
+				`Rename "${oldTitle}"`,
+				[{ t: 'pages', id, cols: ['title'] }],
+				() => ({ result: pages.update(owner, id, p, u.id) }),
+				{ coalesceKey: p.editSession ? `title:${id}:${p.editSession}` : undefined },
+			);
 			page = r.result;
 			undo = r.undo;
 		} else {

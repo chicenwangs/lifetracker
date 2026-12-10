@@ -1,7 +1,7 @@
 <!-- One page: breadcrumbs, title, ⋯ menu (pin, move, export markdown, archive, delete, copy link), "Archived · Restore" bar, editor. -->
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { backCloses } from '$lib/client/layers';
+	import { backCloses, leave } from '$lib/client/layers';
 	import { modal } from '$lib/client/modal';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { askConfirm } from '$lib/client/dialog.svelte';
@@ -20,6 +20,7 @@
 	import { isPhone } from '$lib/client/phone';
 	import { isApp } from '$lib/client/native';
 	import { DEFAULT_TZ } from '$lib/time';
+	import { uid } from '$lib/client/uid';
 	import type { PageDTO, PageNode, BacklinkDTO, UndoRef } from '$lib/types';
 
 	let { data } = $props();
@@ -71,26 +72,39 @@
 	// new page opened: take its title; a reload of the same page keeps what is being typed
 	let tt: ReturnType<typeof setTimeout> | null = null;
 	let titleDirty = false;
+	let titleEditId: string | null = null;
+	let pendingEditId: string | null = null;
+	let serverTitle = '';
 	let leaving = false;
 	let shownId = '';
 	let titleEl: HTMLInputElement | undefined = $state();
 	// card 26 C7: the starter hint shows once, right after creation; consumed so a reload or later visit drops it
 	let starterHint = $state(false);
 	$effect.pre(() => {
-		if (pg.id === shownId) return;
-		shownId = pg.id;
-		title = pg.title;
-		saveState = 'idle';
-		titleDirty = false;
-		leaving = false;
-		if (tt) {
-			clearTimeout(tt);
-			tt = null;
+		if (pg.id !== shownId) {
+			shownId = pg.id;
+			serverTitle = pg.title;
+			title = pg.title;
+			saveState = 'idle';
+			titleDirty = false;
+			titleEditId = null;
+			pendingEditId = null;
+			leaving = false;
+			if (tt) {
+				clearTimeout(tt);
+				tt = null;
+			}
+			blOpen = backlinks.length > 0 && backlinks.length <= 5;
+			starterHint = takeStarterHint(pg.id);
+			// #545: a page just created from the New page button opens with the title focused
+			if (takeFocusTitle(pg.id)) void tick().then(() => titleEl?.focus());
+			return;
 		}
-		blOpen = backlinks.length > 0 && backlinks.length <= 5;
-		starterHint = takeStarterHint(pg.id);
-		// #545: a page just created from the New page button opens with the title focused
-		if (takeFocusTitle(pg.id)) void tick().then(() => titleEl?.focus());
+		// #575: reflect external / undo title changes when the user is not mid-edit
+		if (pg.title !== serverTitle) {
+			serverTitle = pg.title;
+			if (!titleDirty) title = pg.title;
+		}
 	});
 
 	const rec = $derived(data.record);
@@ -109,6 +123,7 @@
 	let titleChain: Promise<boolean> = Promise.resolve(true);
 	function onTitle() {
 		titleDirty = true;
+		pendingEditId = titleEditId ??= uid();
 		saveState = 'saving';
 		if (tt) clearTimeout(tt);
 		tt = setTimeout(() => {
@@ -129,8 +144,14 @@
 			const flushing = editor?.dirty() === true;
 			if ((await editor?.flush()) === false) return false;
 			const rev = editor?.getRevision() ?? pg.revision;
-			const r = await patch<{ page: PageDTO }>(`/api/pages/${pg.id}`, { title, revision: rev });
+			const editSession = pendingEditId ?? undefined;
+			const r = await patch<{ page: PageDTO }>(`/api/pages/${pg.id}`, {
+				title,
+				revision: rev,
+				...(editSession ? { editSession } : {}),
+			});
 			editor?.setRevision(r.page.revision);
+			serverTitle = r.page.title;
 			titleDirty = false;
 			saveState = 'saved';
 			// the flush already refreshed through onsaved; a title-only save is what still needs its own load
@@ -166,9 +187,16 @@
 		const popDelta = nav.type === 'popstate' ? (nav.delta ?? -1) : null;
 		const proceed = async () => {
 			leaving = true;
-			if (popDelta !== null) history.go(popDelta);
-			else if (dest) await goto(dest.pathname + dest.search + dest.hash);
-			else history.back();
+			if (popDelta !== null) {
+				await new Promise((r) => setTimeout(r, 20));
+				history.go(popDelta);
+			} else if (dest) {
+				leave();
+				await goto(dest.pathname + dest.search + dest.hash);
+			} else {
+				await new Promise((r) => setTimeout(r, 20));
+				history.back();
+			}
 		};
 		void (async () => {
 			if (saveState !== 'failed' && saveState !== 'conflict') {
@@ -468,10 +496,12 @@
 	async function moveTo(parentId: string | null) {
 		moving = false;
 		try {
-			await post(`/api/pages/${pg.id}/move`, { parentId });
+			const r = await post<{ ok: true; undo: UndoRef }>(`/api/pages/${pg.id}/move`, { parentId });
 			await invalidateAll();
 			const dest = tree.find((n) => n.id === parentId)?.title;
-			showToast(parentId ? `Moved to "${dest || 'Untitled'}"` : 'Moved to top level');
+			showToast(parentId ? `Moved to "${dest || 'Untitled'}"` : 'Moved to top level', {
+				undo: async () => void ((await undoLast(r.undo.id)) && (await invalidateAll())),
+			});
 		} catch (e) {
 			showError(e);
 		}
@@ -480,11 +510,18 @@
 		menu = false;
 		const sibs = tree.filter((n) => n.parentId === pg.parentId);
 		const i = sibs.findIndex((n) => n.id === pg.id);
+		if (dir === -1 && i <= 0) return;
+		if (dir === 1 && (i < 0 || i >= sibs.length - 1)) return;
 		const before = dir === -1 ? sibs[i - 1]?.id : sibs[i + 2]?.id;
-		if (dir === -1 && !before) return;
 		try {
-			await post(`/api/pages/${pg.id}/move`, { parentId: pg.parentId, before: before ?? null });
+			const r = await post<{ ok: true; undo: UndoRef }>(`/api/pages/${pg.id}/move`, {
+				parentId: pg.parentId,
+				before: before ?? null,
+			});
 			await invalidateAll();
+			showToast(dir === -1 ? 'Moved up' : 'Moved down', {
+				undo: async () => void ((await undoLast(r.undo.id)) && (await invalidateAll())),
+			});
 		} catch (e) {
 			showError(e);
 		}
@@ -782,6 +819,8 @@
 				readonly={pg.access === 'view'}
 				bind:this={titleEl}
 				bind:value={title}
+				onfocus={() => (titleEditId = uid())}
+				onblur={() => (titleEditId = null)}
 				oninput={onTitle}
 				onkeydown={(e) => {
 					// #545: Enter / Down from the title goes into the editor

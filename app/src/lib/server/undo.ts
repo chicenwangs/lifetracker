@@ -6,6 +6,8 @@
 import { handle } from './db';
 import { ApiFail } from './http';
 import { newId } from './crypto';
+import * as fts from './search';
+import { reindex as reindexPage } from './repo/pages';
 import { isoPlus, nowUtcIso } from '$lib/time';
 
 /** tables the journal may touch. Never sessions, users, grants, share codes. Append-only. Restore runs in this
@@ -23,6 +25,8 @@ interface Snap extends Target {
 	before: Row | null;
 	/** the row right after the action; null = it did not exist */
 	after: Row | null;
+	/** #575: optional edit-session key so repeated saves in one focus session coalesce into one undo entry */
+	key?: string;
 }
 export interface UndoRef {
 	id: string;
@@ -43,14 +47,55 @@ export function undoable<T>(
 	label: string,
 	targets: Target[],
 	fn: () => { result: T; created?: Target[] },
+	opts?: { coalesceKey?: string },
 ): { result: T; undo: UndoRef } {
 	return db().transaction(() => {
+		const now = nowUtcIso();
+		const key = opts?.coalesceKey;
+		if (key) {
+			const prev = db()
+				.prepare(
+					`SELECT id, label, rows FROM undo_actions WHERE user_id = ? AND undone_at IS NULL AND expires_at > ?
+					 ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+				)
+				.get(userId, now) as { id: string; label: string; rows: string } | undefined;
+			if (prev) {
+				const prevRows = JSON.parse(prev.rows) as Snap[];
+				const same =
+					prevRows.length === targets.length &&
+					prevRows.every(
+						(s, i) =>
+							s.key === key &&
+							s.t === targets[i]?.t &&
+							s.id === targets[i]?.id &&
+							JSON.stringify(s.cols ?? null) === JSON.stringify(targets[i]?.cols ?? null),
+					);
+				if (same) {
+					const { result } = fn();
+					const updated: Snap[] = prevRows.map((s) => ({ ...s, after: get(s.t, s.id) ?? null }));
+					const noop = updated.every(
+						(s) => comparable(s.t, s.before, s.cols) === comparable(s.t, s.after, s.cols),
+					);
+					if (noop) {
+						db().prepare(`UPDATE undo_actions SET undone_at = ? WHERE id = ?`).run(now, prev.id);
+					} else {
+						db()
+							.prepare(`UPDATE undo_actions SET rows = ?, created_at = ?, expires_at = ? WHERE id = ?`)
+							.run(JSON.stringify(updated), now, isoPlus(now, EXPIRES_MS), prev.id);
+					}
+					return { result, undo: { id: prev.id, label: prev.label } };
+				}
+			}
+		}
 		const before = new Map(targets.map((x) => [`${x.t}:${x.id}`, { ...x, before: get(x.t, x.id) ?? null }]));
 		const { result, created = [] } = fn();
 		for (const x of created) if (!before.has(`${x.t}:${x.id}`)) before.set(`${x.t}:${x.id}`, { ...x, before: null });
-		const rows: Snap[] = [...before.values()].map((s) => ({ ...s, after: get(s.t, s.id) ?? null }));
+		const rows: Snap[] = [...before.values()].map((s) => ({
+			...s,
+			after: get(s.t, s.id) ?? null,
+			...(key ? { key } : {}),
+		}));
 		const id = newId('und');
-		const now = nowUtcIso();
 		db()
 			.prepare(`INSERT INTO undo_actions (id, user_id, label, rows, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`)
 			.run(id, userId, label, JSON.stringify(rows), now, isoPlus(now, EXPIRES_MS));
@@ -133,6 +178,12 @@ export function undo(userId: string, id?: string): { label: string } {
 						const all = Object.keys(values);
 						db().prepare(`INSERT INTO ${r.t} (${all.map((c) => `"${c}"`).join(', ')}) VALUES (${all.map((c) => `@${c}`).join(', ')})`).run(values);
 					}
+				}
+				// #575: keep FTS search index aligned after restoring or removing a page row
+				for (const r of rows) {
+					if (r.t !== 'pages') continue;
+					if (!r.before) fts.unindex('page', r.id);
+					else reindexPage(String(r.before.owner_id), r.id);
 				}
 			} catch (e) {
 				// #571: a unique key taken since (a type re-made with the old slug) = a clean refusal, not a 500
