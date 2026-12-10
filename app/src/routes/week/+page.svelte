@@ -19,6 +19,8 @@
 	import OverlapToggle from '$lib/components/OverlapToggle.svelte';
 	import { del } from '$lib/client/api';
 	import { blockScope, removeBlock, removeItem } from '$lib/client/remove';
+	import { undoLast } from '$lib/client/undo.svelte';
+	import type { UndoRef } from '$lib/types';
 	import type { QAParse } from '$lib/quickadd';
 	import { patch, post } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
@@ -145,32 +147,30 @@
 		const b = data.cal.blocks.find((x) => x.id === id);
 		if (!b) return;
 		try {
-			// block first: if it fails nothing changed; if the item create fails, put the block back
-			const { batch } = await del<{ batch?: string }>(`/api/blocks/${id}`);
-			let made: string | null = null;
+			// block first: if it fails nothing changed; if the item create fails, undo the block change
+			const blockDel = await del<{ batch?: string; undo?: UndoRef }>(`/api/blocks/${id}`);
+			let itemUndo: UndoRef | undefined;
 			if (!b.itemId) {
 				try {
-					const r = await post<{ item: { id: string } }>('/api/items', {
+					const r = await post<{ item: { id: string }; undo?: UndoRef }>('/api/items', {
 						title: b.label,
 						type: b.type,
 						date: utcToLocal(b.startAt, tz).date,
 					});
-					made = r.item.id;
+					itemUndo = r.undo;
 				} catch (e) {
-					if (batch) await post(`/api/trash/${batch}/restore`).catch(() => {});
+					if (blockDel.undo) await undoLast(blockDel.undo.id);
 					await refresh();
 					throw e;
 				}
 			}
 			await refresh();
+			// #565: both actions are journaled; undo the newer one first (item create), then the block change
 			showToast(`Moved "${b.label}" to Not scheduled`, {
 				undo: async () => {
-					try {
-						if (batch) await post(`/api/trash/${batch}/restore`);
-						if (made) await del(`/api/items/${made}`);
-					} catch (e) {
-						showError(e);
-					}
+					// review: if the first undo fails, stop - restoring the block as well would leave both
+					if (itemUndo && !(await undoLast(itemUndo.id))) return void (await refresh());
+					if (blockDel.undo) await undoLast(blockDel.undo.id);
 					await refresh();
 				},
 			});

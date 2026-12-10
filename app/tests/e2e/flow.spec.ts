@@ -363,6 +363,47 @@ test('week drag box: same commands, typed time moves the selection', async () =>
 	await expect(page.locator('.fc-timegrid-slot-lane[data-time="23:00:00"]')).toHaveCount(1);
 });
 
+// #565: dragging one date of a repeating block to Not scheduled must be undoable from its toast
+test('week: unscheduling a repeating block occurrence is undoable', async () => {
+	const d = await today();
+	const made = await api('POST', '/api/blocks', {
+		label: 'e2e repeat unsch',
+		startAt: utc(d, '13:00'),
+		endAt: utc(d, '14:00'),
+		rrule: 'FREQ=DAILY',
+	});
+	const series = (made.j as { block: { id: string } }).block.id;
+	try {
+		await page.goto('/week');
+		const ev = page.locator('.lt-blk', { hasText: 'e2e repeat unsch' }).first();
+		await ev.scrollIntoViewIfNeeded();
+		const eb = (await ev.boundingBox())!;
+		const notsch = page.getByRole('region', { name: 'Not scheduled' });
+		const nb = (await notsch.boundingBox())!;
+		await page.mouse.move(eb.x + 30, eb.y + 8);
+		await page.mouse.down();
+		await page.mouse.move(eb.x + 60, eb.y + 40, { steps: 5 });
+		await page.mouse.move(nb.x + nb.width / 2, nb.y + 30, { steps: 12 });
+		await page.mouse.up();
+		// the date left the grid, an all-day item took its place
+		const state = async () => {
+			const r = await api('GET', `/api/calendar?from=${d}&to=${plusDay(d, 1)}`);
+			const j = r.j as { items: { title: string }[]; blocks: { label: string; startAt: string }[] };
+			return [
+				j.blocks.some((b) => b.label === 'e2e repeat unsch' && b.startAt === utc(d, '13:00')),
+				j.items.some((i) => i.title === 'e2e repeat unsch'),
+			];
+		};
+		await expect.poll(state).toEqual([false, true]);
+		await expect(notsch.locator('.row', { hasText: 'e2e repeat unsch' })).toBeVisible();
+		// Undo puts the occurrence back and removes the item
+		await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+		await expect.poll(state).toEqual([true, false]);
+	} finally {
+		await api('DELETE', `/api/blocks/${series}?scope=all`);
+	}
+});
+
 test('item opens as centre peek: blur, rename in place, notes, linked block, hover X', async () => {
 	const d = await today();
 	await page.goto(`/?d=${d}`);
