@@ -376,6 +376,8 @@
 	};
 	function pressDown(e: PointerEvent) {
 		if (!editor || !editor.isEditable || e.pointerType === 'mouse') return;
+		// #592: long-pressing inside an embedded database board/view must not also start page block-selection
+		if ((e.target as HTMLElement | null)?.closest('.db, .board, [data-db-card]')) return;
 		const i = blockIndexAt(e.clientX, e.clientY);
 		if (i === null) return;
 		const ed = editor;
@@ -1484,6 +1486,7 @@
 	}
 	.doc :global(table) {
 		border-collapse: collapse;
+		table-layout: fixed;
 		width: 100%;
 		margin: 8px 0;
 		font-size: 14px;
@@ -1495,6 +1498,7 @@
 		min-width: 60px;
 		vertical-align: top;
 		text-align: left;
+		overflow-wrap: anywhere;
 	}
 	.doc :global(th) {
 		background: var(--ground);

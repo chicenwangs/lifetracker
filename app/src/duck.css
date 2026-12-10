@@ -263,6 +263,11 @@
 }
 
 /* ---------- header: a yellow band with a wavy edge (Wave.svelte) ---------- */
+/* #544: high-contrast Duck Pond mobile "+" button */
+:root[data-look='duck'] .mobbar .add {
+	background: var(--accent);
+	color: var(--card);
+}
 :root[data-look='duck'] .hdr {
 	background: var(--header-bg);
 	color: var(--header-ink);

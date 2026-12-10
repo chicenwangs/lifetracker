@@ -410,6 +410,22 @@
 		justify-content: flex-end;
 		align-items: center;
 	}
+	/* #614: keep header on one row on narrow desktop windows (e.g. 720px) while keeping Search text */
+	@media (min-width: 700px) and (max-width: 960px) {
+		.hdr {
+			gap: 10px;
+			padding: 8px 12px;
+			flex-wrap: nowrap;
+		}
+		nav a {
+			padding: 6px 10px;
+			font-size: 13px;
+		}
+		.right {
+			flex: 1 1 auto;
+			gap: 6px;
+		}
+	}
 	.acct {
 		position: relative;
 	}
