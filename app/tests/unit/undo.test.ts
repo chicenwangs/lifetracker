@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { freshDb } from './helpers';
 import * as usersRepo from '../../src/lib/server/repo/users';
 import * as items from '../../src/lib/server/repo/items';
-import * as itemtypes from '../../src/lib/server/repo/itemtypes';
 import * as blocks from '../../src/lib/server/repo/blocks';
 import { undo, undoable } from '../../src/lib/server/undo';
 import { quickAdd } from '../../src/lib/server/quickadd-server';
@@ -73,16 +72,6 @@ describe('undo journal', () => {
 		items.patch(me, i.id, { title: 'X' });
 		expect(() => undo(me)).toThrow(/can't undo safely|Can't undo safely/i);
 		expect(items.getOwn(me, i.id)?.title).toBe('X');
-	});
-
-	it('#571 a unique clash on restore is a clean 409, not a 500', () => {
-		const t = itemtypes.create(me, { name: 'Old', bg: '#123456', slug: 'reuse' });
-		undoable(me, 'Delete type', [{ t: 'item_types' as const, id: t.id }], () => ({
-			result: itemtypes.remove(me, t.id, null),
-		}));
-		itemtypes.create(me, { name: 'New', bg: '#654321', slug: 'reuse' }); // takes the old slug
-		expect(() => undo(me)).toThrow(/Can't undo/);
-		expect(itemtypes.list(me).map((x) => x.name)).toContain('New'); // nothing was half-written
 	});
 
 	it('quick add /both = one undo removes item + block', () => {

@@ -186,14 +186,6 @@
 		live = null;
 		weekCal?.clearSlot();
 	}
-	/** #624: an empty-box blur closes only if no new slot opened meanwhile (mousedown on the grid blurs the
-	 *  old command box before the next slot exists; closing then tore the popover down under its own data) */
-	function closeSlotIfStale() {
-		const key = slot?.key;
-		setTimeout(() => {
-			if (slot?.key === key) closeSlot();
-		}, 250);
-	}
 	// typed day/time moves the grid selection live (only within the shown week)
 	let live = $state<{ date: string; start: number; end: number; thin: boolean } | null>(null);
 	function onSlotParsed(p: QAParse) {
@@ -206,14 +198,11 @@
 		if (p.date >= data.from && p.date < data.to) weekCal.showSlot(p.date, p.startMinutes, end);
 		else weekCal.clearSlot();
 	}
-	// #624: the stale blur of the previous slot can null `slot` while the header still renders it
-	const fmtSlot = (s: { date: string; start: number; end: number; thin?: boolean } | null) =>
-		!s
-			? ''
-			: `${prettyDate(s.date).split(' ').slice(0, 3).join(' ')} · ${hhmm(s.start)}` +
-				(s.thin
-					? ' · calendar item'
-					: ` – ${s.end === 1440 ? '24:00' : hhmm(s.end)}${s.end > 1440 ? ' (+1 day)' : ''}`);
+	const fmtSlot = (s: { date: string; start: number; end: number; thin?: boolean }) =>
+		`${prettyDate(s.date).split(' ').slice(0, 3).join(' ')} · ${hhmm(s.start)}` +
+		(s.thin
+			? ' · calendar item'
+			: ` – ${s.end === 1440 ? '24:00' : hhmm(s.end)}${s.end > 1440 ? ' (+1 day)' : ''}`);
 
 	$effect(() => {
 		void calendarBus.version;
@@ -408,8 +397,8 @@
 	<div
 		class="slotpop card"
 		use:backCloses={closeSlot}
-		style:left="{slot?.x ?? 0}px"
-		style:top="{slot?.y ?? 0}px"
+		style:left="{slot.x}px"
+		style:top="{slot.y}px"
 		role="dialog"
 		tabindex="-1"
 		aria-label="New entry"
@@ -425,7 +414,6 @@
 				start={slot.start}
 				end={slot.end}
 				onparsed={onSlotParsed}
-				onleave={closeSlotIfStale}
 				ondone={() => {
 					closeSlot();
 					refresh();

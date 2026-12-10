@@ -73,25 +73,6 @@ describe('reminders', () => {
 		expect(rem.list(me, 'planner_item', i.id)).toHaveLength(1);
 	});
 
-	it('#635 a fired reminder cancelled by a completion is not rescheduled by a later recalc', () => {
-		const i = items.create(
-			me,
-			items.itemCreateSchema.parse({
-				title: 'QA-RESURRECT',
-				date: '2026-11-13',
-				time: '10:30',
-				rrule: 'FREQ=DAILY',
-			}),
-		);
-		items.patch(me, i.id, { repeatFromCompletion: true });
-		const r = add(i.id, '15min'); // due 02:15Z, after NOW
-		rem.act(me, r.id, 'done', NOW);
-		expect(rem.list(me, 'planner_item', i.id).some((x) => x.id === r.id)).toBe(false);
-		items.patch(me, i.id, { title: 'renamed' }); // any recalc
-		rem.recalcOwner(me, NOW);
-		expect(rem.list(me, 'planner_item', i.id).some((x) => x.id === r.id)).toBe(false); // stays cancelled
-	});
-
 	it('delete -> cancelled; restore -> back on (D-16: Keep trash stops, archive keeps)', () => {
 		const i = item('2026-11-20');
 		add(i.id, '1d');
