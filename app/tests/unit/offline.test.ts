@@ -98,9 +98,11 @@ describe('sign-out wipe', () => {
 	});
 	it('wipes once the next page loads signed out', () => {
 		add();
+		localStorage.setItem('lt-search-recent', '["secret"]');
 		markSignOut();
 		settleSignOut(false);
 		expect(queued()).toBe(0);
+		expect(localStorage.getItem('lt-search-recent')).toBeNull();
 	});
 });
 

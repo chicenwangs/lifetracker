@@ -103,8 +103,19 @@ export function undo(userId: string, id?: string): { label: string } {
 			if (!a) throw new ApiFail(404, 'nothing_to_undo', 'Nothing to undo.');
 			const rows = JSON.parse(a.rows) as Snap[];
 			for (const r of rows) {
-				if (r.t === 'pages') need('page', userId, r.id, 'edit');
 				const cur = get(r.t, r.id);
+				const ref = cur ?? r.before;
+				if (r.t === 'pages' && ref?.owner_id !== userId) {
+					need('page', userId, r.id, 'edit');
+				} else if (r.t === 'reminders' && ref?.owner_id !== userId) {
+					if (ref?.source_type === 'page_todo' && typeof ref.source_id === 'string')
+						need('page', userId, ref.source_id, 'edit');
+					else throw new ApiFail(404, 'not_found', 'Not found');
+				} else if (r.t === 'attachment_refs' && ref?.owner_id !== userId) {
+					if ((ref?.ref_type === 'page_cover' || ref?.ref_type === 'page_block') && typeof ref.ref_id === 'string')
+						need('page', userId, ref.ref_id, 'edit');
+					else throw new ApiFail(404, 'not_found', 'Not found');
+				}
 				if (comparable(r.t, cur ?? null) !== comparable(r.t, r.after))
 					throw new ApiFail(409, 'cant_undo', `Can't undo safely: "${a.label}" was changed since.`);
 			}
