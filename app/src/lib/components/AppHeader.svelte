@@ -410,20 +410,45 @@
 		justify-content: flex-end;
 		align-items: center;
 	}
-	/* #614: keep header on one row on narrow desktop windows (e.g. 720px) while keeping Search text */
-	@media (min-width: 700px) and (max-width: 960px) {
+	/* #614: keep header on one row across narrow desktop widths (700–1040+ px) by ellipsizing pinned pages */
+	@media (min-width: 700px) and (max-width: 1120px) {
 		.hdr {
-			gap: 10px;
+			gap: 8px;
 			padding: 8px 12px;
 			flex-wrap: nowrap;
+		}
+		nav {
+			flex: 0 1 auto;
+			min-width: 0;
+			flex-wrap: nowrap;
+			overflow: hidden;
 		}
 		nav a {
 			padding: 6px 10px;
 			font-size: 13px;
+			flex: 0 0 auto;
+			white-space: nowrap;
+		}
+		nav a.pin {
+			flex: 0 1 auto;
+			min-width: 0;
+			padding: 6px 8px;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+		nav .sep {
+			flex: 0 0 auto;
 		}
 		.right {
-			flex: 1 1 auto;
+			flex: 0 0 auto;
+			margin-left: auto;
 			gap: 6px;
+		}
+	}
+	@media (min-width: 700px) and (max-width: 840px) {
+		.search kbd {
+			display: none;
 		}
 	}
 	.acct {

@@ -733,6 +733,14 @@
 	/** #545: the title's Enter / Down moves into the editor */
 	export const focus = () => editor?.commands.focus('start');
 
+	/** #611: keep table-layout:fixed while giving wide tables a readable per-column minimum inside .tableWrapper */
+	function syncTables() {
+		if (!el) return;
+		for (const t of el.querySelectorAll<HTMLTableElement>('table')) {
+			const cols = t.querySelector('tr')?.children.length ?? 0;
+			t.style.minWidth = cols > 1 ? `${cols * 80}px` : '';
+		}
+	}
 	onMount(() => {
 		revision = page.revision;
 		const ed = new Editor({
@@ -762,7 +770,11 @@
 			content: (page.doc.content.length ? page.doc : { type: 'doc', content: [{ type: 'paragraph' }] }) as Content,
 			editable: page.access !== 'view',
 			editorProps: { attributes: { 'aria-label': 'Page content', class: 'pm' } },
-			onUpdate: changed,
+			onCreate: () => requestAnimationFrame(syncTables),
+			onUpdate: () => {
+				syncTables();
+				changed();
+			},
 			onTransaction: ({ editor: e }) => {
 				inTable = e.isActive('table');
 				inCallout = e.isActive('callout');
@@ -1483,6 +1495,11 @@
 		pointer-events: none;
 		float: left;
 		height: 0;
+	}
+	.doc :global(.tableWrapper) {
+		overflow-x: auto;
+		max-width: 100%;
+		-webkit-overflow-scrolling: touch;
 	}
 	.doc :global(table) {
 		border-collapse: collapse;
