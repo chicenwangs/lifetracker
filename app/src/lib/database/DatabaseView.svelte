@@ -54,6 +54,7 @@
 	let saving = $state(false);
 	let online = $state(true);
 	let loadingMore = $state(false);
+	let failedMsg = $state<string | null>(null); // #569: a failed load is a message + Retry, not an endless skeleton
 	let optDraft = $state<Record<string, string | undefined>>({}); // live preview of the choices being typed
 
 	const view = $derived(d?.views.find((v) => v.id === d?.viewId));
@@ -92,9 +93,13 @@
 			const cap = first?.type === 'board' || first?.type === 'calendar' || first?.type === 'gallery';
 			if (want < 500 && cap && d.rows.length < d.total)
 				d = (await get<{ database: DatabaseDTO }>(`/api/databases/${databaseId}?limit=500${q}`)).database;
+			failedMsg = null;
 		} catch (e) {
 			if (e instanceof ApiError && e.status === 404) gone = true;
-			else showError(e);
+			else {
+				failedMsg = e instanceof Error ? e.message : 'Could not load this database.';
+				showError(e);
+			}
 		}
 	}
 	async function more() {
@@ -306,6 +311,8 @@
 			});
 			r.values[p.id] = out.values[p.id];
 			r.invalid = r.invalid?.filter((x) => x !== p.id);
+			// #602: a filter or sort on this column must see the new value (a plain Tab between cells is not reloaded)
+			if (cfg.filters?.some((f) => f.prop === p.id) || cfg.sort?.prop === p.id) await load();
 			return null;
 		} catch (e) {
 			return e instanceof Error ? e.message : 'Not saved';
@@ -314,9 +321,15 @@
 	// a new record joins the list as is, even when the current filter would hide it: it must be fillable
 	const addRecord = () =>
 		run(async () => {
-			const r = await post<{ row: DbRow }>(`/api/databases/${databaseId}/records`, {});
-			d?.rows.push(r.row);
-			if (d) d.total++;
+			try {
+				const r = await post<{ row: DbRow }>(`/api/databases/${databaseId}/records`, {});
+				d?.rows.push(r.row);
+				if (d) d.total++;
+			} catch (e) {
+				// #593: the POST may have landed with its reply lost: show what the server has before another click
+				await load();
+				throw e;
+			}
 		}, false);
 	const openRecord = (r: DbRow) =>
 		run(async () => {
@@ -350,12 +363,19 @@
 {#if gone}
 	<p class="hint dbv">This database is unavailable.</p>
 {:else if !d}
-	<div class="dbv" aria-busy="true">
-		<p class="sr-only" role="status">Loading database…</p>
-		<div class="lt-skel" style="height: 22px; width: 40%; margin-bottom: 12px"></div>
-		<div class="lt-skel" style="height: 30px; width: 70%; margin-bottom: 12px"></div>
-		{#each [0, 1, 2, 3] as i (i)}<div class="lt-skel" style="height: 34px; margin-bottom: 6px"></div>{/each}
-	</div>
+	{#if failedMsg}
+		<div class="dbv alert" role="alert">
+			{failedMsg}
+			<button class="btn sm" type="button" onclick={() => load(d?.viewId)}>Retry</button>
+		</div>
+	{:else}
+		<div class="dbv" aria-busy="true">
+			<p class="sr-only" role="status">Loading database…</p>
+			<div class="lt-skel" style="height: 22px; width: 40%; margin-bottom: 12px"></div>
+			<div class="lt-skel" style="height: 30px; width: 70%; margin-bottom: 12px"></div>
+			{#each [0, 1, 2, 3] as i (i)}<div class="lt-skel" style="height: 34px; margin-bottom: 6px"></div>{/each}
+		</div>
+	{/if}
 {:else}
 	<section class="dbv" aria-label="Database {d.title || 'Untitled'}" data-db={d.id}>
 		{#if owner}
