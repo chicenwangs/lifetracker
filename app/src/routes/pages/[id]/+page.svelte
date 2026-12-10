@@ -1,11 +1,12 @@
 <!-- One page: breadcrumbs, title, ⋯ menu (pin, move, export markdown, archive, delete, copy link), "Archived · Restore" bar, editor. -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { backCloses } from '$lib/client/layers';
+	import { modal } from '$lib/client/modal';
 	import { goto } from '$app/navigation';
 	import { invalidateAll, refreshing } from '$lib/client/refresh';
 	import { del, get, patch, post, apiFetch, ApiError } from '$lib/client/api';
-	import { takeStarterHint } from '$lib/client/newPage';
+	import { takeFocusTitle, takeStarterHint } from '$lib/client/newPage';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { undoLast } from '$lib/client/undo.svelte';
 	import PageEditor from '$lib/editor/PageEditor.svelte';
@@ -67,6 +68,7 @@
 	});
 	// new page opened: take its title; a reload of the same page keeps what is being typed
 	let shownId = '';
+	let titleEl: HTMLInputElement | undefined = $state();
 	// card 26 C7: the starter hint shows once, right after creation; consumed so a reload or later visit drops it
 	let starterHint = $state(false);
 	$effect.pre(() => {
@@ -76,6 +78,8 @@
 		saveState = 'idle';
 		blOpen = backlinks.length > 0 && backlinks.length <= 5;
 		starterHint = takeStarterHint(pg.id);
+		// #545: a page just created from the New page button opens with the title focused
+		if (takeFocusTitle(pg.id)) void tick().then(() => titleEl?.focus());
 	});
 
 	const rec = $derived(data.record);
@@ -195,6 +199,8 @@
 			const r = await patch<{ page: PageDTO; undo?: UndoRef }>(`/api/pages/${pg.id}`, { icon });
 			editor?.setRevision(r.page.revision);
 			await invalidateAll();
+			await tick();
+			iconBtn?.focus(); // #583: invalidateAll replaces the empty "Add icon" button with the icon button
 			const u = r.undo;
 			showToast(icon ? 'Icon set' : 'Icon removed', {
 				undo: u && (async () => void ((await undoLast(u.id)) && (await invalidateAll()))),
@@ -591,7 +597,15 @@
 						</div>
 					</BottomSheet>
 				{:else}
-					<div use:backCloses={() => (menu = false)} class="menu card" role="menu">
+					<div
+						use:backCloses={() => (menu = false)}
+						use:modal={() => {
+							menu = false;
+							menuBtn?.focus();
+						}}
+						class="menu card"
+						role="menu"
+					>
 						{@render pageActions(false)}
 					</div>
 				{/if}
@@ -603,6 +617,7 @@
 			<input
 				class="sr-only"
 				type="file"
+				tabindex="-1"
 				aria-label="Cover image"
 				bind:this={coverInput}
 				accept=".png,.jpg,.jpeg,.gif,.webp,image/png,image/jpeg,image/gif,image/webp"
@@ -700,8 +715,16 @@
 				aria-label="Page title"
 				maxlength="300"
 				readonly={pg.access === 'view'}
+				bind:this={titleEl}
 				bind:value={title}
 				oninput={onTitle}
+				onkeydown={(e) => {
+					// #545: Enter / Down from the title goes into the editor
+					if (e.key === 'Enter' || e.key === 'ArrowDown') {
+						e.preventDefault();
+						editor?.focus();
+					}
+				}}
 			/>
 			{#if iconOpen && canEdit}<IconPicker value={pg.icon} onpick={pickIcon} onclose={closeIcon} />{/if}
 		</div>

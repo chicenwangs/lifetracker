@@ -30,6 +30,26 @@ export function takeStarterHint(id: string): boolean {
 	}
 }
 
+/** #545: a new page opens with the title focused; the marker survives the client-side navigation only */
+const FOCUS = 'lt:focus-title:';
+export function markFocusTitle(id: string) {
+	try {
+		sessionStorage.setItem(`${FOCUS}${id}`, '1');
+	} catch {
+		/* private mode */
+	}
+}
+export function takeFocusTitle(id: string): boolean {
+	try {
+		const key = `${FOCUS}${id}`;
+		if (!sessionStorage.getItem(key)) return false;
+		sessionStorage.removeItem(key);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /** returns the new page id, or null when another create is in flight or it failed */
 export async function createPage(parentId: string | null): Promise<string | null> {
 	if (creating) return null;
@@ -37,6 +57,7 @@ export async function createPage(parentId: string | null): Promise<string | null
 	try {
 		const r = await post<{ page: { id: string } }>('/api/pages', { parentId });
 		await invalidateAll();
+		markFocusTitle(r.page.id); // #545: the new page opens with its title focused
 		await goto(`/pages/${r.page.id}`);
 		return r.page.id;
 	} catch (e) {
@@ -57,6 +78,7 @@ export async function createFromTemplate(
 	creating = true;
 	try {
 		const r = await post<{ page: { id: string } }>(`/api/pages/${templateId}/from-template`, { parentId });
+		markFocusTitle(r.page.id);
 		showToast('Created from template', {
 			undo: async () => {
 				try {
@@ -90,6 +112,7 @@ export async function createStarter(kind: StarterKind): Promise<string | null> {
 	try {
 		const r = await post<{ page: { id: string }; pageIds: string[] }>('/api/pages/starter', { kind });
 		created = r.page.id;
+		markFocusTitle(r.page.id);
 		const ids = r.pageIds.length ? r.pageIds : [r.page.id];
 		try {
 			sessionStorage.setItem(`${HINT}${r.page.id}`, '1');

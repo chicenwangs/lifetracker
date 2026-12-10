@@ -728,6 +728,8 @@
 	export const setRevision = (r: number) => (revision = r);
 	export const retry = () => ((pending = true), flush());
 	export const dirty = () => pending || !!inflight;
+	/** #545: the title's Enter / Down moves into the editor */
+	export const focus = () => editor?.commands.focus('start');
 
 	onMount(() => {
 		revision = page.revision;
@@ -1000,6 +1002,7 @@
 <input
 	class="sr-only"
 	type="file"
+	tabindex="-1"
 	aria-label="Insert image or file"
 	bind:this={fileInput}
 	onchange={async (e) => {

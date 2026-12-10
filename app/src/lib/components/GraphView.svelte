@@ -48,7 +48,11 @@
 	let initing = false;
 
 	$effect(() => {
-		if (selected !== current) current = selected;
+		// #589: follow `selected` only; reading `current` here made every arrow-key move snap back
+		const s = selected;
+		untrack(() => {
+			current = s;
+		});
 	});
 	$effect(() => {
 		void [data, current, ...deps];

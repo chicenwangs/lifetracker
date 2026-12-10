@@ -549,6 +549,62 @@ test.describe('route-mocked states', () => {
 		await expect(page.getByRole('alert')).toContainText('Disk full');
 		await page.unroute(dbPath, broken);
 	});
+
+	test('#569 a failed load shows the message and Retry, and Retry loads it', async ({ page }) => {
+		const f = await mkDb(page, [['One', 'o0', 'p0', '']]);
+		const dbPath = (url: URL) => url.pathname === `/api/databases/${f.dbId}`;
+		const broken = (route: import('@playwright/test').Route) =>
+			route.fulfill({
+				status: 500,
+				contentType: 'application/json',
+				body: '{"error":{"code":"boom","message":"Disk full"}}',
+			});
+		await page.route(dbPath, broken);
+		await page.goto(`/pages/${f.pageId}`);
+		await expect(page.locator('.dbv.alert')).toContainText('Disk full');
+		await page.unroute(dbPath, broken);
+		await page.getByRole('button', { name: 'Retry' }).click();
+		await expect(page.getByRole('table')).toBeVisible();
+	});
+
+	test('#593 a new record whose reply was lost is visible before another click', async ({ page }) => {
+		const f = await mkDb(page, [['One', 'o0', 'p0', '']]);
+		await mkBoard(page, f, { groupBy: f.status });
+		let once = true;
+		await page.route('**/api/databases/*/records', async (route) => {
+			if (route.request().method() !== 'POST' || !once) return route.continue();
+			once = false;
+			await route.fetch(); // the row is created on the server
+			await route.abort(); // ... but the reply never arrives
+		});
+		await page.goto(`/pages/${f.pageId}`);
+		await tab(page, 'Board').click();
+		await col(page, 'Backlog').getByRole('button', { name: '+ New' }).click();
+		await expect(page.locator('.toast')).toBeVisible(); // the error toast
+		const rows = ((await api(page, 'GET', `/api/databases/${f.dbId}`)).j as { database: { rows: unknown[] } })
+			.database.rows.length;
+		expect(rows).toBe(2); // the server did create it
+		await expect(cards(page, 'Backlog')).toHaveCount(2); // the reload shows the row that was created
+	});
+
+	test('#602 editing a filtered cell re-applies the filter', async ({ page }) => {
+		const f = await mkDb(page, [
+			['One', 'o0', 'p0', ''],
+			['Two', 'o0', 'p0', ''],
+		]);
+		const db = (await api(page, 'GET', `/api/databases/${f.dbId}`)).j as {
+			database: { viewId: string };
+		};
+		await api(page, 'PATCH', `/api/database-views/${db.database.viewId}`, {
+			config: { filters: [{ prop: f.titleId, op: 'is', value: 'One' }] },
+		});
+		await page.goto(`/pages/${f.pageId}`);
+		await expect(page.locator('td.ttl input')).toHaveCount(1);
+		const cell = page.locator('td.ttl input').first();
+		await cell.fill('Three');
+		await cell.press('Enter');
+		await expect(page.locator('td.ttl input')).toHaveCount(0); // no longer matches "is One"
+	});
 });
 
 test('C12 no select property: the copy and Add a Status column, which adds it in one click', async ({

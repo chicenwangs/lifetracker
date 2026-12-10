@@ -9,6 +9,12 @@ export class ApiError extends Error {
 	}
 }
 
+/** a request that never got a reply while the device says it is online (#593) */
+export const isNoReply = (e: unknown): boolean =>
+	e instanceof ApiError && e.status === 0 && typeof navigator !== 'undefined' && navigator.onLine;
+
+export const NO_REPLY = 'No reply from the server. The record may be saved: check before adding another.';
+
 export async function apiFetch<T>(
 	method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
 	path: string,
