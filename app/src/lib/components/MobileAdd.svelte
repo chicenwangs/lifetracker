@@ -36,32 +36,34 @@
 	const PLAN_DRAFT = 'lt_add_plan_draft';
 	const NOTE_DRAFT = 'lt_add_note_draft';
 	let note = $state('');
+	let syncedOpen = false;
 	$effect(() => {
-		if (!addSheet.open) return;
-		try {
-			if (!addSheet.text) {
-				const d = sessionStorage.getItem(PLAN_DRAFT);
-				if (d) addSheet.text = d;
-			}
-			if (!note) {
-				const d = sessionStorage.getItem(NOTE_DRAFT);
-				if (d) note = d;
-			}
-		} catch {
-			/* private mode */
+		if (!addSheet.open) {
+			syncedOpen = false;
+			return;
 		}
-	});
-	$effect(() => {
+		const planText = addSheet.text;
+		const noteText = note;
+		if (!syncedOpen) {
+			syncedOpen = true;
+			try {
+				if (!planText) {
+					const d = sessionStorage.getItem(PLAN_DRAFT);
+					if (d) addSheet.text = d;
+				}
+				if (!noteText) {
+					const d = sessionStorage.getItem(NOTE_DRAFT);
+					if (d) note = d;
+				}
+			} catch {
+				/* private mode */
+			}
+			return;
+		}
 		try {
-			if (addSheet.text) sessionStorage.setItem(PLAN_DRAFT, addSheet.text);
+			if (planText) sessionStorage.setItem(PLAN_DRAFT, planText);
 			else sessionStorage.removeItem(PLAN_DRAFT);
-		} catch {
-			/* private mode */
-		}
-	});
-	$effect(() => {
-		try {
-			if (note) sessionStorage.setItem(NOTE_DRAFT, note);
+			if (noteText) sessionStorage.setItem(NOTE_DRAFT, noteText);
 			else sessionStorage.removeItem(NOTE_DRAFT);
 		} catch {
 			/* private mode */
@@ -278,6 +280,8 @@
 				></textarea>
 				<div class="row">
 					<button class="btn wide" type="button" onclick={close}>Close</button>
+					{#if note.trim()}<button class="btn ghost" type="button" onclick={() => (note = '')}>Clear</button
+						>{/if}
 					<button class="btn primary" type="button" disabled={busy || !note.trim()} onclick={saveNote}
 						>Save note</button
 					>

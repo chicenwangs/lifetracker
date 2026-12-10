@@ -161,6 +161,12 @@ export function startQueueRetry(retry: () => void, everyMs = 30_000): () => void
 export const wipe = () => {
 	write([]);
 	writeActions([]);
+	try {
+		sessionStorage.removeItem('lt_add_plan_draft');
+		sessionStorage.removeItem('lt_add_note_draft');
+	} catch {
+		/* private mode */
+	}
 	if (typeof caches !== 'undefined') void caches.delete('lt-data-v1').catch(() => {});
 };
 
