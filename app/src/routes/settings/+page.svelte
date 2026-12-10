@@ -56,6 +56,12 @@
 		flex-direction: column;
 		gap: 16px;
 	}
+	/* desktop lands on Account: never flash the phone list while the redirect runs (#543) */
+	@media (min-width: 700px) {
+		.list {
+			display: none;
+		}
+	}
 	h2 {
 		margin: 0 4px 6px;
 		font-size: 12px !important;
