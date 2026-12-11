@@ -80,6 +80,10 @@ test('#624 a second empty-slot click does not crash the command popover', async 
 	const pop = page.getByRole('dialog', { name: 'New entry' });
 	await expect(pop).toContainText('14:00');
 	await expect(pop.locator('input')).toBeFocused();
+	// outwait the 250 ms blur grace timer so a stale blur from the old slot cannot close the new popover
+	await page.waitForTimeout(300);
+	await expect(pop).toBeVisible();
+	await expect(pop.locator('input')).toBeFocused();
 	await page.keyboard.type('second slot probe');
 	await page.keyboard.press('Enter');
 	await expect(pop).toHaveCount(0);

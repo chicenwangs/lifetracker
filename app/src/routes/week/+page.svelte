@@ -35,6 +35,7 @@
 	let dragging = $state<'block' | 'item' | null>(null);
 	let menu = $state(false);
 	let weekCal: WeekCalendar | undefined = $state();
+	let slotPopEl: HTMLDivElement | undefined = $state();
 	// empty-slot drag -> command box (same grammar as N; default planner, /calendar optional)
 	let slot = $state<{ key: number; date: string; start: number; end: number; x: number; y: number } | null>(
 		null,
@@ -186,12 +187,12 @@
 		live = null;
 		weekCal?.clearSlot();
 	}
-	/** #624: an empty-box blur closes only if no new slot opened meanwhile (mousedown on the grid blurs the
-	 *  old command box before the next slot exists; closing then tore the popover down under its own data) */
-	function closeSlotIfStale() {
-		const key = slot?.key;
+	/** #624: an empty-box blur closes only if no new slot opened meanwhile (destroying the old SlotCommand
+	 *  via {#key slot.key} fires blur after `slot` already holds the next key, so bind the instance's own key) */
+	function closeSlotIfStale(key: number) {
+		if (slot?.key !== key) return;
 		setTimeout(() => {
-			if (slot?.key === key) closeSlot();
+			if (slot?.key === key && !slotPopEl?.contains(document.activeElement)) closeSlot();
 		}, 250);
 	}
 	// typed day/time moves the grid selection live (only within the shown week)
@@ -407,6 +408,7 @@
 {#if slot}
 	<div
 		class="slotpop card"
+		bind:this={slotPopEl}
 		use:backCloses={closeSlot}
 		style:left="{slot?.x ?? 0}px"
 		style:top="{slot?.y ?? 0}px"
@@ -420,12 +422,13 @@
 			<button type="button" class="x" aria-label="Cancel" onclick={closeSlot}>×</button>
 		</div>
 		{#key slot.key}
+			{@const slotKey = slot.key}
 			<SlotCommand
 				date={slot.date}
 				start={slot.start}
 				end={slot.end}
 				onparsed={onSlotParsed}
-				onleave={closeSlotIfStale}
+				onleave={() => closeSlotIfStale(slotKey)}
 				ondone={() => {
 					closeSlot();
 					refresh();
