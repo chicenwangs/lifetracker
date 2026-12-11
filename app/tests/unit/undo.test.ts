@@ -132,6 +132,32 @@ describe('undo journal', () => {
 		expect(items.getOwn(me, src.id)).toBeDefined();
 	}); // prettier-ignore
 
+	it('hardening: refused entry retires so older undo entries remain reachable', () => {
+		const other = usersRepo.createWithCalendar({
+			username: 'neina',
+			displayName: 'N',
+			passwordHash: 'x',
+			role: 'member',
+		}).id;
+		const p = pages.create(me, { parentId: null, title: 'SharedPage' });
+		const list = shares.put('page', me, p.id, { username: 'neina', permission: 'edit' });
+		// other creates an own older entry first
+		const ownItem = undoable(other, 'Add own', [], () => {
+			const r = items.create(other, items.itemCreateSchema.parse({ title: 'Own item', date: '2026-11-13' }));
+			return { result: r, created: [{ t: 'items', id: r.id }] };
+		}).result;
+		// other edits the shared page's icon (journaled for other)
+		undoable(other, 'Icon', [{ t: 'pages', id: p.id }], () => ({
+			result: pages.update(me, p.id, { icon: '⭐' }, other),
+		}));
+		// owner removes share -> first undo is refused and retired, second undo reaches own older item
+		shares.revoke('page', me, p.id, list[0]!.id);
+		expect(() => undo(other)).toThrow(/Not found/);
+		expect(pages.get(me, p.id, false).icon).toBe('⭐');
+		expect(undo(other).label).toBe('Add own');
+		expect(items.getOwn(other, ownItem.id)).toBeUndefined();
+	});
+
 	it('#605: reminder Done on plain and repeating items is undoable without leaving duplicate exception rows', () => {
 		const plain = items.create(me, items.itemCreateSchema.parse({ title: 'Pay bill', date: '2026-12-10' }));
 		const r1 = reminders.add(

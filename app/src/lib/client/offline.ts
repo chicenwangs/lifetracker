@@ -196,6 +196,11 @@ export function startQueueRetry(retry: () => void, everyMs = 30_000): () => void
 export const wipe = () => {
 	write([]);
 	writeActions([]);
+	try {
+		localStorage.removeItem('lt-search-recent');
+	} catch {
+		/* private mode */
+	}
 	if (typeof caches !== 'undefined') void caches.delete('lt-data-v1').catch(() => {});
 };
 

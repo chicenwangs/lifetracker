@@ -5,7 +5,7 @@
 // then writes the before-rows back in one transaction.
 import { handle } from './db';
 import { ApiFail } from './http';
-import { needDb, needRecord } from './repo/shares';
+import { need, needDb, needRecord } from './repo/shares';
 import { newId } from './crypto';
 import * as fts from './search';
 import { reindex as reindexPage } from './repo/pages';
@@ -184,7 +184,17 @@ export function undo(userId: string, id?: string): { label: string } {
 				const cur = get(r.t, r.id);
 				const ref = cur ?? r.before;
 				try {
-					if (r.t === 'database_records') {
+					if (r.t === 'pages' && ref?.owner_id !== userId) {
+						need('page', userId, r.id, 'edit');
+					} else if (r.t === 'reminders' && ref?.owner_id !== userId) {
+						if (ref?.source_type === 'page_todo' && typeof ref.source_id === 'string')
+							need('page', userId, ref.source_id, 'edit');
+						else throw new ApiFail(404, 'not_found', 'Not found');
+					} else if (r.t === 'attachment_refs' && ref?.owner_id !== userId) {
+						if ((ref?.ref_type === 'page_cover' || ref?.ref_type === 'page_block') && typeof ref.ref_id === 'string')
+							need('page', userId, ref.ref_id, 'edit');
+						else throw new ApiFail(404, 'not_found', 'Not found');
+					} else if (r.t === 'database_records') {
 						if (typeof ref?.database_id === 'string') needDb(userId, ref.database_id, 'edit');
 						else throw new ApiFail(404, 'not_found', 'Not found');
 					} else if (r.t === 'database_values') {
