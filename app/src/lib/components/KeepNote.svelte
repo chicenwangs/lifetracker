@@ -10,7 +10,7 @@
 	import BottomSheet from './BottomSheet.svelte';
 	import { page } from '$app/state';
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { get, patch, post } from '$lib/client/api';
+	import { apiFetch, get, patch, post } from '$lib/client/api';
 	import { isPhone } from '$lib/client/phone';
 	import { enqueue, isOffline, noteQueued } from '$lib/client/offline';
 	import {
@@ -454,17 +454,31 @@
 		try {
 			const r = await patch<{ note: NoteDTO; undo?: UndoRef }>(`/api/keep/notes/${id}`, p);
 			const nid = id;
+			const opp = {
+				...('archived' in p ? { archived: !p.archived } : {}),
+				...('trashed' in p ? { trashed: !p.trashed } : {}),
+			};
 			showToast(msg, {
 				undo: async () => {
 					if (r.undo) {
-						if (await undoLast(r.undo.id)) onchanged();
-					} else {
-						// the opposite of each field sent (#211: Unarchive sends archived:false, its Undo archives again)
-						await patch(`/api/keep/notes/${nid}`, {
-							...('archived' in p ? { archived: !p.archived } : {}),
-							...('trashed' in p ? { trashed: !p.trashed } : {}),
-						});
+						let conflicted = false;
+						if (await undoLast(r.undo.id, { onConflict: () => (conflicted = true) })) {
+							onchanged();
+							return;
+						}
+						if (!conflicted) return;
+					}
+					// the opposite of each field sent (#211: Unarchive sends archived:false, its Undo archives again)
+					try {
+						await apiFetch(
+							'PATCH',
+							`/api/keep/notes/${nid}`,
+							opp,
+							r.undo ? { 'x-undo-retire': r.undo.id } : undefined,
+						);
 						onchanged();
+					} catch (e) {
+						showError(e);
 					}
 				},
 			});

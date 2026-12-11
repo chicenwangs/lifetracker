@@ -5,6 +5,7 @@
 // then writes the before-rows back in one transaction.
 import { handle } from './db';
 import { ApiFail } from './http';
+import { needDb, needRecord } from './repo/shares';
 import { newId } from './crypto';
 import * as fts from './search';
 import { reindex as reindexPage } from './repo/pages';
@@ -135,6 +136,24 @@ export function undo(userId: string, id?: string): { label: string } {
 			const rows = JSON.parse(a.rows) as Snap[];
 			for (const r of rows) {
 				const cur = get(r.t, r.id);
+				const ref = cur ?? r.before;
+				try {
+					if (r.t === 'database_records') {
+						if (typeof ref?.database_id === 'string') needDb(userId, ref.database_id, 'edit');
+						else throw new ApiFail(404, 'not_found', 'Not found');
+					} else if (r.t === 'database_values') {
+						const recRow = rows.find((x) => x.t === 'database_records' && x.id === ref?.record_id);
+						const dbId =
+							(recRow?.before?.database_id as string | undefined) ??
+							(recRow?.after?.database_id as string | undefined);
+						if (dbId) needDb(userId, dbId, 'edit');
+						else if (typeof ref?.record_id === 'string') needRecord(userId, ref.record_id, 'edit');
+						else throw new ApiFail(404, 'not_found', 'Not found');
+					}
+				} catch (e) {
+					stuck = a.id;
+					throw e;
+				}
 				if (comparable(r.t, cur ?? null) !== comparable(r.t, r.after))
 					throw new ApiFail(409, 'cant_undo', `Can't undo safely: "${a.label}" was changed since.`);
 			}

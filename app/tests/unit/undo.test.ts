@@ -8,6 +8,7 @@ import * as blocks from '../../src/lib/server/repo/blocks';
 import * as dbs from '../../src/lib/server/repo/databases';
 import * as pages from '../../src/lib/server/repo/pages';
 import * as keep from '../../src/lib/server/repo/keep';
+import * as shares from '../../src/lib/server/repo/shares';
 import * as fts from '../../src/lib/server/search';
 import { handle } from '../../src/lib/server/db';
 import { undo, undoable } from '../../src/lib/server/undo';
@@ -262,5 +263,43 @@ describe('undo journal', () => {
 		undo(me);
 		expect(keep.get(me, note.id).trashed).toBe(false);
 		expect(fts.search(me, 'KeepNote542').map((h) => h.id)).toContain(note.id);
+	});
+
+	it('hardening: undo checks database edit access and retires refused entries', async () => {
+		const partnerRow = usersRepo.createWithCalendar({
+			username: 'partner',
+			displayName: 'P',
+			passwordHash: 'x',
+			role: 'member',
+		});
+		const partner = usersRepo.safe(partnerRow);
+		const older = undoable(partner.id, 'Partner add', [], () => {
+			const r = items.create(
+				partner.id,
+				items.itemCreateSchema.parse({ title: 'Own item', date: '2026-11-13' }),
+			);
+			return { result: r, created: [{ t: 'items', id: r.id }] };
+		}).result;
+
+		const { id: dbId, pageId } = dbs.create(me, { pageId: null, title: 'SharedDB' });
+		const titleProp = dbs.get(me, dbId).props.find((p) => p.type === 'title')!;
+		const row = dbs.addRecord(me, dbId, { [titleProp.id]: 'Row without page' });
+		const granted = shares.put('page', me, pageId, { username: 'partner', permission: 'edit' });
+
+		const res = await recordDelete({
+			params: { id: row.id },
+			locals: { user: partner },
+			url: new URL(`http://localhost/api/database-records/${row.id}`),
+		} as unknown as Parameters<typeof recordDelete>[0]);
+		const body = (await res.json()) as { ok: boolean; undo?: { id: string } };
+		expect(body.undo?.id).toBeTruthy();
+		expect(dbs.get(me, dbId).rows).toHaveLength(0);
+
+		shares.revoke('page', me, pageId, granted[0]!.id);
+		expect(() => undo(partner.id, body.undo!.id)).toThrow();
+		expect(dbs.get(me, dbId).rows).toHaveLength(0);
+		// refused entry is retired so older undo entries remain reachable
+		expect(undo(partner.id).label).toBe('Partner add');
+		expect(items.getOwn(partner.id, older.id)).toBeUndefined();
 	});
 });

@@ -1,5 +1,5 @@
 // Ctrl+Z / Cmd+Z = undo my newest action (server journal). Inside a text field, the field's own undo wins.
-import { post } from './api';
+import { ApiError, post } from './api';
 import { calendarChanged } from './bus.svelte';
 import { invalidateAll } from './refresh';
 import { closeToast, showError } from './toast.svelte';
@@ -17,7 +17,7 @@ function note(label: string) {
 
 let busy = false;
 /** undo the newest action, or a given one (toast Undo buttons pass the id the API returned) */
-export async function undoLast(id?: string): Promise<boolean> {
+export async function undoLast(id?: string, opts?: { onConflict?: () => void }): Promise<boolean> {
 	if (busy) return false;
 	busy = true;
 	try {
@@ -26,6 +26,10 @@ export async function undoLast(id?: string): Promise<boolean> {
 		calendarChanged();
 		return true;
 	} catch (e) {
+		if (opts?.onConflict && e instanceof ApiError && e.status === 409) {
+			opts.onConflict();
+			return false;
+		}
 		showError(e);
 		return false;
 	} finally {

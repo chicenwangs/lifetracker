@@ -142,8 +142,14 @@
 				undo: async () => {
 					// Keep Trash Restore toast Undo sends PATCH {trashed:true} directly (retiring the journal entry)
 					if (r.undo && p.trashed !== false) {
-						if (await undoLast(r.undo.id)) await refresh();
-					} else {
+						let conflicted = false;
+						if (await undoLast(r.undo.id, { onConflict: () => (conflicted = true) })) {
+							await refresh();
+							return;
+						}
+						if (!conflicted) return;
+					}
+					try {
 						await apiFetch(
 							'PATCH',
 							`/api/keep/notes/${n.id}`,
@@ -151,6 +157,8 @@
 							r.undo ? { 'x-undo-retire': r.undo.id } : undefined,
 						);
 						await refresh();
+					} catch (e) {
+						showError(e);
 					}
 				},
 			});
