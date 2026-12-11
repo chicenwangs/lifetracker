@@ -5,9 +5,9 @@ Read this first. One page of truth; deeper docs at the end. Caveman style: short
 ## What this is
 
 - Self-hosted Notion replacement for one household (owner + partner, 2–5 users). Calendar + day planner + notes (Keep) + wiki (Pages, databases, graph) + reminders + sharing.
-- Repo `github.com/chicenwangs/lifetracker` (private). Local: `C:\Users\jeremy josh\Desktop\life-tracker`. Branch `main`.
-- Latest release: **v4.1.0** (release prep 2026-12-11; QA-loop reliability, offline, phone polish & hardening fixes; no database migration). `app/package.json` = 4.1.0. **Owner tags and deploys; agents never tag, release or deploy.**
-- Live: `https://planner.jeremyjosh.org` (homelab Docker Compose + Cloudflare Tunnel). Last verified 2026-11-19: `/healthz` → `{"ok":true,"db":true,"version":"3.0.0","jobs":true}`. Not re-checked since v3.1.x. **Owner deploys. Agents never deploy and never touch live data.**
+- Repo `github.com/chicenwangs/lifetracker` (public). Local: `C:\Users\jeremy josh\Desktop\life-tracker`. Branch `main`.
+- Latest release: **v4.1.0** (released & live 2026-12-11, merge `b8145f9`; QA-loop reliability, offline, phone polish & hardening fixes; no database migration). `app/package.json` = 4.1.0. **Owner tags and deploys; agents never tag, release or deploy.**
+- Live: `https://planner.jeremyjosh.org` (homelab Docker Compose + Cloudflare Tunnel) — **v4.1.0 live** (deployed 2026-12-11). **Owner deploys. Agents never deploy and never touch live data.**
 - Android app ships per release (`life-tracker-X.Y.Z.apk`), Capacitor 8 shell in `mobile/`.
 - v4 sprint (2026-11-26 →): `sprint/v4/SPRINT.md`. Plan: `docs/v4/PLAN.md` (§7 owner decisions), `BREAKDOWN.md`, `DESIGN.md`, `wireframes/v4/index.html`. Decisions: `sprint/v4/DECISIONS.md` (O-1…O-12 + D-V4-01…58, all in PRD §12). One release v4.0.0.
 
@@ -59,14 +59,14 @@ Routes that exist (2026-11): `/`, `/today`, `/week`, `/month`, `/item/[id]`, `/k
 - Offline: service worker shell + offline badge; Keep edits and quick adds queue in `lib/client/offline.ts`; the Android app adds a real `offline.html` fallback.
 - Android extras: 6 widgets (Timeline, Keep, Now&Next, Quick, Countdown, Week), exact-alarm reminders (no FCM), in-app updater that polls GitHub Releases, theme-matched status bars, sign-out clears alarms/cache.
 
-## Current state (2026-12-11, v4.1.0 release prep)
+## Current state (2026-12-11, v4.1.0 live)
 
-- v4.1.0 fixes 77 QA-loop issues plus partial progress on #542 and #544 across Keep/offline, Pages save/sync/undo, Databases conflict/retry/view merge, Undo journal coverage, Planner/repeats/reminders/print, Phone 48 dp sizing/320 px layout/Add draft persistence, Desktop header/tables, Ops backup/restore, and hardening. No database migration (last migration remains **0012**).
-- Tests at the v4.1.0 release-prep HEAD (`release/4.1.0`, lint + check + unit + build + desktop + phone + phone-landscape): **980 unit (1 skipped)**, **desktop e2e 544**, **phone e2e 351 + 337 landscape (14 skipped)** — 0 failed, 0 flaky.
+- v4.1.0 (tag `v4.1.0`, live 2026-12-11) shipped 77 QA-loop fixes plus partial progress on #542 and #544 across Keep/offline, Pages save/sync/undo, Databases conflict/retry/view merge, Undo journal coverage, Planner/repeats/reminders/print, Phone 48 dp sizing/320 px layout/Add draft persistence, Desktop header/tables, Ops backup/restore, and hardening. No database migration (last migration remains **0012**).
+- Tests at v4.1.0 (`main` `b8145f9`, lint + check + unit + build + desktop + phone + phone-landscape): **980 unit (1 skipped)**, **desktop e2e 544**, **phone e2e 351 + 337 landscape (14 skipped)** — 0 failed, 0 flaky.
+- Next backlog: milestone **4.1.1** (21 open issues) and milestone **4.2** (`#537`). Older v2.1 backlog lives in `docs/v2/CHAT-HANDOFF.md` §"v2.1" and open review items in `docs/REVIEW.md`.
 - Earlier v4.0.0 (2026-11-26, migrations **0011** and **0012**) shipped the planner + Keep + Pages overhaul, followed by owner review fixes (2026-12-01). Details: `docs/BUILD-NOTES.md`.
 - Android-only additions in v4: `RECORD_AUDIO` voice dictation (Keep composer; text only, no recording) and the digest exact alarm. The web app has no mic. The owner's real-phone dictation test is still outstanding (`NEEDS_REAL_PHONE`).
 - Docs drift: if a doc disagrees with code, code wins, then update the doc.
-- Backlog lives in `docs/v2/CHAT-HANDOFF.md` §"v2.1" and open review items in `docs/REVIEW.md`.
 
 ## Known issues (re-verified 2026-11-26, v4.0.0 release prep)
 
