@@ -1,15 +1,14 @@
-# HANDOFF — current state (2026-11-26, v4.0.0 release prep)
+# HANDOFF — current state (2026-12-11, v4.1.0 release prep)
 
-Caveman doc. Read `AGENTS.md` first (one page), then this. Repo `github.com/chicenwangs/lifetracker` (private), branch `main`, PC copy `Desktop\life-tracker`.
+Caveman doc. Read `AGENTS.md` first (one page), then this. Repo `github.com/chicenwangs/lifetracker`, branch `main`, PC copy `Desktop\life-tracker`.
 
 ## Now
 
-- **Latest release = v4.0.0** (dated 2026-11-26 per D-V4-38; one release: planner + Keep + Pages overhaul; migrations 0011 + 0012). `app/package.json` = 4.0.0. **Owner tags `v4.0.0` and deploys; agents never tag, release or deploy.** Android APK `life-tracker-4.0.0.apk` ships on that release; installed phones self-update.
-- Owner review fixes (2026-12-01) on top: DB-block delete guard, repeating planner blocks (timetable), deletable built-in types, 5 general starters, DB toolbar, `/print` range, editor fixes. See BUILD-NOTES v4.0.0 top. No migration.
-- Live = `https://planner.jeremyjosh.org` (homelab Docker Compose + Cloudflare Tunnel). Last verified 2026-11-19: `/healthz` → `version":"3.0.0"`, `jobs:true`; v4.0.0 is **not deployed**. Owner deploys; agents never deploy and never touch live data.
-- **944 unit** · **desktop e2e 510** · **phone e2e 332 + 318 landscape (14 skipped)** on the v4.0.0 release-prep site gate (lint, check, unit, desktop, phone, migrations, Android build, 3 production smokes). The gate result file is the only source.
-- v4 sprint S3 verify loop: cards 00–31 + F-378/F-379 merged; release prep = R1. `READY for v4.0.0` only when SPRINT §3 says so.
-- Next = the S3 gap-hunt rounds + any open GitHub issues (`gh issue list --state open`). v2.1 backlog (`docs/v2/CHAT-HANDOFF.md` §v2.1) and `docs/REVIEW.md` Open items are parked. One branch + PR per issue off `main`.
+- **Latest release = v4.1.0** (release prep 2026-12-11; reliability, offline, phone polish & hardening release on top of v4.0.0; no database migration). `app/package.json` = 4.1.0. **Owner tags `v4.1.0` and deploys; agents never tag, release or deploy.** Android APK `life-tracker-4.1.0.apk` ships on that release; installed phones self-update.
+- Earlier: v4.0.0 (2026-11-26, migrations 0011 + 0012) + owner review fixes (2026-12-01). See `docs/BUILD-NOTES.md`.
+- Live = `https://planner.jeremyjosh.org` (homelab Docker Compose + Cloudflare Tunnel). Last verified 2026-11-19: `/healthz` → `version":"3.0.0"`, `jobs:true`; v4.x is **not deployed**. Owner deploys; agents never deploy and never touch live data.
+- **980 unit (1 skipped)** · **desktop e2e 544** · **phone e2e 351 + 337 landscape (14 skipped)** on the v4.1.0 release-prep branch (`lint`, `check`, `test:unit`, `build`, `test:e2e`, `test:e2e:phone` — 0 failed, 0 flaky).
+- Next = merge `release/4.1.0` → `main` on owner approval, then remaining open GitHub issues (`gh issue list --state open`). v2.1 backlog (`docs/v2/CHAT-HANDOFF.md` §v2.1) and `docs/REVIEW.md` Open items are parked. One branch + PR per issue off `main`.
 
 Release history and per-phase test counts: `docs/v2/PHASES.md` (v4.0.0 row = one-release planner + Pages overhaul, migrations 0011/0012). Release notes: `docs/v2/RELEASE-NOTES.md`. What the app does now, newest first: `docs/BUILD-NOTES.md`.
 
@@ -21,8 +20,8 @@ npm run dev                # 5173, uses app/.env (real data — do not test on i
 npm run check              # svelte-check
 npm run lint               # prettier --check + eslint
 npm run test:unit          # vitest
-npm run test:e2e           # 510 desktop tests, own temp DB on 4173 (E2E_PORT to change)
-npm run test:e2e:phone     # phone + phone-landscape, 332 + 318 tests
+npm run test:e2e           # 544 desktop tests, own temp DB on 4173 (E2E_PORT to change)
+npm run test:e2e:phone     # phone + phone-landscape, 351 + 337 tests
 ```
 
 Against the throwaway QA DB instead of real data:
