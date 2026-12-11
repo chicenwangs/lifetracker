@@ -83,7 +83,10 @@
 		initialQueuedKey ? 'offline' : 'idle',
 	);
 	const localKey = initialQueuedKey ?? `new_${Math.random().toString(36).slice(2)}`; // a note made offline has no id yet
-	const newNoteId = initialQueuedKey && start?.id ? start.id : `kn_${uid().replaceAll('-', '').slice(0, 26)}`; // same id on every create attempt: no duplicate (#308 #309)
+	const newNoteId =
+		initialQueuedKey && start?.id && /^kn_[0-9a-z]{8,40}$/.test(start.id)
+			? start.id
+			: `kn_${uid().replaceAll('-', '').slice(0, 26)}`; // same id on every create attempt: no duplicate (#308 #309)
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let dirty = false;
 	let deleted = false;
@@ -504,6 +507,7 @@
 	}
 	async function act(p: { archived?: boolean; trashed?: boolean }, msg: string) {
 		if (p.trashed && !id) {
+			const hadEdits = dirty;
 			deleted = true;
 			dirty = false;
 			if (timer) {
@@ -524,6 +528,7 @@
 				return onclose();
 			}
 			deleted = false;
+			if (hadEdits) dirty = true;
 		}
 		await flush();
 		if (!id) return onclose();

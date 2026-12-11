@@ -11,6 +11,7 @@ export type Op = {
 	noteId: string | null;
 	revision?: number;
 	editedAt?: string;
+	failed?: boolean;
 	payload: Record<string, unknown>;
 };
 
@@ -61,7 +62,7 @@ const writeActions = (q: ActionOp[]) => {
 	notify();
 };
 
-export const queued = () => read().length + readActions().length;
+export const queued = () => read().filter((o) => !o.failed).length + readActions().length;
 /** queued new notes waiting to sync (#547) */
 export const queuedNewNotes = (): Op[] => read().filter((o) => o.noteId === null);
 /** remove a queued note edit after a direct online save supersedes it (#547) */
@@ -86,6 +87,7 @@ export function enqueue(op: Op): void {
 	if (cur) {
 		cur.payload = { ...cur.payload, ...op.payload };
 		cur.editedAt = editedAt;
+		cur.failed = op.failed;
 	} else q.push({ ...op, editedAt });
 	write(q);
 }
@@ -120,7 +122,7 @@ async function flushOnce(): Promise<{ sent: number; copies: number; copyFailed: 
 	let copies = 0;
 	let copyFailed = 0;
 	let planner = 0;
-	for (const op of read()) {
+	for (const op of read().filter((o) => !o.failed)) {
 		try {
 			if (op.noteId)
 				await patch(`/api/keep/notes/${op.noteId}`, {
@@ -136,13 +138,24 @@ async function flushOnce(): Promise<{ sent: number; copies: number; copyFailed: 
 				const p = op.payload as { title?: string };
 				// #629: cap base title at 285 chars so appending " (offline copy)" never exceeds the 300-char schema limit
 				const base = (p.title ?? '').slice(0, 285).trimEnd();
+				const copyTitle = `${base} (offline copy)`.trim();
 				try {
-					await post('/api/keep/notes', { ...op.payload, title: `${base} (offline copy)`.trim() });
+					await post('/api/keep/notes', { ...op.payload, title: copyTitle });
 					copies++;
 				} catch (copyErr) {
 					// #629: do not drop the op or claim a copy was saved if the copy POST failed transiently
 					if (keepForLater(copyErr)) break;
 					copyFailed++;
+					// #629: keep refused text locally (not auto-retried) so the user can open, copy/edit, or delete it on /keep
+					const failedOp: Op = {
+						key: `failed_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+						noteId: null,
+						editedAt: op.editedAt,
+						failed: true,
+						payload: { ...op.payload, title: copyTitle },
+					};
+					write([...read().filter((o) => o.key !== op.key), failedOp]);
+					continue;
 				}
 			}
 		}

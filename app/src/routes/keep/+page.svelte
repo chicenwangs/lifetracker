@@ -15,7 +15,7 @@
 	import type { ChecklistItem, NoteDTO } from '$lib/types';
 
 	let { data } = $props();
-	type DisplayNote = NoteDTO & { _queuedKey?: string };
+	type DisplayNote = NoteDTO & { _queuedKey?: string; _queuedFailed?: boolean };
 	let queuedOps = $state<Op[]>([]);
 	function opToNote(op: Op): DisplayNote {
 		const p = op.payload as Partial<NoteDTO> & { items?: ChecklistItem[] };
@@ -37,6 +37,7 @@
 			binders: Array.isArray(p.binders) ? p.binders : [],
 			images: [],
 			_queuedKey: op.key,
+			_queuedFailed: !!op.failed,
 		};
 	}
 	const notes = $derived.by((): DisplayNote[] => {
@@ -476,7 +477,9 @@
 							? 'can edit'
 							: 'view only'}
 					</p>{/if}
-				{#if n._queuedKey}<div><span class="tag waiting">Waiting to sync</span></div>{/if}
+				{#if n._queuedKey}<div>
+						<span class="tag waiting">{n._queuedFailed ? "Couldn't sync" : 'Waiting to sync'}</span>
+					</div>{/if}
 				{#if n.labels.length}<div>
 						{#each n.labels as l (l)}<span class="tag">#{labelName(l)}</span>{/each}
 					</div>{/if}

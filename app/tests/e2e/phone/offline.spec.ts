@@ -244,8 +244,10 @@ test('refused 4xx conflict copy shows error toast even when another note syncs (
 		}
 		return route.continue();
 	});
+	let copyPosts = 0;
 	await page.route('**/api/keep/notes', (route) => {
 		if (route.request().method() === 'POST' && route.request().postData()?.includes('(offline copy)')) {
+			copyPosts++;
 			return route.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"bad"}' });
 		}
 		return route.continue();
@@ -254,7 +256,100 @@ test('refused 4xx conflict copy shows error toast even when another note syncs (
 	await page.context().setOffline(true);
 	await page.context().setOffline(false);
 	await expect(page.getByRole('alert')).toContainText("Couldn't save 1 offline copy");
-	await expect.poll(() => page.evaluate(() => localStorage.getItem('lt_keep_queue'))).toBeNull();
+	// refused conflict copy stays reachable on /keep as a local "Couldn't sync" card and is not auto-retried
+	const failedCard = page.locator('article.note', { hasText: 'Conflicted629 (offline copy)' });
+	await expect(failedCard).toBeVisible();
+	await expect(failedCard.getByText("Couldn't sync")).toBeVisible();
+	await expect(failedCard.getByText('bad')).toBeVisible();
+	expect(copyPosts).toBe(1);
+	// another online flush must not retry the refused entry
+	await page.context().setOffline(true);
+	await page.context().setOffline(false);
+	await page.waitForTimeout(300);
+	expect(copyPosts).toBe(1);
+	// user can open it to read/copy its text and delete it
+	await failedCard.getByRole('button', { name: /Open note/ }).click();
+	const dlg = page.getByRole('dialog', { name: 'Conflicted629 (offline copy)', exact: true });
+	await expect(dlg.locator('textarea')).toHaveValue('bad');
+	await dlg.getByRole('button', { name: 'Note menu' }).click();
+	await page
+		.getByRole('dialog', { name: 'Actions for Conflicted629 (offline copy)' })
+		.getByRole('button', { name: 'Delete', exact: true })
+		.click();
+	await expect(failedCard).toBeHidden();
 	await page.unroute(`**/api/keep/notes/${existingId}`);
 	await page.unroute('**/api/keep/notes');
+});
+
+test('Delete pressed while initial note create is in flight keeps text typed during create (#547)', async () => {
+	const title = `InFlightDel ${test.info().project.name} ${Date.now()}`;
+	await page.goto('/keep');
+	let createStarted: () => void = () => {};
+	const started = new Promise<void>((r) => (createStarted = r));
+	let releaseCreate: () => void = () => {};
+	const gate = new Promise<void>((r) => (releaseCreate = r));
+
+	await page.route('**/api/keep/notes', async (route) => {
+		if (route.request().method() === 'POST' && route.request().postData()?.includes(title)) {
+			createStarted();
+			await gate;
+		}
+		return route.continue();
+	});
+
+	try {
+		// Seed a local unsynced note card so Delete is available while id is still null
+		await page.evaluate((t) => {
+			localStorage.setItem(
+				'lt_keep_queue',
+				JSON.stringify([
+					{
+						key: `new_inflight_${Date.now()}`,
+						noteId: null,
+						failed: true,
+						payload: {
+							id: `kn_inflight${Date.now().toString(36)}`,
+							title: t,
+							body: 'v1',
+							type: 'text',
+							items: [],
+						},
+						editedAt: new Date().toISOString(),
+					},
+				]),
+			);
+			window.dispatchEvent(new Event('lt:queue'));
+		}, title);
+
+		const card = page.locator('article.note', { hasText: title });
+		await expect(card).toBeVisible();
+		await card.getByRole('button', { name: /Open note/ }).click();
+		const dlg = page.getByRole('dialog', { name: title, exact: true });
+		await expect(dlg).toBeVisible();
+
+		// Trigger initial POST /api/keep/notes via autosave and hold it in flight
+		await dlg.locator('textarea').fill('v2-initial-post');
+		await started;
+
+		// Type additional text while the first create POST is still in flight, then tap Delete
+		await dlg.locator('textarea').fill('v3-typed-during-create');
+		await dlg.getByRole('button', { name: 'Note menu' }).click();
+		const menu = page.getByRole('dialog', { name: `Actions for ${title}` });
+		await menu.getByRole('button', { name: 'Delete', exact: true }).click();
+		await page.waitForTimeout(50);
+		releaseCreate();
+
+		await expect(dlg).toBeHidden({ timeout: 10_000 });
+		await expect(page.locator('.toast')).toContainText(/Trash/i);
+
+		const trashedBody = await page.evaluate(async (t) => {
+			const r = await fetch('/api/keep/notes?scope=trash');
+			const j = (await r.json()) as { notes: { title: string; body: string }[] };
+			return j.notes.find((n) => n.title === t)?.body ?? null;
+		}, title);
+		expect(trashedBody).toBe('v3-typed-during-create');
+	} finally {
+		releaseCreate();
+		await page.unroute('**/api/keep/notes');
+	}
 });

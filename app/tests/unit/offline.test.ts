@@ -7,6 +7,7 @@ import {
 	flushQueue,
 	markSignOut,
 	queued,
+	queuedNewNotes,
 	settleSignOut,
 	startQueueRetry,
 } from '../../src/lib/client/offline';
@@ -124,6 +125,38 @@ describe('stale note edit', () => {
 		expect(queued()).toBe(1);
 		dropQueued('new_1');
 		expect(queued()).toBe(0);
+	});
+
+	it('keeps a 4xx refused conflict copy as a local failed note without auto-retrying it (#629)', async () => {
+		enqueue({
+			key: 'k3',
+			noteId: 'k3',
+			revision: 1,
+			payload: { title: 'LostText', body: 'important offline text' },
+		});
+		let copyPosts = 0;
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) => {
+				if (url.endsWith('/k3')) return new Response('{"message":"conflict"}', { status: 409 });
+				copyPosts++;
+				return new Response('{"message":"bad"}', { status: 400 });
+			}),
+		);
+		const r1 = await flushQueue();
+		expect(r1).toMatchObject({ sent: 0, copies: 0, copyFailed: 1 });
+		expect(queued()).toBe(0); // not counted as pending retry
+		const local = queuedNewNotes();
+		expect(local).toHaveLength(1);
+		expect(local[0]).toMatchObject({
+			noteId: null,
+			failed: true,
+			payload: { title: 'LostText (offline copy)', body: 'important offline text' },
+		});
+		// a subsequent flush does not retry the failed copy
+		const r2 = await flushQueue();
+		expect(r2).toMatchObject({ sent: 0, copies: 0, copyFailed: 0 });
+		expect(copyPosts).toBe(1);
 	});
 });
 
