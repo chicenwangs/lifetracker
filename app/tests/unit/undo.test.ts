@@ -302,4 +302,37 @@ describe('undo journal', () => {
 		expect(undo(partner.id).label).toBe('Partner add');
 		expect(items.getOwn(partner.id, older.id)).toBeUndefined();
 	});
+
+	it('#575 page rename undo re-indexes search, keeps body edits, and coalesces one edit session', () => {
+		const p = pages.create(me, { parentId: null, title: 'Kumquat' });
+		expect(fts.search(me, 'Kumquat').map((h) => h.id)).toContain(p.id);
+		// first save in session "s1"
+		undoable(
+			me,
+			'Rename "Kumquat"',
+			[{ t: 'pages', id: p.id, cols: ['title'] }],
+			() => ({ result: pages.update(me, p.id, { title: 'Mango' }) }),
+			{ coalesceKey: 'title:s1' },
+		);
+		// pause + continue typing in the same session "s1"
+		undoable(
+			me,
+			'Rename "Mango"',
+			[{ t: 'pages', id: p.id, cols: ['title'] }],
+			() => ({ result: pages.update(me, p.id, { title: 'Mango smoothie' }) }),
+			{ coalesceKey: 'title:s1' },
+		);
+		// body edit afterwards (bumps revision + blocks, outside title cols)
+		pages.update(me, p.id, {
+			doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'kept body' }] }] },
+		});
+		expect(fts.search(me, 'Mango').map((h) => h.id)).toContain(p.id);
+		// ONE undo restores original "Kumquat", keeps body text, and re-indexes FTS
+		undo(me);
+		const after = pages.get(me, p.id, true);
+		expect(after.title).toBe('Kumquat');
+		expect(JSON.stringify(after.doc)).toContain('kept body');
+		expect(fts.search(me, 'Kumquat').map((h) => h.id)).toContain(p.id);
+		expect(fts.search(me, 'Mango').map((h) => h.id)).not.toContain(p.id);
+	});
 });

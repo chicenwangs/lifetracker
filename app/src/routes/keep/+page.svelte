@@ -9,13 +9,45 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { apiFetch, del, patch, post } from '$lib/client/api';
+	import { queuedNewNotes, type Op } from '$lib/client/offline';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { undoLast } from '$lib/client/undo.svelte';
 	import KeepNote from '$lib/components/KeepNote.svelte';
-	import type { NoteDTO, UndoRef } from '$lib/types';
+	import type { ChecklistItem, NoteDTO, UndoRef } from '$lib/types';
 
 	let { data } = $props();
-	const notes = $derived(data.notes as NoteDTO[]);
+	type DisplayNote = NoteDTO & { _queuedKey?: string; _queuedFailed?: boolean };
+	let queuedOps = $state<Op[]>([]);
+	function opToNote(op: Op): DisplayNote {
+		const p = op.payload as Partial<NoteDTO> & { items?: ChecklistItem[] };
+		const now = op.editedAt ?? new Date().toISOString();
+		return {
+			id: (p.id as string) || op.key,
+			type: p.type === 'checklist' ? 'checklist' : 'text',
+			title: p.title ?? '',
+			body: p.body ?? '',
+			color: (p.color as NoteDTO['color']) ?? null,
+			pinned: !!p.pinned,
+			archived: false,
+			trashed: false,
+			revision: 0,
+			createdAt: now,
+			updatedAt: now,
+			items: Array.isArray(p.items) ? p.items : [],
+			labels: Array.isArray(p.labels) ? p.labels : [],
+			binders: Array.isArray(p.binders) ? p.binders : [],
+			images: [],
+			_queuedKey: op.key,
+			_queuedFailed: !!op.failed,
+		};
+	}
+	const notes = $derived.by((): DisplayNote[] => {
+		const server = data.notes as DisplayNote[];
+		if (data.scope !== 'active' || data.q || data.labelFilter.length || data.binder) return server;
+		const ids = new Set(server.map((n) => n.id));
+		const pending = queuedOps.map(opToNote).filter((n) => !ids.has(n.id));
+		return [...pending, ...server];
+	});
 	const pinned = $derived(notes.filter((n) => n.pinned));
 	const rest = $derived(notes.filter((n) => !n.pinned));
 	const labelName = (id: string) => data.labels.find((l) => l.id === id)?.name ?? '';
@@ -48,22 +80,26 @@
 	}
 
 	// ---------- open note ----------
-	let open = $state<NoteDTO | 'new' | null>(null);
+	let open = $state<DisplayNote | 'new' | null>(null);
 	let seed = $state<{ title: string; body: string } | undefined>(undefined);
 	// an open note = one history entry: Back / edge swipe closes it and stays on Keep (owner 2026-11-14)
 	let pushed = false;
-	function show(n: NoteDTO | 'new', initial?: { title: string; body: string }) {
+	function show(n: DisplayNote | 'new', initial?: { title: string; body: string }) {
 		seed = initial;
 		open = n;
 		if (!pushed) pushState('', { keepNote: n === 'new' ? 'new' : n.id });
 		pushed = true;
 	}
 	function hide() {
-		if (pushed)
-			history.back(); // the effect below clears `open`
-		else {
-			open = null;
-			seed = undefined;
+		open = null;
+		seed = undefined;
+		if (!pushed) return;
+		const st = history.state?.['sveltekit:states'];
+		if (st?.keepNote) {
+			pushed = false;
+			history.back();
+		} else if (!st?.layer) {
+			pushed = false;
 		}
 	}
 	function parseShared(u: URL): { title: string; body: string } | undefined {
@@ -93,14 +129,25 @@
 		const pop = () => {
 			// back onto the note's own entry or a layer above it = a sheet on top of it closed (#107): the note stays
 			const st = history.state?.['sveltekit:states'];
+			if (pushed && !open && st?.keepNote) {
+				pushed = false;
+				history.back();
+				return;
+			}
 			if (!pushed || st?.keepNote || st?.layer) return;
 			pushed = false;
 			open = null;
 			seed = undefined;
 			if (refreshing()) setTimeout(() => void invalidateAll());
 		};
+		const syncQueued = () => (queuedOps = queuedNewNotes());
+		syncQueued();
 		addEventListener('popstate', pop);
-		return () => removeEventListener('popstate', pop);
+		addEventListener('lt:queue', syncQueued);
+		return () => {
+			removeEventListener('popstate', pop);
+			removeEventListener('lt:queue', syncQueued);
+		};
 	}); // ?note=… (search, reminders, widget), ?new (Ctrl+K, widget +, shortcut) and ?share/title/text/url (#117)
 	afterNavigate(() => {
 		const id = page.url.searchParams.get('note');
@@ -402,7 +449,7 @@
 			</div>
 		{/if}
 
-		{#snippet card(n: NoteDTO)}
+		{#snippet card(n: DisplayNote)}
 			<article
 				class="note"
 				data-id={n.id}
@@ -449,10 +496,13 @@
 							? 'can edit'
 							: 'view only'}
 					</p>{/if}
+				{#if n._queuedKey}<div>
+						<span class="tag waiting">{n._queuedFailed ? "Couldn't sync" : 'Waiting to sync'}</span>
+					</div>{/if}
 				{#if n.labels.length}<div>
 						{#each n.labels as l (l)}<span class="tag">#{labelName(l)}</span>{/each}
 					</div>{/if}
-				{#if data.scope !== 'shared'}<div class="acts" class:trash={data.scope === 'trash'}>
+				{#if data.scope !== 'shared' && !n._queuedKey}<div class="acts" class:trash={data.scope === 'trash'}>
 						{#if data.scope === 'trash'}
 							<button
 								class="mini wide"
@@ -520,6 +570,7 @@
 		<KeepNote
 			note={open === 'new' ? null : open}
 			seed={open === 'new' ? seed : undefined}
+			queuedKey={open !== 'new' ? open._queuedKey : undefined}
 			labels={data.labels}
 			binders={data.binders}
 			colors={data.colors}
@@ -701,6 +752,9 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
+	}
+	.open li {
+		overflow-wrap: anywhere; /* #615: long unbroken checklist words wrap inside the card at 320 px */
 	}
 	.open li.done {
 		text-decoration: line-through;

@@ -29,12 +29,16 @@ export type Table = (typeof TABLES)[number];
 export interface Target {
 	t: Table;
 	id: string;
+	/** optional subset of columns to compare and restore (e.g. ['title'] for a page rename) */
+	cols?: string[];
 }
 type Row = Record<string, unknown>;
 interface Snap extends Target {
 	before: Row | null;
 	/** the row right after the action; null = it did not exist */
 	after: Row | null;
+	/** #575: optional edit-session key so repeated saves in one focus session coalesce into one undo entry */
+	key?: string;
 }
 export interface UndoRef {
 	id: string;
@@ -74,14 +78,55 @@ export function undoable<T>(
 	label: string,
 	targets: Target[],
 	fn: () => { result: T; created?: Target[] },
+	opts?: { coalesceKey?: string },
 ): { result: T; undo: UndoRef } {
 	return db().transaction(() => {
+		const now = nowUtcIso();
+		const key = opts?.coalesceKey;
+		if (key) {
+			const prev = db()
+				.prepare(
+					`SELECT id, label, rows FROM undo_actions WHERE user_id = ? AND undone_at IS NULL AND expires_at > ?
+					 ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+				)
+				.get(userId, now) as { id: string; label: string; rows: string } | undefined;
+			if (prev) {
+				const prevRows = JSON.parse(prev.rows) as Snap[];
+				const same =
+					prevRows.length === targets.length &&
+					prevRows.every(
+						(s, i) =>
+							s.key === key &&
+							s.t === targets[i]?.t &&
+							s.id === targets[i]?.id &&
+							JSON.stringify(s.cols ?? null) === JSON.stringify(targets[i]?.cols ?? null),
+					);
+				if (same) {
+					const { result } = fn();
+					const updated: Snap[] = prevRows.map((s) => ({ ...s, after: get(s.t, s.id) ?? null }));
+					const noop = updated.every(
+						(s) => comparable(s.t, s.before, s.cols) === comparable(s.t, s.after, s.cols),
+					);
+					if (noop) {
+						db().prepare(`UPDATE undo_actions SET undone_at = ? WHERE id = ?`).run(now, prev.id);
+					} else {
+						db()
+							.prepare(`UPDATE undo_actions SET rows = ?, created_at = ?, expires_at = ? WHERE id = ?`)
+							.run(JSON.stringify(updated), now, isoPlus(now, EXPIRES_MS), prev.id);
+					}
+					return { result, undo: { id: prev.id, label: prev.label } };
+				}
+			}
+		}
 		const before = new Map(targets.map((x) => [`${x.t}:${x.id}`, { ...x, before: get(x.t, x.id) ?? null }]));
 		const { result, created = [] } = fn();
 		for (const x of created) if (!before.has(`${x.t}:${x.id}`)) before.set(`${x.t}:${x.id}`, { ...x, before: null });
-		const rows: Snap[] = [...before.values()].map((s) => ({ ...s, after: get(s.t, s.id) ?? null }));
+		const rows: Snap[] = [...before.values()].map((s) => ({
+			...s,
+			after: get(s.t, s.id) ?? null,
+			...(key ? { key } : {}),
+		}));
 		const id = newId('und');
-		const now = nowUtcIso();
 		db()
 			.prepare(`INSERT INTO undo_actions (id, user_id, label, rows, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`)
 			.run(id, userId, label, JSON.stringify(rows), now, isoPlus(now, EXPIRES_MS));
@@ -101,7 +146,8 @@ function withoutVolatile(row: Row): Row {
 
 /** the "can't undo safely" shape: opening a page moves `last_opened_at` (the client re-reads itself after
  *  every save), which is not an edit — any other column changing still blocks the undo. */
-function comparable(t: Table, row: Row | null): string {
+function comparable(t: Table, row: Row | null, cols?: string[]): string {
+	if (row && cols?.length) return JSON.stringify(Object.fromEntries(cols.map((c) => [c, row[c]])));
 	if (row && t === 'pages') {
 		const out = { ...row };
 		delete out.last_opened_at;
@@ -154,8 +200,11 @@ export function undo(userId: string, id?: string): { label: string } {
 					stuck = a.id;
 					throw e;
 				}
-				if (comparable(r.t, cur ?? null) !== comparable(r.t, r.after))
+				if (comparable(r.t, cur ?? null, r.cols) !== comparable(r.t, r.after, r.cols)) {
+					// retire refused entry so earlier undo entries remain reachable
+					stuck = a.id;
 					throw new ApiFail(409, 'cant_undo', `Can't undo safely: "${a.label}" was changed since.`);
+				}
 			}
 			// parents before children on re-insert (a step needs its item), children first on delete
 			const order = (t: Table) => TABLES.indexOf(t);
@@ -179,7 +228,7 @@ export function undo(userId: string, id?: string): { label: string } {
 								)
 								.run(values);
 						} else {
-							const cols = Object.keys(values).filter((c) => c !== 'id');
+							const cols = r.cols?.length ? r.cols : Object.keys(values).filter((c) => c !== 'id');
 							db().prepare(`UPDATE ${r.t} SET ${cols.map((c) => `"${c}" = @${c}`).join(', ')} WHERE id = @id`).run(values);
 						}
 					} else {
@@ -187,7 +236,7 @@ export function undo(userId: string, id?: string): { label: string } {
 						db().prepare(`INSERT INTO ${r.t} (${all.map((c) => `"${c}"`).join(', ')}) VALUES (${all.map((c) => `@${c}`).join(', ')})`).run(values);
 					}
 				}
-				// #542: keep FTS search index aligned after restoring or removing pages and Keep notes
+				// #542 #575: keep FTS search index aligned after restoring or removing pages and Keep notes
 				for (const r of rows) {
 					if (r.t === 'pages') {
 						if (!r.before) fts.unindex('page', r.id);

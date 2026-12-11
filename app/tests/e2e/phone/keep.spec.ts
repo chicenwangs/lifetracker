@@ -107,3 +107,23 @@ test('C6 phone Trash: Restore + Delete forever are 48 dp; Restore brings the not
 	await page.goto('/keep');
 	await expect(page.locator('article.note', { hasText: title })).toBeVisible();
 });
+
+// #615: a long unbroken checklist word wraps inside the card without horizontal page scroll
+test('long unbroken checklist word does not scroll /keep sideways (#615)', async () => {
+	const word = 'W'.repeat(120);
+	await page.evaluate(async (w) => {
+		await fetch('/api/keep/notes', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				title: `Long ${w.slice(0, 10)}`,
+				type: 'checklist',
+				items: [{ text: w, checked: false, parentId: null }],
+			}),
+		});
+	}, word);
+	await page.goto('/keep');
+	await expect(page.locator('article.note').first()).toBeVisible();
+	const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+	expect(overflow).toBeLessThanOrEqual(1);
+});

@@ -260,6 +260,8 @@ export const patchSchema = z
 		doc: z.object({ type: z.literal('doc'), content: z.array(z.unknown()).max(MAX_BLOCKS) }).passthrough(),
 		/** optimistic lock (409 on mismatch, DESIGN §18) */
 		revision: z.number().int(),
+		/** #575: client focus-session id so pauses while typing a title coalesce into one undo entry */
+		editSession: z.string().max(64),
 	})
 	.partial()
 	.strict();
