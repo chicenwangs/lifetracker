@@ -44,7 +44,7 @@ function propOf(ownerId: string, propId: string): PropRaw {
 	return p ?? notFound();
 }
 function recordOf(ownerId: string, recordId: string) {
-	const r = db().prepare(`SELECT r.* FROM database_records r JOIN page_databases d ON d.id = r.database_id WHERE r.id = ? AND d.owner_id = ?`).get(recordId, ownerId) as { id: string; database_id: string; page_id: string | null } | undefined; // prettier-ignore
+	const r = db().prepare(`SELECT r.* FROM database_records r JOIN page_databases d ON d.id = r.database_id WHERE r.id = ? AND d.owner_id = ?`).get(recordId, ownerId) as { id: string; database_id: string; page_id: string | null; revision: number } | undefined; // prettier-ignore
 	return r ?? notFound();
 }
 const props = (dbId: string): DbProp[] =>
@@ -136,10 +136,11 @@ export function get(
 	const view = vs.find((v) => v.id === o.viewId) ?? vs[0];
 	// card 25: the record page's icon + cover ride along, so a gallery card needs no page fetch of its own
 	const recs = db()
-		.prepare(`SELECT r.id, r.page_id, p.icon, p.cover_attachment_id AS coverId FROM database_records r LEFT JOIN pages p ON p.id = r.page_id AND p.deleted_at IS NULL WHERE r.database_id = ? ORDER BY r.position LIMIT ?`)
+		.prepare(`SELECT r.id, r.page_id, r.revision, p.icon, p.cover_attachment_id AS coverId FROM database_records r LEFT JOIN pages p ON p.id = r.page_id AND p.deleted_at IS NULL WHERE r.database_id = ? ORDER BY r.position LIMIT ?`)
 		.all(id, MAX_RECORDS) as {
 		id: string;
 		page_id: string | null;
+		revision: number;
 		icon: string | null;
 		coverId: string | null;
 	}[]; // prettier-ignore
@@ -158,6 +159,7 @@ export function get(
 		return {
 			id: r.id,
 			pageId: r.page_id,
+			revision: r.revision,
 			icon: r.icon,
 			coverId: r.coverId,
 			values,
@@ -261,6 +263,7 @@ export function addRecord(ownerId: string, dbId: string, values: Record<string, 
 		return {
 			id,
 			pageId: null,
+			revision: Object.keys(values).length ? 2 : 1,
 			icon: null,
 			coverId: null,
 			values: Object.fromEntries(Object.entries(out).filter(([, v]) => v !== null)),
@@ -273,22 +276,44 @@ export function setValues(
 	ownerId: string,
 	recordId: string,
 	values: Record<string, unknown>,
+	expectedRevision?: number,
 ): Record<string, unknown> {
 	return txImmediate(() => {
 		const r = recordOf(ownerId, recordId);
 		const ps = props(r.database_id);
-		const t = now();
-		const out: Record<string, unknown> = {};
+		const checked: [DbProp, unknown][] = [];
 		for (const [pid, raw] of Object.entries(values)) {
 			const p = ps.find((x) => x.id === pid);
 			if (!p) bad('unknown property');
 			const c = checkValue((p as DbProp).type, raw, (p as DbProp).config);
 			if (!c.ok) bad(`${(p as DbProp).name}: ${c.error}`, 'bad_value');
-			const v = (c as { value: unknown }).value;
-			if (v === null) db().prepare(`DELETE FROM database_values WHERE record_id = ? AND property_id = ?`).run(recordId, pid);
-			else db().prepare(`INSERT INTO database_values (record_id, property_id, value_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (record_id, property_id) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`).run(recordId, pid, JSON.stringify(v), t); // prettier-ignore
-			out[pid] = v;
-			if ((p as DbProp).type === 'title' && r.page_id) db().prepare(`UPDATE pages SET title = ?, updated_at = ? WHERE id = ?`).run((v as string | null) ?? '', t, r.page_id); // prettier-ignore
+			checked.push([p as DbProp, (c as { value: unknown }).value]);
+		}
+		if (expectedRevision !== undefined && r.revision !== expectedRevision) {
+			// #620: retry after a lost reply succeeds idempotently when the server already holds every sent value
+			const stored = new Map(
+				(
+					db()
+						.prepare(`SELECT property_id, value_json FROM database_values WHERE record_id = ?`)
+						.all(recordId) as { property_id: string; value_json: string }[]
+				).map((row) => [row.property_id, JSON.parse(row.value_json) as unknown]),
+			);
+			const same =
+				checked.length > 0 &&
+				checked.every(([p, v]) => {
+					const cur = stored.has(p.id) ? stored.get(p.id) : null;
+					return JSON.stringify(cur) === JSON.stringify(v);
+				});
+			if (same) return Object.fromEntries(checked.map(([p, v]) => [p.id, v]));
+			throw new ApiFail(409, 'conflict', 'Changed elsewhere');
+		}
+		const t = now();
+		const out: Record<string, unknown> = {};
+		for (const [p, v] of checked) {
+			if (v === null) db().prepare(`DELETE FROM database_values WHERE record_id = ? AND property_id = ?`).run(recordId, p.id);
+			else db().prepare(`INSERT INTO database_values (record_id, property_id, value_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (record_id, property_id) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`).run(recordId, p.id, JSON.stringify(v), t); // prettier-ignore
+			out[p.id] = v;
+			if (p.type === 'title' && r.page_id) db().prepare(`UPDATE pages SET title = ?, updated_at = ? WHERE id = ?`).run((v as string | null) ?? '', t, r.page_id); // prettier-ignore
 		}
 		db()
 			.prepare(`UPDATE database_records SET updated_at = ?, revision = revision + 1 WHERE id = ?`)
@@ -386,10 +411,16 @@ export function addView(ownerId: string, dbId: string, name: string, type: DbVie
 }
 export function patchView(ownerId: string, viewId: string, p: z.infer<typeof viewPatchSchema>): void {
 	const v = db().prepare(`SELECT v.* FROM database_views v JOIN page_databases d ON d.id = v.database_id WHERE v.id = ? AND d.owner_id = ?`).get(viewId, ownerId) as { database_id: string; name: string; config_json: string; view_type: DbView['type'] } | undefined; // prettier-ignore
-	if (!v) notFound();
-	if (p.config)
-		checkConfig((v as { database_id: string }).database_id, p.config, v?.view_type as DbView['type']);
-	db().prepare(`UPDATE database_views SET name = ?, config_json = ? WHERE id = ?`).run(p.name ?? v?.name, p.config ? JSON.stringify(p.config) : v?.config_json, viewId); // prettier-ignore
+	if (!v) return notFound();
+	const prev = JSON.parse(v.config_json || '{}') as Record<string, unknown>;
+	const merged = p.config ? { ...prev, ...p.config } : prev;
+	// #633 / C11: an unrelated filter/sort save must not fail on a stale dateProp left in prev after retyping
+	if (p.config && p.config.dateProp === undefined && typeof merged.dateProp === 'string') {
+		const dp = props(v.database_id).find((x) => x.id === merged.dateProp);
+		if (!dp || dp.type !== 'date') delete merged.dateProp;
+	}
+	if (p.config) checkConfig(v.database_id, merged, v.view_type);
+	db().prepare(`UPDATE database_views SET name = ?, config_json = ? WHERE id = ?`).run(p.name ?? v.name, p.config ? JSON.stringify(merged) : v.config_json, viewId); // prettier-ignore
 }
 export function deleteView(ownerId: string, viewId: string): void {
 	const v = db().prepare(`SELECT v.database_id FROM database_views v JOIN page_databases d ON d.id = v.database_id WHERE v.id = ? AND d.owner_id = ?`).get(viewId, ownerId) as { database_id: string } | undefined; // prettier-ignore
@@ -421,6 +452,7 @@ export function getRecord(ownerId: string, recordId: string): { props: DbProp[];
 		row: {
 			id: r.id,
 			pageId: r.page_id,
+			revision: r.revision,
 			icon: pg?.icon ?? null,
 			coverId: pg?.coverId ?? null,
 			values,

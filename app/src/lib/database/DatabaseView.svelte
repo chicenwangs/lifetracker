@@ -158,10 +158,10 @@
 		await load();
 		return true;
 	}
-	const saveView = async (c: ViewConfig) => {
+	const saveView = async (c: Partial<ViewConfig>) => {
 		saving = true;
 		try {
-			const clean: ViewConfig = { ...c };
+			const clean: Partial<ViewConfig> = { ...c };
 			// a dead dateProp (deleted or retyped) must not block an unrelated filter/sort save
 			if (clean.dateProp && !dateCols.some((p) => p.id === clean.dateProp)) delete clean.dateProp;
 			await run(() => patch(`/api/database-views/${d?.viewId}`, { config: clean }));
@@ -191,7 +191,7 @@
 		const j = next.indexOf(v); // picking the other slot's property swaps the two
 		if (j >= 0 && j !== i) next[j] = next[i] ?? '';
 		next[i] = v;
-		void saveView({ ...cfg, cardProps: [...new Set(next.filter(Boolean))].slice(0, 2) });
+		void saveView({ cardProps: [...new Set(next.filter(Boolean))].slice(0, 2) });
 	}
 	async function renameView() {
 		const name = await askText('Rename the view', { value: view?.name, ok: 'Rename' });
@@ -216,7 +216,7 @@
 		const value =
 			p.type === 'number' ? Number(nf.value) : p.type === 'checkbox' ? nf.value === 'yes' : nf.value;
 		const f: Filter = noValue ? { prop: p.id, op: nf.op } : { prop: p.id, op: nf.op, value };
-		void saveView({ ...cfg, filters: [...(cfg.filters ?? []), f] });
+		void saveView({ filters: [...(cfg.filters ?? []), f] });
 		panel = null;
 		nf = { prop: '', op: '', value: '' };
 	}
@@ -237,7 +237,7 @@
 	// ---------- columns ----------
 	function toggleHidden(id: string) {
 		const h = cfg.hidden ?? [];
-		void saveView({ ...cfg, hidden: h.includes(id) ? h.filter((x) => x !== id) : [...h, id] });
+		void saveView({ hidden: h.includes(id) ? h.filter((x) => x !== id) : [...h, id] });
 	}
 	function shift(id: string, dir: -1 | 1) {
 		const ids = ordered.map((p) => p.id);
@@ -245,7 +245,7 @@
 		const j = i + dir;
 		if (j < 0 || j >= ids.length) return;
 		[ids[i], ids[j]] = [ids[j] as string, ids[i] as string];
-		void saveView({ ...cfg, order: ids });
+		void saveView({ order: ids });
 	}
 	async function addProp(type: PropType) {
 		const name = np.trim() || TYPE_LABEL[type].replace(/^\S+ /, '');
@@ -305,11 +305,23 @@
 	}
 
 	// ---------- records ----------
-	async function setValue(r: DbRow, p: DbProp, v: unknown): Promise<string | null> {
+	// #620: serialize saves per record so Tabbing between cells reads the updated revision after the first PATCH returns
+	const saves: Record<string, Promise<unknown>> = {};
+	function setValue(r: DbRow, p: DbProp, v: unknown): Promise<string | null> {
+		const next = (saves[r.id] ?? Promise.resolve()).then(() => setValueNow(r, p, v));
+		saves[r.id] = next.catch(() => null);
+		return next;
+	}
+	async function setValueNow(r: DbRow, p: DbProp, v: unknown): Promise<string | null> {
 		try {
-			const out = await patch<{ values: Record<string, unknown> }>(`/api/database-records/${r.id}`, {
-				values: { [p.id]: v },
-			});
+			const out = await patch<{ values: Record<string, unknown>; revision?: number }>(
+				`/api/database-records/${r.id}`,
+				{
+					values: { [p.id]: v },
+					...(r.revision !== undefined ? { revision: r.revision } : {}),
+				},
+			);
+			if (out.revision !== undefined) r.revision = out.revision;
 			r.values[p.id] = out.values[p.id];
 			r.invalid = r.invalid?.filter((x) => x !== p.id);
 			// #602: a filter or sort on this column must see the new value (a plain Tab between cells is not reloaded)
@@ -470,7 +482,7 @@
 							type="button"
 							class="pill on"
 							aria-label="Remove filter: {filterText(f)}"
-							onclick={() => saveView({ ...cfg, filters: (cfg.filters ?? []).filter((_, j) => j !== i) })}
+							onclick={() => saveView({ filters: (cfg.filters ?? []).filter((_, j) => j !== i) })}
 							>{filterText(f)} ✕</button
 						>
 					{:else}
@@ -483,7 +495,7 @@
 							type="button"
 							class="pill on"
 							aria-label="Remove sort: {prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'}"
-							onclick={() => saveView({ ...cfg, sort: null })}
+							onclick={() => saveView({ sort: null })}
 							>{prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'} ✕</button
 						>
 					{:else}
@@ -491,14 +503,12 @@
 					{/if}
 				{/if}
 				{#if owner && (cfg.filters ?? []).length > 1}
-					<button type="button" class="pill" onclick={() => saveView({ ...cfg, filters: [] })}
-						>Clear all</button
-					>
+					<button type="button" class="pill" onclick={() => saveView({ filters: [] })}>Clear all</button>
 					<button
 						type="button"
 						class="pill"
 						title="Switch how filters combine"
-						onclick={() => saveView({ ...cfg, conj: cfg.conj === 'or' ? 'and' : 'or' })}
+						onclick={() => saveView({ conj: cfg.conj === 'or' ? 'and' : 'or' })}
 						>{cfg.conj === 'or' ? 'Any filter can match' : 'All filters must match'}</button
 					>
 				{/if}
@@ -561,7 +571,7 @@
 				class="panel"
 				onsubmit={(e) => {
 					e.preventDefault();
-					if (ns.prop) void saveView({ ...cfg, sort: { ...ns } });
+					if (ns.prop) void saveView({ sort: { ...ns } });
 					panel = null;
 				}}
 			>
@@ -669,7 +679,7 @@
 						aria-label="Group by"
 						disabled={!owner || saving}
 						value={bset.groupBy}
-						onchange={(e) => saveView({ ...cfg, groupBy: e.currentTarget.value })}
+						onchange={(e) => saveView({ groupBy: e.currentTarget.value })}
 					>
 						{#each selectProps as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 					</select>
@@ -705,7 +715,7 @@
 							aria-label="Date property"
 							disabled={!owner || saving}
 							value={dateCol}
-							onchange={(e) => saveView({ ...cfg, dateProp: e.currentTarget.value })}
+							onchange={(e) => saveView({ dateProp: e.currentTarget.value })}
 						>
 							{#if staleDate}<option value={cfg.dateProp} disabled>(gone)</option>{/if}
 							{#each dateCols as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
@@ -729,7 +739,6 @@
 						value={cardSize}
 						onchange={(e) =>
 							saveView({
-								...cfg,
 								// a deleted Card shows pick must not 400 the size save: write the sanitised pair too
 								cardProps: cardShows,
 								cardSize: e.currentTarget.value as 's' | 'm' | 'l',
