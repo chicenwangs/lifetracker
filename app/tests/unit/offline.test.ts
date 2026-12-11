@@ -1,11 +1,13 @@
 // #181: a queued offline op is kept when the server fails or the session expired; only a clear 4xx drops it.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+	dropQueued,
 	enqueue,
 	enqueueAction,
 	flushQueue,
 	markSignOut,
 	queued,
+	queuedNewNotes,
 	settleSignOut,
 	startQueueRetry,
 } from '../../src/lib/client/offline';
@@ -82,6 +84,118 @@ describe('stale note edit', () => {
 		expect(r).toMatchObject({ sent: 0, copies: 1 });
 		expect(calls[1]).toContain('(offline copy)');
 		expect(queued()).toBe(0);
+	});
+
+	it('does not count or drop a conflict copy when the copy POST fails with 500 (#629)', async () => {
+		enqueue({ key: 'k1', noteId: 'k1', revision: 1, payload: { title: 'Mine' } });
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) => {
+				if (url.endsWith('/k1'))
+					return new Response(JSON.stringify({ message: 'conflict' }), { status: 409 });
+				return new Response(JSON.stringify({ code: 'internal', message: 'Something broke' }), {
+					status: 500,
+				});
+			}),
+		);
+		const r = await flushQueue();
+		expect(r).toMatchObject({ sent: 0, copies: 0 });
+		expect(queued()).toBe(1);
+	});
+
+	it('caps long title at 300 chars on 409 offline copy and dropQueued removes superseded draft (#629 #547)', async () => {
+		const longTitle = 'A'.repeat(295);
+		enqueue({ key: 'k2', noteId: 'k2', revision: 1, payload: { title: longTitle } });
+		let postedTitle = '';
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string, init?: RequestInit) => {
+				if (url.endsWith('/k2'))
+					return new Response(JSON.stringify({ message: 'conflict' }), { status: 409 });
+				postedTitle = (JSON.parse(String(init?.body)) as { title: string }).title;
+				return new Response(JSON.stringify({ note: { id: 'kn_copy' } }), { status: 201 });
+			}),
+		);
+		const r = await flushQueue();
+		expect(r).toMatchObject({ sent: 0, copies: 1, copyFailed: 0 });
+		expect(postedTitle.length).toBeLessThanOrEqual(300);
+		expect(postedTitle.endsWith('(offline copy)')).toBe(true);
+
+		enqueue({ key: 'new_1', noteId: null, payload: { title: 'Draft' } });
+		expect(queued()).toBe(1);
+		dropQueued('new_1');
+		expect(queued()).toBe(0);
+	});
+
+	it('keeps a 4xx refused conflict copy as a local failed note without auto-retrying it (#629)', async () => {
+		enqueue({
+			key: 'k3',
+			noteId: 'k3',
+			revision: 1,
+			payload: { title: 'LostText', body: 'important offline text' },
+		});
+		let copyPosts = 0;
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) => {
+				if (url.endsWith('/k3')) return new Response('{"message":"conflict"}', { status: 409 });
+				copyPosts++;
+				return new Response('{"message":"bad"}', { status: 400 });
+			}),
+		);
+		const r1 = await flushQueue();
+		expect(r1).toMatchObject({ sent: 0, copies: 0, copyFailed: 1 });
+		expect(queued()).toBe(0); // not counted as pending retry
+		const local = queuedNewNotes();
+		expect(local).toHaveLength(1);
+		expect(local[0]).toMatchObject({
+			noteId: null,
+			failed: true,
+			payload: { title: 'LostText (offline copy)', body: 'important offline text' },
+		});
+		// a subsequent flush does not retry the failed copy
+		const r2 = await flushQueue();
+		expect(r2).toMatchObject({ sent: 0, copies: 0, copyFailed: 0 });
+		expect(copyPosts).toBe(1);
+	});
+
+	it('keeps a re-edited failed new note on the device when a 4xx flush refuses it again (#629)', async () => {
+		enqueue({
+			key: 'failed_new_1',
+			noteId: null,
+			failed: true,
+			payload: { title: 'Kept', body: 'first draft' },
+		});
+		// reopening the failed note offline and editing re-enqueues the same key without failed
+		enqueue({
+			key: 'failed_new_1',
+			noteId: null,
+			payload: { title: 'Kept', body: 'edited offline draft' },
+		});
+		expect(queued()).toBe(1);
+		let posts = 0;
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => {
+				posts++;
+				return new Response('{"message":"bad"}', { status: 400 });
+			}),
+		);
+		const r1 = await flushQueue();
+		expect(r1).toMatchObject({ sent: 0, copies: 0, copyFailed: 1 });
+		expect(queued()).toBe(0);
+		const local = queuedNewNotes();
+		expect(local).toHaveLength(1);
+		expect(local[0]).toMatchObject({
+			key: 'failed_new_1',
+			noteId: null,
+			failed: true,
+			payload: { title: 'Kept', body: 'edited offline draft' },
+		});
+		// a subsequent flush does not retry it
+		const r2 = await flushQueue();
+		expect(r2).toMatchObject({ sent: 0, copies: 0, copyFailed: 0 });
+		expect(posts).toBe(1);
 	});
 });
 

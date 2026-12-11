@@ -1282,7 +1282,7 @@ test('v2 P8: phone Week/Month/More, PWA manifest, offline badge + Keep queue, He
 	await expect(d.locator('[role=dialog].note .state')).toContainText("will save when you're back");
 	await d.locator('[role=dialog].note').getByRole('button', { name: 'Close' }).click();
 	await ctx.setOffline(false);
-	await expect(d.locator('.toast')).toContainText('Back online: 1 note change(s) sent');
+	await expect(d.locator('.toast')).toContainText('Back online: 1 note sent');
 	await expect(d.locator('article.note', { hasText: 'written on the train' })).toBeVisible();
 
 	// ONB-005/006: Help restarts the tour; a resize mid-tour keeps it usable; Finish is saved

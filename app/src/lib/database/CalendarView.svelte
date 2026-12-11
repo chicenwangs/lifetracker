@@ -107,7 +107,7 @@
 			showToast('Created', {
 				undo: async () => {
 					try {
-						await del(`/api/database-records/${out.row.id}`);
+						await del(`/api/database-records/${out.row.id}?noUndo=1`);
 						await onreload();
 					} catch (e) {
 						showError(e);

@@ -7,6 +7,7 @@ import { openItem } from './peek.svelte';
 import { invalidateAll } from './refresh';
 import { actReminder, type ReminderAction } from './reminderAction';
 import { showToast, toast } from './toast.svelte';
+import { undoLast } from './undo.svelte';
 
 type Hit = {
 	id: string;
@@ -19,7 +20,16 @@ type Hit = {
 };
 
 async function act(id: string, action: ReminderAction) {
-	const refresh = await actReminder(id, action, (rid, a) => post(`/api/reminders/${rid}`, { action: a }));
+	let undoId: string | undefined;
+	const refresh = await actReminder(id, action, async (rid, a) => {
+		const r = await post<{ undo?: { id: string } }>(`/api/reminders/${rid}`, { action: a });
+		undoId = r.undo?.id;
+		return r;
+	});
+	if (action === 'done' && refresh && undoId) {
+		const u = undoId;
+		showToast('Marked done', { undo: () => void undoLast(u) });
+	}
 	if (refresh) {
 		calendarChanged();
 		await invalidateAll();

@@ -90,9 +90,15 @@ describe('C3 icon schema and the PATCH route', () => {
 		expect(set.json.undo?.label).toBe('Icon "Icon route"');
 		expect(undoCount()).toBe(before + 1);
 		expect(pages.get(owner.id, p.id).icon).toBe('📄'); // survives a reload
-		// a title-only PATCH is the old path: no journal row for autosaves
-		expect((await patchRoute(owner, p.id, { title: 'Renamed' })).json.undo).toBeUndefined();
-		expect(undoCount()).toBe(before + 1);
+		// #575: a title-only PATCH is journaled as a rename; a doc-only autosave is not
+		expect((await patchRoute(owner, p.id, { title: 'Renamed' })).json.undo?.label).toBe(
+			'Rename "Icon route"',
+		);
+		expect(undoCount()).toBe(before + 2);
+		expect(
+			(await patchRoute(owner, p.id, { doc: { type: 'doc', content: [{ type: 'paragraph' }] } })).json.undo,
+		).toBeUndefined();
+		expect(undoCount()).toBe(before + 2);
 		const gone = await patchRoute(owner, p.id, { icon: null });
 		expect(gone.json.page?.icon).toBeNull();
 		expect(pages.get(owner.id, p.id).icon).toBeNull();

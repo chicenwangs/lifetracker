@@ -6,6 +6,7 @@ import { api, body, me, notFound } from '$lib/server/http';
 import * as keep from '$lib/server/repo/keep';
 import { level, need } from '$lib/server/repo/shares';
 import { recalcOwner } from '$lib/server/reminders';
+import { undoable, retire, type UndoRef } from '$lib/server/undo';
 
 export const GET = api((e) => {
 	const u = me(e);
@@ -25,9 +26,48 @@ export const PATCH = api(async (e) => {
 		keep.get(u.id, id); // 404 unless this is the owner's note
 		owner = u.id;
 	} else owner = need('note', u.id, id, 'edit');
-	const note = keep.update(owner, id, owner === u.id ? p : { title: p.title, body: p.body, type: p.type, items: p.items, revision: p.revision, editedAt: p.editedAt }); // prettier-ignore
+	const retireId = e.request.headers.get('x-undo-retire');
+	const flagOnly =
+		!retireId &&
+		owner === u.id &&
+		(p.archived !== undefined || p.trashed !== undefined || p.pinned !== undefined) &&
+		p.title === undefined &&
+		p.body === undefined &&
+		p.type === undefined &&
+		p.items === undefined &&
+		p.labels === undefined &&
+		p.binders === undefined &&
+		p.images === undefined &&
+		p.color === undefined;
+	let note: keep.NoteDTO;
+	let undo: UndoRef | undefined;
+	if (flagOnly) {
+		const label =
+			p.trashed === true
+				? 'Delete note'
+				: p.trashed === false
+					? 'Restore note'
+					: p.archived === true
+						? 'Archive note'
+						: p.archived === false
+							? 'Unarchive note'
+							: p.pinned
+								? 'Pin note'
+								: 'Unpin note';
+		const r = undoable(u.id, label, [{ t: 'keep_notes', id }], () => ({
+			result: keep.update(owner, id, p),
+		}));
+		note = r.result;
+		undo = r.undo;
+	} else {
+		note = keep.update(owner, id, owner === u.id ? p : { title: p.title, body: p.body, type: p.type, items: p.items, revision: p.revision, editedAt: p.editedAt }); // prettier-ignore
+		if (retireId && owner === u.id) retire(u.id, retireId);
+	}
 	recalcOwner(owner);
-	return json({ note: owner === u.id ? note : { ...note, labels: [], binders: [] } });
+	return json({
+		note: owner === u.id ? note : { ...note, labels: [], binders: [] },
+		...(undo ? { undo } : {}),
+	});
 });
 export const DELETE = api((e) => {
 	keep.destroy(me(e).id, e.params.id ?? '');

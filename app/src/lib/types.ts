@@ -205,6 +205,7 @@ export interface DbView {
 export interface DbRow {
 	id: string;
 	pageId: string | null;
+	revision?: number;
 	/** the record page's emoji and cover attachment (card 25 gallery); null when there is no page or none set */
 	icon: string | null;
 	coverId: string | null;
