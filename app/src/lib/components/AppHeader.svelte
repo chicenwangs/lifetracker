@@ -131,7 +131,7 @@
 				href="/pages/{p.id}"
 				class="pin"
 				class:on={page.url.pathname === `/pages/${p.id}`}
-				title="Pinned page">{p.title || 'Untitled'}</a
+				title={p.title || 'Untitled'}>{p.title || 'Untitled'}</a
 			>
 		{/each}
 	</nav>
@@ -410,8 +410,8 @@
 		justify-content: flex-end;
 		align-items: center;
 	}
-	/* #614: keep header on one row across narrow desktop widths (700–1040+ px) by ellipsizing pinned pages */
-	@media (min-width: 700px) and (max-width: 1120px) {
+	/* #614: keep header on one row across narrow desktop widths (700–1360 px) by ellipsizing pinned pages */
+	@media (min-width: 700px) and (max-width: 1360px) {
 		.hdr {
 			gap: 8px;
 			padding: 8px 12px;

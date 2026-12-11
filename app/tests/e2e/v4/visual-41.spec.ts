@@ -28,8 +28,9 @@ test('#614: header stays on a single row at 720x900 with Search text visible and
 	expect(m.docSw).toBeLessThanOrEqual(720);
 });
 
-test('#614: with 3 pinned pages, every header control stays on screen on one row from 700 to 1040px', async () => {
-	const ids = await page.evaluate(async () => {
+test('#614: with 3 pinned pages, every header control stays on screen on one row from 700 to 1360px with full pin tooltips', async () => {
+	const titles = ['Quarterly Roadmap Alpha', 'Grocery Shopping List', 'Reading Notes 2026'];
+	const ids = await page.evaluate(async (ts) => {
 		const mk = async (title: string) => {
 			const r = await fetch('/api/pages', {
 				method: 'POST',
@@ -38,20 +39,16 @@ test('#614: with 3 pinned pages, every header control stays on screen on one row
 			});
 			return ((await r.json()) as { page: { id: string } }).page.id;
 		};
-		const created = [
-			await mk('Quarterly Roadmap Alpha'),
-			await mk('Grocery Shopping List'),
-			await mk('Reading Notes 2026'),
-		];
+		const created = [await mk(ts[0]!), await mk(ts[1]!), await mk(ts[2]!)];
 		await fetch('/api/page-shortcuts', {
 			method: 'PUT',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ ids: created }),
 		});
 		return created;
-	});
+	}, titles);
 	try {
-		for (const w of [700, 720, 840, 960, 1040]) {
+		for (const w of [700, 720, 840, 960, 1040, 1121, 1200, 1280, 1360]) {
 			await page.setViewportSize({ width: w, height: 900 });
 			await page.goto('/today');
 			const hdr = page.locator('header.hdr');
@@ -60,6 +57,7 @@ test('#614: with 3 pinned pages, every header control stays on screen on one row
 				const right = el.querySelector('.right') as HTMLElement;
 				const search = el.querySelector('button.search') as HTMLElement;
 				const acct = el.querySelector('.acct') as HTMLElement;
+				const pinTitles = [...el.querySelectorAll('nav a.pin')].map((a) => a.getAttribute('title'));
 				return {
 					h: Math.round(el.getBoundingClientRect().height),
 					sw: el.scrollWidth,
@@ -67,6 +65,7 @@ test('#614: with 3 pinned pages, every header control stays on screen on one row
 					searchRight: Math.round(search.getBoundingClientRect().right),
 					acctRight: Math.round(acct.getBoundingClientRect().right),
 					rightRight: Math.round(right.getBoundingClientRect().right),
+					pinTitles,
 				};
 			});
 			expect(m.h, `single row height at ${w}px`).toBeLessThanOrEqual(72);
@@ -74,6 +73,7 @@ test('#614: with 3 pinned pages, every header control stays on screen on one row
 			expect(m.docSw, `doc scrollWidth at ${w}px`).toBeLessThanOrEqual(w);
 			expect(m.searchRight, `Search visible at ${w}px`).toBeLessThanOrEqual(w);
 			expect(m.acctRight, `Account visible at ${w}px`).toBeLessThanOrEqual(w);
+			expect(m.pinTitles, `full pin titles on hover at ${w}px`).toEqual(titles);
 		}
 	} finally {
 		await page.evaluate(async (pids) => {
