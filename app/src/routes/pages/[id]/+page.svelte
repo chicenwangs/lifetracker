@@ -1,9 +1,10 @@
 <!-- One page: breadcrumbs, title, ⋯ menu (pin, move, export markdown, archive, delete, copy link), "Archived · Restore" bar, editor. -->
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { backCloses } from '$lib/client/layers';
+	import { backCloses, leave } from '$lib/client/layers';
 	import { modal } from '$lib/client/modal';
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
+	import { askConfirm } from '$lib/client/dialog.svelte';
 	import { invalidateAll, refreshing } from '$lib/client/refresh';
 	import { del, get, patch, post, apiFetch, ApiError } from '$lib/client/api';
 	import { takeFocusTitle, takeStarterHint } from '$lib/client/newPage';
@@ -19,6 +20,7 @@
 	import { isPhone } from '$lib/client/phone';
 	import { isApp } from '$lib/client/native';
 	import { DEFAULT_TZ } from '$lib/time';
+	import { uid } from '$lib/client/uid';
 	import type { PageDTO, PageNode, BacklinkDTO, UndoRef } from '$lib/types';
 
 	let { data } = $props();
@@ -68,19 +70,41 @@
 		};
 	});
 	// new page opened: take its title; a reload of the same page keeps what is being typed
+	let tt: ReturnType<typeof setTimeout> | null = null;
+	let titleDirty = false;
+	let titleEditId: string | null = null;
+	let pendingEditId: string | null = null;
+	let serverTitle = '';
+	let leaving = false;
 	let shownId = '';
 	let titleEl: HTMLInputElement | undefined = $state();
 	// card 26 C7: the starter hint shows once, right after creation; consumed so a reload or later visit drops it
 	let starterHint = $state(false);
 	$effect.pre(() => {
-		if (pg.id === shownId) return;
-		shownId = pg.id;
-		title = pg.title;
-		saveState = 'idle';
-		blOpen = backlinks.length > 0 && backlinks.length <= 5;
-		starterHint = takeStarterHint(pg.id);
-		// #545: a page just created from the New page button opens with the title focused
-		if (takeFocusTitle(pg.id)) void tick().then(() => titleEl?.focus());
+		if (pg.id !== shownId) {
+			shownId = pg.id;
+			serverTitle = pg.title;
+			title = pg.title;
+			saveState = 'idle';
+			titleDirty = false;
+			titleEditId = null;
+			pendingEditId = null;
+			leaving = false;
+			if (tt) {
+				clearTimeout(tt);
+				tt = null;
+			}
+			blOpen = backlinks.length > 0 && backlinks.length <= 5;
+			starterHint = takeStarterHint(pg.id);
+			// #545: a page just created from the New page button opens with the title focused
+			if (takeFocusTitle(pg.id)) void tick().then(() => titleEl?.focus());
+			return;
+		}
+		// #575: reflect external / undo title changes when the user is not mid-edit
+		if (pg.title !== serverTitle) {
+			serverTitle = pg.title;
+			if (!titleDirty) title = pg.title;
+		}
 	});
 
 	const rec = $derived(data.record);
@@ -95,10 +119,11 @@
 		}
 	}
 
-	let tt: ReturnType<typeof setTimeout> | null = null;
 	/** title saves run one at a time: two PATCHes could return out of order and hand the editor an old revision */
 	let titleChain: Promise<boolean> = Promise.resolve(true);
 	function onTitle() {
+		titleDirty = true;
+		pendingEditId = titleEditId ??= uid();
 		saveState = 'saving';
 		if (tt) clearTimeout(tt);
 		tt = setTimeout(() => {
@@ -118,18 +143,78 @@
 			// bump the revision, or the stale editor would overwrite the other writer's text.
 			const flushing = editor?.dirty() === true;
 			if ((await editor?.flush()) === false) return false;
-			const r = await patch<{ page: PageDTO }>(`/api/pages/${pg.id}`, { title });
+			const rev = editor?.getRevision() ?? pg.revision;
+			const editSession = pendingEditId ?? undefined;
+			const r = await patch<{ page: PageDTO }>(`/api/pages/${pg.id}`, {
+				title,
+				revision: rev,
+				...(editSession ? { editSession } : {}),
+			});
 			editor?.setRevision(r.page.revision);
+			serverTitle = r.page.title;
+			titleDirty = false;
 			saveState = 'saved';
 			// the flush already refreshed through onsaved; a title-only save is what still needs its own load
 			if (!flushing) await refresh();
 			return true;
 		} catch (e) {
-			saveState = 'failed';
+			const conflict = (e as { status?: number }).status === 409;
+			saveState = conflict ? 'conflict' : 'failed';
 			showError(e);
 			return false;
 		}
 	}
+	/** #591: Retry must resend a failed title save as well as any pending body save */
+	async function retryAll(): Promise<void> {
+		const hadTitle = titleDirty;
+		if (hadTitle) {
+			if (tt) {
+				clearTimeout(tt);
+				tt = null;
+			}
+			const ok = await queueTitleSave();
+			if (!ok) return;
+		}
+		if (editor?.dirty() || !hadTitle) await editor?.retry();
+	}
+	/** #588: warn before discarding unsaved/failed page edits on client-side navigation */
+	beforeNavigate((nav) => {
+		if (leaving || nav.willUnload || pg.access === 'view') return;
+		const hasUnsaved = saveState === 'failed' || saveState === 'conflict' || titleDirty || editor?.dirty();
+		if (!hasUnsaved) return;
+		nav.cancel();
+		const dest = nav.to?.url;
+		const popDelta = nav.type === 'popstate' ? (nav.delta ?? -1) : null;
+		const proceed = async () => {
+			leaving = true;
+			if (popDelta !== null) {
+				// Let the confirm dialog's backCloses teardown pop its own layer history entry and settle first
+				await new Promise((r) => setTimeout(r, 20));
+				history.go(popDelta);
+			} else if (dest) {
+				leave();
+				await goto(dest.pathname + dest.search + dest.hash);
+			} else {
+				// Let the confirm dialog's backCloses teardown pop its own layer history entry and settle first
+				await new Promise((r) => setTimeout(r, 20));
+				history.back();
+			}
+		};
+		void (async () => {
+			if (saveState !== 'failed' && saveState !== 'conflict') {
+				const ok1 = titleDirty ? await flushTitle() : true;
+				const ok2 = editor?.dirty() ? await editor.flush() : true;
+				if (ok1 && ok2) return void (await proceed());
+			}
+			const ok = await askConfirm("Unsaved changes couldn't be saved. Leave and discard them?", {
+				ok: 'Leave',
+				cancel: 'Stay',
+				danger: true,
+			});
+			if (!ok) return;
+			await proceed();
+		})();
+	});
 	/** card 17 fix: a title still inside the 500 ms window (or being saved now) is saved before a duplicate copies it */
 	async function flushTitle(): Promise<boolean> {
 		if (tt) {
@@ -413,10 +498,12 @@
 	async function moveTo(parentId: string | null) {
 		moving = false;
 		try {
-			await post(`/api/pages/${pg.id}/move`, { parentId });
+			const r = await post<{ ok: true; undo: UndoRef }>(`/api/pages/${pg.id}/move`, { parentId });
 			await invalidateAll();
 			const dest = tree.find((n) => n.id === parentId)?.title;
-			showToast(parentId ? `Moved to "${dest || 'Untitled'}"` : 'Moved to top level');
+			showToast(parentId ? `Moved to "${dest || 'Untitled'}"` : 'Moved to top level', {
+				undo: async () => void ((await undoLast(r.undo.id)) && (await invalidateAll())),
+			});
 		} catch (e) {
 			showError(e);
 		}
@@ -425,11 +512,18 @@
 		menu = false;
 		const sibs = tree.filter((n) => n.parentId === pg.parentId);
 		const i = sibs.findIndex((n) => n.id === pg.id);
+		if (dir === -1 && i <= 0) return;
+		if (dir === 1 && (i < 0 || i >= sibs.length - 1)) return;
 		const before = dir === -1 ? sibs[i - 1]?.id : sibs[i + 2]?.id;
-		if (dir === -1 && !before) return;
 		try {
-			await post(`/api/pages/${pg.id}/move`, { parentId: pg.parentId, before: before ?? null });
+			const r = await post<{ ok: true; undo: UndoRef }>(`/api/pages/${pg.id}/move`, {
+				parentId: pg.parentId,
+				before: before ?? null,
+			});
 			await invalidateAll();
+			showToast(dir === -1 ? 'Moved up' : 'Moved down', {
+				undo: async () => void ((await undoLast(r.undo.id)) && (await invalidateAll())),
+			});
 		} catch (e) {
 			showError(e);
 		}
@@ -468,7 +562,7 @@
 			{#if saveState === 'saving'}Saving…{:else if saveState === 'saved'}Saved{:else if saveState === 'failed'}<button
 					class="btn sm"
 					type="button"
-					onclick={() => editor?.retry()}>Save failed · Retry</button
+					onclick={() => void retryAll()}>Save failed · Retry</button
 				>{:else if saveState === 'conflict'}Changed elsewhere: copy your text, then <a
 					href="/pages/{pg.id}"
 					data-sveltekit-reload>reload</a
@@ -727,6 +821,8 @@
 				readonly={pg.access === 'view'}
 				bind:this={titleEl}
 				bind:value={title}
+				onfocus={() => (titleEditId = uid())}
+				onblur={() => (titleEditId = null)}
 				oninput={onTitle}
 				onkeydown={(e) => {
 					// #545: Enter / Down from the title goes into the editor
@@ -851,7 +947,9 @@
 </article>
 <svelte:window
 	onclick={(e) => menu && !(e.target as HTMLElement).closest('.menu-wrap') && (menu = false)}
-	onbeforeunload={(e) => editor?.dirty() && e.preventDefault()}
+	onbeforeunload={(e) =>
+		(editor?.dirty() || titleDirty || saveState === 'failed' || saveState === 'conflict') &&
+		e.preventDefault()}
 />
 
 <style>
