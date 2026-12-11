@@ -1,14 +1,14 @@
-# HANDOFF — current state (2026-12-11, v4.1.0 release prep)
+# HANDOFF — current state (2026-12-11, v4.1.0 live)
 
 Caveman doc. Read `AGENTS.md` first (one page), then this. Repo `github.com/chicenwangs/lifetracker`, branch `main`, PC copy `Desktop\life-tracker`.
 
 ## Now
 
-- **Latest release = v4.1.0** (release prep 2026-12-11; reliability, offline, phone polish & hardening release on top of v4.0.0; no database migration). `app/package.json` = 4.1.0. **Owner tags `v4.1.0` and deploys; agents never tag, release or deploy.** Android APK `life-tracker-4.1.0.apk` ships on that release; installed phones self-update.
-- Earlier: v4.0.0 (2026-11-26, migrations 0011 + 0012) + owner review fixes (2026-12-01). See `docs/BUILD-NOTES.md`.
-- Live = `https://planner.jeremyjosh.org` (homelab Docker Compose + Cloudflare Tunnel). Last verified 2026-11-19: `/healthz` → `version":"3.0.0"`, `jobs:true`; v4.x is **not deployed**. Owner deploys; agents never deploy and never touch live data.
-- **980 unit (1 skipped)** · **desktop e2e 544** · **phone e2e 351 + 337 landscape (14 skipped)** on the v4.1.0 release-prep branch (`lint`, `check`, `test:unit`, `build`, `test:e2e`, `test:e2e:phone` — 0 failed, 0 flaky).
-- Next = merge `release/4.1.0` → `main` on owner approval, then remaining open GitHub issues (`gh issue list --state open`). v2.1 backlog (`docs/v2/CHAT-HANDOFF.md` §v2.1) and `docs/REVIEW.md` Open items are parked. One branch + PR per issue off `main`.
+- **Latest release = v4.1.0** (released & live 2026-12-11, merge `b8145f9`; reliability, offline, phone polish & hardening release on top of v4.0.0; no database migration). `app/package.json` = 4.1.0. **Owner tags and deploys; agents never tag, release or deploy.** Android APK `life-tracker-4.1.0.apk` ships on that release; installed phones self-update.
+- Earlier: v4.0.0 (2026-12-02, migrations 0011 + 0012) + owner review fixes (2026-12-01). See `docs/BUILD-NOTES.md`.
+- Live = `https://planner.jeremyjosh.org` (homelab Docker Compose + Cloudflare Tunnel) — **v4.1.0 live** (deployed 2026-12-11). Owner deploys; agents never deploy and never touch live data.
+- **980 unit (1 skipped)** · **desktop e2e 544** · **phone e2e 351 + 337 landscape (14 skipped)** on `main` (`b8145f9`, `lint`, `check`, `test:unit`, `build`, `test:e2e`, `test:e2e:phone` — 0 failed, 0 flaky).
+- Next = milestone **4.1.1** (21 open issues) and milestone **4.2** (`#537`), see `gh issue list --state open`. v2.1 backlog (`docs/v2/CHAT-HANDOFF.md` §v2.1) and `docs/REVIEW.md` Open items are parked. One branch + PR per issue off `main`.
 
 Release history and per-phase test counts: `docs/v2/PHASES.md` (v4.0.0 row = one-release planner + Pages overhaul, migrations 0011/0012). Release notes: `docs/v2/RELEASE-NOTES.md`. What the app does now, newest first: `docs/BUILD-NOTES.md`.
 
@@ -40,7 +40,7 @@ Login: `phone` / `dyzw_qid3LlYwGbj` (`data/qa/TEST-LOGIN.txt`). `data/` is gitig
 - `better-sqlite3` pinned 12.11.1 (13.x has no Windows prebuilds). SvelteKit pinned 2.x.
 - Env via `$env/dynamic/private`; dev reads `app/.env`, scripts (`db:seed`, `reset-password`) read `.env` themselves.
 - `drizzle/0000_init.sql` is hand-patched (COALESCE index, username NOCASE) — recheck after `db:generate`.
-- Migrations 0000–0010, forward-only; boot runs them. Dormant tables stay.
+- Migrations 0000–0012, forward-only; boot runs them. Dormant tables stay.
 - Cloud sessions push via GitHub app as `Claude <noreply@anthropic.com>`.
 - e2e in the cloud container: `PW_CHROME=/usr/bin/google-chrome npx playwright test`.
 - E2E and a dev server share `.svelte-kit` — do not run two Vite servers on the same checkout. Different ports are fine; the same checkout is not.
