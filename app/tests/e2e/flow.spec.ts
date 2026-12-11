@@ -980,6 +980,8 @@ test('v2 P2 phone: opens on Today, Now card, + Add, Keep quick note, no sideways
 	await ph.getByRole('tab', { name: 'Quick note' }).click();
 	await ph.getByLabel('Note').fill('phone idea');
 	await ph.getByRole('button', { name: 'Save note' }).click();
+	await expect(ph.locator('.toast')).toContainText('Note saved');
+	await expect(ph.getByRole('dialog', { name: 'Add' })).toBeHidden();
 	await ph.getByRole('link', { name: 'Keep' }).click();
 	await expect(ph.locator('article.note', { hasText: 'phone idea' })).toBeVisible();
 	// MOB-008: no horizontal overflow at 360 px on the phone screens

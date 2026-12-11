@@ -118,13 +118,28 @@ test('#575 rename with typing pause = one undo entry, keeps body text, and updat
 		await title.fill('MangoPart575');
 		await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 		// pause while still focused, then add more text in the same rename session
+		const renameSave = page.waitForResponse(
+			(r) =>
+				r.url().endsWith(`/api/pages/${id}`) &&
+				r.request().method() === 'PATCH' &&
+				(r.request().postData()?.includes('Smoothie575') ?? false) &&
+				r.ok(),
+		);
 		await title.type(' Smoothie575');
-		await expect(page.getByRole('status').filter({ hasText: 'Saving…' })).toBeVisible();
+		await renameSave;
 		await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 		// type body text after renaming and wait for the body save to finish
+		const bodySave = page.waitForResponse(
+			(r) =>
+				r.url().endsWith(`/api/pages/${id}`) &&
+				r.request().method() === 'PATCH' &&
+				(r.request().postData()?.includes('Body stays intact') ?? false) &&
+				r.ok(),
+		);
 		await title.press('Enter');
+		await expect(page.getByLabel('Page content')).toBeFocused();
 		await page.keyboard.type('Body stays intact');
-		await expect(page.getByRole('status').filter({ hasText: 'Saving…' })).toBeVisible();
+		await bodySave;
 		await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 		// PageEditor owns Ctrl+Z on a page (D-V4-22); drive the app-wide journal from /pages
 		await page.goto('/pages');
