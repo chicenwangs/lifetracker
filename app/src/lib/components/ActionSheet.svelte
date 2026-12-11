@@ -8,7 +8,7 @@
 		onclose,
 	}: {
 		title: string;
-		actions: { label: string; danger?: boolean; disabled?: boolean; run: () => unknown }[];
+		actions: { label: string; hint?: string; danger?: boolean; disabled?: boolean; run: () => unknown }[];
 		onclose: () => void;
 	} = $props();
 </script>
@@ -24,7 +24,8 @@
 			onclick={() => {
 				onclose();
 				void a.run();
-			}}>{a.label}</button
+			}}
+			>{a.label}{#if a.hint}<span class="sub">{a.hint}</span>{/if}</button
 		>
 	{/each}
 </BottomSheet>
@@ -37,6 +38,7 @@
 	.act {
 		display: flex;
 		align-items: center;
+		gap: 8px;
 		min-height: 52px;
 		padding: 0 4px;
 		border: 0;
@@ -47,6 +49,11 @@
 		font-size: 16px;
 		text-align: left;
 		cursor: pointer;
+	}
+	.sub {
+		margin-left: auto;
+		font-size: 13px;
+		color: var(--muted);
 	}
 	.danger {
 		color: var(--danger);

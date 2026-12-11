@@ -64,11 +64,19 @@
 		if (!data.user || !waiting) return;
 		const r = await flushQueue();
 		waiting = queued();
-		if (r.sent || r.copies || r.planner) {
+		if (r.copyFailed) {
+			const ok = r.sent || r.copies || r.planner;
+			const suffix = ok ? ` (${r.sent + r.planner} synced)` : '';
+			showToast(`Couldn't sync ${r.copyFailed} offline ${r.copyFailed === 1 ? 'note' : 'notes'}${suffix}`, {
+				kind: 'error',
+			});
+			if (ok) await invalidateAll();
+		} else if (r.sent || r.copies || r.planner) {
+			const noteWord = r.sent === 1 ? 'note' : 'notes';
 			const msg = r.copies
-				? `Back online: ${r.sent} note change(s) sent, ${r.copies} kept as "(offline copy)" because they changed elsewhere`
+				? `Back online: ${r.sent} ${noteWord} sent, ${r.copies} kept as "(offline copy)" because they changed elsewhere`
 				: r.sent && !r.planner
-					? `Back online: ${r.sent} note change(s) sent`
+					? `Back online: ${r.sent} ${noteWord} sent`
 					: `Back online: ${r.sent + r.planner} change(s) synced`;
 			showToast(msg);
 			await invalidateAll();

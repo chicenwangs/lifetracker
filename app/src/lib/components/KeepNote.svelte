@@ -12,7 +12,7 @@
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { get, patch, post } from '$lib/client/api';
 	import { isPhone } from '$lib/client/phone';
-	import { enqueue, isOffline, noteQueued } from '$lib/client/offline';
+	import { dropQueued, enqueue, isOffline, noteQueued, queuedNewNotes } from '$lib/client/offline';
 	import {
 		canDictate,
 		dictate,
@@ -34,6 +34,7 @@
 		onclose,
 		onchanged,
 		shared,
+		queuedKey,
 	}: {
 		/** null = new note */
 		note: NoteDTO | null;
@@ -46,6 +47,8 @@
 		onchanged: () => void;
 		/** someone else's note shared with me: edit = text + checklist only; view = read only */
 		shared?: 'view' | 'edit';
+		/** #547: queue key when editing an offline-created note not yet on the server */
+		queuedKey?: string;
 	} = $props();
 	let sharing = $state(false);
 	// phone (#107): top bar Back · Pin · bell · ⋮, bottom + · colour; the rest in sheets
@@ -56,12 +59,15 @@
 	let listening = $state(false);
 	let denied = $state(false);
 	let bodyEl: HTMLTextAreaElement | undefined = $state();
+	let noteEl: HTMLDivElement | undefined = $state();
 
 	// svelte-ignore state_referenced_locally
 	const start = note;
 	// svelte-ignore state_referenced_locally
 	const initialSeed = seed;
-	let id = $state(start?.id ?? null);
+	// svelte-ignore state_referenced_locally
+	const initialQueuedKey = queuedKey;
+	let id = $state(initialQueuedKey ? null : (start?.id ?? null));
 	let revision = $state(start?.revision ?? 0);
 	let type = $state<'text' | 'checklist'>(start?.type ?? 'text');
 	let title = $state(start?.title ?? initialSeed?.title ?? '');
@@ -73,11 +79,21 @@
 	let noteBinders = $state<string[]>(start?.binders ?? []);
 	let images = $state(start?.images ?? []);
 	let brokenImgs = $state<string[]>([]); // previews that failed to load: filename card (#312)
-	let saveState = $state<'idle' | 'saving' | 'saved' | 'failed' | 'offline'>('idle');
-	const localKey = `new_${Math.random().toString(36).slice(2)}`; // a note made offline has no id yet
-	const newNoteId = `kn_${uid().replaceAll('-', '').slice(0, 26)}`; // same id on every create attempt: no duplicate (#308 #309)
+	let saveState = $state<'idle' | 'saving' | 'saved' | 'failed' | 'offline'>(
+		initialQueuedKey ? 'offline' : 'idle',
+	);
+	const localKey = initialQueuedKey ?? `new_${Math.random().toString(36).slice(2)}`; // a note made offline has no id yet
+	const newNoteId =
+		initialQueuedKey && start?.id && /^kn_[0-9a-z]{8,40}$/.test(start.id)
+			? start.id
+			: `kn_${uid().replaceAll('-', '').slice(0, 26)}`; // same id on every create attempt: no duplicate (#308 #309)
+	let queuedFailed = $state(
+		!!initialQueuedKey && !!queuedNewNotes().find((o) => o.key === initialQueuedKey)?.failed,
+	);
+	const unsyncedLabel = $derived(queuedFailed ? "Couldn't sync" : 'Waiting to sync');
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let dirty = false;
+	let deleted = false;
 	let saving: Promise<void> | null = null;
 	let tmp = 0;
 	const BODY_MAX = 20000; // the textarea's cap; a dictated insert never goes past it (C8)
@@ -97,6 +113,7 @@
 	}); // prettier-ignore
 
 	function changed() {
+		if (deleted) return;
 		dirty = true;
 		saveState = 'saving';
 		if (timer) clearTimeout(timer);
@@ -105,8 +122,9 @@
 	async function flush(): Promise<void> {
 		if (timer) clearTimeout(timer);
 		timer = null;
+		if (deleted) return;
 		if (saving) await saving; // one request at a time: never two creates
-		if (!dirty) return;
+		if (deleted || !dirty) return;
 		dirty = false;
 		if (!id && !hasContent()) {
 			saveState = 'idle';
@@ -119,6 +137,9 @@
 					: await post<{ note: NoteDTO }>('/api/keep/notes', { ...payload(), id: newNoteId });
 				id = r.note.id;
 				revision = r.note.revision;
+				// #547: clear any superseded offline draft so a later queue retry cannot overwrite this save
+				dropQueued(localKey);
+				dropQueued(r.note.id);
 				// server ids for new checklist rows, kept in place so typing isn't disturbed; children follow (#171)
 				const ids = new Map(items.map((it, i) => [it.id, r.note.items[i]?.id ?? it.id]));
 				items = items.map((it) => ({
@@ -176,9 +197,9 @@
 		if (!start && !id && (initialSeed?.title || initialSeed?.body)) dirty = true;
 		return () => {
 			// closed without close() (Android Back unmounts it, #209): a save that still fails waits on this device
-			if (dirty || saveState === 'failed')
+			if (!deleted && (dirty || saveState === 'failed'))
 				void flush().then(() => {
-					if (saveState !== 'failed') return;
+					if (deleted || saveState !== 'failed') return;
 					enqueue({ key: id ?? localKey, noteId: id, revision, payload: id ? payload() : { ...payload(), id: newNoteId } }); // prettier-ignore
 					showToast('Note not saved yet · kept on this device, tries again later');
 				});
@@ -270,9 +291,47 @@
 	// up/down = reorder among its siblings, sideways ≥ 40 px = indent / outdent. Keys: Alt+↑/↓, Tab/Shift+Tab.
 	let drag = $state<{ id: string; x0: number; y0: number } | null>(null);
 	let phone = $state(false); // desktop keeps the grip out of the Tab order and the a11y tree (#281); after mount so hydration agrees
+	// #618: publish the composer's real bottom-control height so UndoToast sits 8 px above Speak / the bottom bar
+	function syncKeepBot() {
+		if (typeof document === 'undefined' || !noteEl) return;
+		const root = document.documentElement;
+		root.dataset.keepNote = '';
+		const vh = window.innerHeight;
+		let bot = 0;
+		for (const sel of ['.mic', '.bar', '.meta', '.pbot']) {
+			const el = noteEl.querySelector<HTMLElement>(sel);
+			if (!el) continue;
+			const r = el.getBoundingClientRect();
+			if (r.height > 0 && r.bottom > vh / 2 && r.top < vh && r.top > 120) {
+				bot = Math.max(bot, Math.ceil(vh - r.top));
+			}
+		}
+		root.style.setProperty('--keep-bot', `${Math.max(bot, 76)}px`);
+	}
 	onMount(() => {
 		phone = isPhone();
 		canSpeak = canDictate(); // C4: a browser has no plugin, so no mic
+		const syncFailed = () => {
+			queuedFailed = !id && !!queuedNewNotes().find((o) => o.key === localKey)?.failed;
+		};
+		syncFailed();
+		window.addEventListener('lt:queue', syncFailed);
+		syncKeepBot();
+		const ro = noteEl ? new ResizeObserver(syncKeepBot) : null;
+		if (noteEl) ro?.observe(noteEl);
+		window.addEventListener('resize', syncKeepBot);
+		return () => {
+			window.removeEventListener('lt:queue', syncFailed);
+			ro?.disconnect();
+			window.removeEventListener('resize', syncKeepBot);
+			const root = document.documentElement;
+			delete root.dataset.keepNote;
+			root.style.removeProperty('--keep-bot');
+		};
+	});
+	$effect(() => {
+		void [type, canSpeak, saveState, images.length, start];
+		void tick().then(syncKeepBot);
 	});
 	onDestroy(() => {
 		gone = true;
@@ -324,8 +383,17 @@
 
 	function removeItem(i: number) {
 		const [a, b] = subtree(i);
-		items.splice(a, b - a);
+		const removed = items.splice(a, b - a);
 		changed();
+		// #616: offer Undo when deleting a non-empty checklist item
+		if (removed.some((x) => x.text.trim())) {
+			showToast('Item removed', {
+				undo: () => {
+					items.splice(a, 0, ...removed);
+					changed();
+				},
+			});
+		}
 	}
 	function toChecklist() {
 		if (type === 'checklist') {
@@ -448,10 +516,38 @@
 		}
 	}
 	async function act(p: { archived?: boolean; trashed?: boolean }, msg: string) {
+		if (p.trashed && !id) {
+			const hadEdits = dirty;
+			deleted = true;
+			dirty = false;
+			if (timer) {
+				clearTimeout(timer);
+				timer = null;
+			}
+			if (saving) await saving;
+			if (!id) {
+				if (initialQueuedKey || noteQueued(localKey)) {
+					const snap = queuedNewNotes().find((o) => o.key === localKey);
+					dropQueued(localKey);
+					if (snap) {
+						showToast('Deleted offline draft', {
+							undo: () => enqueue(snap),
+						});
+					}
+				}
+				return onclose();
+			}
+			deleted = false;
+			if (hadEdits) dirty = true;
+		}
 		await flush();
 		if (!id) return onclose();
 		try {
 			await patch(`/api/keep/notes/${id}`, p);
+			if (p.trashed) {
+				deleted = true;
+				dirty = false;
+			}
 			const nid = id;
 			showToast(msg, {
 				undo: async () => {
@@ -520,6 +616,7 @@
 	class="note card"
 	role="dialog"
 	aria-modal="true"
+	bind:this={noteEl}
 	use:modal={close}
 	aria-label={title || 'Note'}
 	style:--note-bg={color ?? 'var(--card)'}
@@ -618,7 +715,7 @@
 				{/if}
 			</div>
 		{:else}
-			<ul class="items" aria-label="Checklist">
+			<ul class="items" class:nested={items.some((x) => hasKids(x.id))} aria-label="Checklist">
 				{#each items as it, i (it.id)}
 					{#if !hiddenBy(i)}
 						<li
@@ -648,7 +745,7 @@
 									aria-expanded={it.open !== false}
 									onclick={() => (it.open = it.open === false)}>{it.open === false ? '▸' : '▾'}</button
 								>
-							{:else}<span class="mini sp"></span>{/if}
+							{:else}<span class="sp"></span>{/if}
 							<label class="tick"
 								><input
 									type="checkbox"
@@ -791,11 +888,25 @@
 				/></label
 			>
 			{#if start}
-				<button class="mini wide" type="button" onclick={() => (sharing = true)}>Share…</button>
-				<button class="mini wide" type="button" onclick={duplicate}>Duplicate</button>
 				<button
 					class="mini wide"
 					type="button"
+					disabled={!id}
+					title={!id ? unsyncedLabel : undefined}
+					onclick={() => (sharing = true)}>Share…</button
+				>
+				<button
+					class="mini wide"
+					type="button"
+					disabled={!id}
+					title={!id ? unsyncedLabel : undefined}
+					onclick={duplicate}>Duplicate</button
+				>
+				<button
+					class="mini wide"
+					type="button"
+					disabled={!id}
+					title={!id ? unsyncedLabel : undefined}
 					onclick={() => act({ archived: !start.archived }, start.archived ? 'Unarchived' : 'Note archived')}
 					>{start.archived ? 'Unarchive' : 'Archive'}</button
 				>
@@ -822,7 +933,7 @@
 				relative={false}
 			/>
 		</div>{/if}
-	{#if start}<span class="hint"
+	{#if start}<span class="hint meta"
 			>Edited {new Date(start.updatedAt).toLocaleString()} · Created {new Date(
 				start.createdAt,
 			).toLocaleDateString()}</span
@@ -869,10 +980,22 @@
 			{ label: 'Labels and binders', run: () => (sheet = 'labels') },
 			...(start
 				? [
-						{ label: 'Share…', run: () => (sharing = true) },
-						{ label: 'Duplicate', run: duplicate },
+						{
+							label: 'Share…',
+							disabled: !id,
+							hint: !id ? unsyncedLabel : undefined,
+							run: () => (sharing = true),
+						},
+						{
+							label: 'Duplicate',
+							disabled: !id,
+							hint: !id ? unsyncedLabel : undefined,
+							run: duplicate,
+						},
 						{
 							label: start.archived ? 'Unarchive' : 'Archive',
+							disabled: !id,
+							hint: !id ? unsyncedLabel : undefined,
 							run: () => act({ archived: !start.archived }, start.archived ? 'Unarchived' : 'Note archived'),
 						},
 						{ label: 'Delete', danger: true, run: () => act({ trashed: true }, 'Moved to Trash') },
@@ -1063,14 +1186,20 @@
 		min-width: 0;
 		font-size: 14px;
 	}
+	.sp {
+		flex: none;
+		width: 24px;
+	}
 	.ops {
 		display: flex;
 		gap: 2px;
 		opacity: 0;
+		pointer-events: none;
 	}
 	li:hover .ops,
 	li:focus-within .ops {
 		opacity: 1;
+		pointer-events: auto;
 	}
 	.grip {
 		border: 0;
@@ -1098,17 +1227,25 @@
 		background: color-mix(in srgb, currentColor 8%, transparent);
 		border-radius: 6px;
 	}
-	/* touch: rows are just text (Keep-style); drag the handle to move/indent, × on the row being edited */
+	/* touch: rows are just text (Keep-style); drag the handle to move/indent, × on the row being edited (#616 #617) */
 	@media (hover: none) {
-		.ops .mv:not(.ind) {
+		.sp {
 			display: none;
 		}
-		.ops .ind {
-			min-width: 48px;
-			min-height: 48px;
+		.items.nested .sp {
+			display: inline-block;
+			width: 48px;
+		}
+		.ops {
+			display: none;
+		}
+		.ops .mv {
+			display: none;
 		}
 		li:focus-within .ops {
+			display: flex;
 			opacity: 1;
+			pointer-events: auto;
 		}
 		.grip {
 			opacity: 0.6;
@@ -1154,16 +1291,16 @@
 		font: inherit;
 		font-size: 12px;
 	}
-	.mini.sp {
-		border: 0;
-		display: inline-block;
-	}
 	.mini.wide {
 		padding: 0 8px;
 	}
 	.mini[aria-pressed='true'] {
 		background: var(--ink);
 		color: var(--card);
+	}
+	.mini:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
 	}
 	.chips {
 		display: flex;
