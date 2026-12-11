@@ -157,6 +157,11 @@ async function flushOnce(): Promise<{ sent: number; copies: number; copyFailed: 
 					write([...read().filter((o) => o.key !== op.key), failedOp]);
 					continue;
 				}
+			} else if (op.noteId === null) {
+				// #629: a refused new note stays on the device as failed (not auto-retried) instead of being dropped
+				copyFailed++;
+				write(read().map((o) => (o.key === op.key ? { ...o, failed: true } : o)));
+				continue;
 			}
 		}
 		write(read().filter((o) => o.key !== op.key));

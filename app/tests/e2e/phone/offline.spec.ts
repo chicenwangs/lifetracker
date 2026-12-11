@@ -245,8 +245,10 @@ test('refused 4xx conflict copy shows error toast even when another note syncs (
 		return route.continue();
 	});
 	let copyPosts = 0;
+	let simulateOffline = false;
 	await page.route('**/api/keep/notes', (route) => {
 		if (route.request().method() === 'POST' && route.request().postData()?.includes('(offline copy)')) {
+			if (simulateOffline) return route.abort('internetdisconnected');
 			copyPosts++;
 			return route.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"bad"}' });
 		}
@@ -255,7 +257,7 @@ test('refused 4xx conflict copy shows error toast even when another note syncs (
 
 	await page.context().setOffline(true);
 	await page.context().setOffline(false);
-	await expect(page.getByRole('alert')).toContainText("Couldn't save 1 offline copy");
+	await expect(page.getByRole('alert')).toContainText("Couldn't sync 1 offline note");
 	// refused conflict copy stays reachable on /keep as a local "Couldn't sync" card and is not auto-retried
 	const failedCard = page.locator('article.note', { hasText: 'Conflicted629 (offline copy)' });
 	await expect(failedCard).toBeVisible();
@@ -267,15 +269,38 @@ test('refused 4xx conflict copy shows error toast even when another note syncs (
 	await page.context().setOffline(false);
 	await page.waitForTimeout(300);
 	expect(copyPosts).toBe(1);
-	// user can open it to read/copy its text and delete it
+	// user can open it to read/copy its text, sees "Couldn't sync" on disabled actions, and can delete it
 	await failedCard.getByRole('button', { name: /Open note/ }).click();
 	const dlg = page.getByRole('dialog', { name: 'Conflicted629 (offline copy)', exact: true });
 	await expect(dlg.locator('textarea')).toHaveValue('bad');
-	await dlg.getByRole('button', { name: 'Note menu' }).click();
-	await page
-		.getByRole('dialog', { name: 'Actions for Conflicted629 (offline copy)' })
-		.getByRole('button', { name: 'Delete', exact: true })
-		.click();
+	for (const label of ['Share…', 'Duplicate', 'Archive']) {
+		await expect(dlg.locator('.bar button', { hasText: label })).toHaveAttribute('title', "Couldn't sync");
+	}
+	// editing a failed card offline and flushing against another 400 keeps the edited text on the device (#629)
+	simulateOffline = true;
+	await page.context().setOffline(true);
+	await dlg.locator('textarea').fill('edited bad draft');
+	await dlg.getByRole('button', { name: 'Back', exact: true }).click();
+	await expect(dlg).toBeHidden();
+	await expect(failedCard.getByText('Waiting to sync')).toBeVisible();
+	await expect(failedCard.getByText('edited bad draft')).toBeVisible();
+	simulateOffline = false;
+	await page.context().setOffline(false);
+	await expect(failedCard.getByText("Couldn't sync")).toBeVisible();
+	await expect(failedCard.getByText('edited bad draft')).toBeVisible();
+	expect(copyPosts).toBe(2);
+
+	await failedCard.getByRole('button', { name: /Open note/ }).click();
+	const dlg2 = page.getByRole('dialog', { name: 'Conflicted629 (offline copy)', exact: true });
+	await expect(dlg2.locator('textarea')).toHaveValue('edited bad draft');
+	await dlg2.getByRole('button', { name: 'Note menu' }).click();
+	const failedMenu = page.getByRole('dialog', { name: 'Actions for Conflicted629 (offline copy)' });
+	for (const label of ['Share…', 'Duplicate', 'Archive']) {
+		const btn = failedMenu.getByRole('button', { name: new RegExp(label) });
+		await expect(btn).toBeDisabled();
+		await expect(btn).toContainText("Couldn't sync");
+	}
+	await failedMenu.getByRole('button', { name: 'Delete', exact: true }).click();
 	await expect(failedCard).toBeHidden();
 	await page.unroute(`**/api/keep/notes/${existingId}`);
 	await page.unroute('**/api/keep/notes');

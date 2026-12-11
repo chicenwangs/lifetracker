@@ -158,6 +158,45 @@ describe('stale note edit', () => {
 		expect(r2).toMatchObject({ sent: 0, copies: 0, copyFailed: 0 });
 		expect(copyPosts).toBe(1);
 	});
+
+	it('keeps a re-edited failed new note on the device when a 4xx flush refuses it again (#629)', async () => {
+		enqueue({
+			key: 'failed_new_1',
+			noteId: null,
+			failed: true,
+			payload: { title: 'Kept', body: 'first draft' },
+		});
+		// reopening the failed note offline and editing re-enqueues the same key without failed
+		enqueue({
+			key: 'failed_new_1',
+			noteId: null,
+			payload: { title: 'Kept', body: 'edited offline draft' },
+		});
+		expect(queued()).toBe(1);
+		let posts = 0;
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => {
+				posts++;
+				return new Response('{"message":"bad"}', { status: 400 });
+			}),
+		);
+		const r1 = await flushQueue();
+		expect(r1).toMatchObject({ sent: 0, copies: 0, copyFailed: 1 });
+		expect(queued()).toBe(0);
+		const local = queuedNewNotes();
+		expect(local).toHaveLength(1);
+		expect(local[0]).toMatchObject({
+			key: 'failed_new_1',
+			noteId: null,
+			failed: true,
+			payload: { title: 'Kept', body: 'edited offline draft' },
+		});
+		// a subsequent flush does not retry it
+		const r2 = await flushQueue();
+		expect(r2).toMatchObject({ sent: 0, copies: 0, copyFailed: 0 });
+		expect(posts).toBe(1);
+	});
 });
 
 // #313: a sign-out that never reached the server must not wipe the queue

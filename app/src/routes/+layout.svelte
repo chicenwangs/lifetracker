@@ -67,7 +67,9 @@
 		if (r.copyFailed) {
 			const ok = r.sent || r.copies || r.planner;
 			const suffix = ok ? ` (${r.sent + r.planner} synced)` : '';
-			showToast(`Couldn't save ${r.copyFailed} offline copy${suffix}`, { kind: 'error' });
+			showToast(`Couldn't sync ${r.copyFailed} offline ${r.copyFailed === 1 ? 'note' : 'notes'}${suffix}`, {
+				kind: 'error',
+			});
 			if (ok) await invalidateAll();
 		} else if (r.sent || r.copies || r.planner) {
 			const noteWord = r.sent === 1 ? 'note' : 'notes';

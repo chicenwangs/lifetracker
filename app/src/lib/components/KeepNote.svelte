@@ -87,6 +87,10 @@
 		initialQueuedKey && start?.id && /^kn_[0-9a-z]{8,40}$/.test(start.id)
 			? start.id
 			: `kn_${uid().replaceAll('-', '').slice(0, 26)}`; // same id on every create attempt: no duplicate (#308 #309)
+	let queuedFailed = $state(
+		!!initialQueuedKey && !!queuedNewNotes().find((o) => o.key === initialQueuedKey)?.failed,
+	);
+	const unsyncedLabel = $derived(queuedFailed ? "Couldn't sync" : 'Waiting to sync');
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let dirty = false;
 	let deleted = false;
@@ -307,11 +311,17 @@
 	onMount(() => {
 		phone = isPhone();
 		canSpeak = canDictate(); // C4: a browser has no plugin, so no mic
+		const syncFailed = () => {
+			queuedFailed = !id && !!queuedNewNotes().find((o) => o.key === localKey)?.failed;
+		};
+		syncFailed();
+		window.addEventListener('lt:queue', syncFailed);
 		syncKeepBot();
 		const ro = noteEl ? new ResizeObserver(syncKeepBot) : null;
 		if (noteEl) ro?.observe(noteEl);
 		window.addEventListener('resize', syncKeepBot);
 		return () => {
+			window.removeEventListener('lt:queue', syncFailed);
 			ro?.disconnect();
 			window.removeEventListener('resize', syncKeepBot);
 			const root = document.documentElement;
@@ -882,21 +892,21 @@
 					class="mini wide"
 					type="button"
 					disabled={!id}
-					title={!id ? 'Waiting to sync' : undefined}
+					title={!id ? unsyncedLabel : undefined}
 					onclick={() => (sharing = true)}>Share…</button
 				>
 				<button
 					class="mini wide"
 					type="button"
 					disabled={!id}
-					title={!id ? 'Waiting to sync' : undefined}
+					title={!id ? unsyncedLabel : undefined}
 					onclick={duplicate}>Duplicate</button
 				>
 				<button
 					class="mini wide"
 					type="button"
 					disabled={!id}
-					title={!id ? 'Waiting to sync' : undefined}
+					title={!id ? unsyncedLabel : undefined}
 					onclick={() => act({ archived: !start.archived }, start.archived ? 'Unarchived' : 'Note archived')}
 					>{start.archived ? 'Unarchive' : 'Archive'}</button
 				>
@@ -973,19 +983,19 @@
 						{
 							label: 'Share…',
 							disabled: !id,
-							hint: !id ? 'Waiting to sync' : undefined,
+							hint: !id ? unsyncedLabel : undefined,
 							run: () => (sharing = true),
 						},
 						{
 							label: 'Duplicate',
 							disabled: !id,
-							hint: !id ? 'Waiting to sync' : undefined,
+							hint: !id ? unsyncedLabel : undefined,
 							run: duplicate,
 						},
 						{
 							label: start.archived ? 'Unarchive' : 'Archive',
 							disabled: !id,
-							hint: !id ? 'Waiting to sync' : undefined,
+							hint: !id ? unsyncedLabel : undefined,
 							run: () => act({ archived: !start.archived }, start.archived ? 'Unarchived' : 'Note archived'),
 						},
 						{ label: 'Delete', danger: true, run: () => act({ trashed: true }, 'Moved to Trash') },
