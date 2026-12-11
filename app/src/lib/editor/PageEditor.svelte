@@ -899,6 +899,25 @@
 	let typing = $state(false);
 	let blockMenu = $state(false);
 	let colourMenu = $state(false);
+	let toolsEl: HTMLDivElement | undefined = $state();
+	let toolsLeft = $state(false);
+	let toolsRight = $state(false);
+	function syncToolsScroll() {
+		if (!toolsEl) return;
+		toolsLeft = toolsEl.scrollLeft > 2;
+		toolsRight = toolsEl.scrollLeft + toolsEl.clientWidth < toolsEl.scrollWidth - 2;
+	}
+	$effect(() => {
+		if (!typing || !toolsEl) {
+			toolsLeft = false;
+			toolsRight = false;
+			return;
+		}
+		syncToolsScroll();
+		const ro = new ResizeObserver(syncToolsScroll);
+		ro.observe(toolsEl);
+		return () => ro.disconnect();
+	});
 	onMount(() => {
 		const dom = el?.querySelector('.pm');
 		const on = () => (typing = true);
@@ -920,6 +939,10 @@
 <div
 	class="tools"
 	class:typing
+	class:fade-l={toolsLeft}
+	class:fade-r={toolsRight}
+	bind:this={toolsEl}
+	onscroll={syncToolsScroll}
 	role="toolbar"
 	tabindex="-1"
 	aria-label="Formatting and block tools"
@@ -1396,6 +1419,7 @@
 		.t {
 			min-width: 48px;
 			min-height: 48px;
+			padding: 0 6px;
 			flex: none;
 		}
 		.desk {
@@ -1416,7 +1440,7 @@
 			top: auto;
 			z-index: 60;
 			margin: 0;
-			padding: 0 calc(4px + env(safe-area-inset-right)) env(safe-area-inset-bottom)
+			padding: 0 calc(16px + env(safe-area-inset-right)) env(safe-area-inset-bottom)
 				calc(4px + env(safe-area-inset-left));
 			border-radius: 0;
 			flex-wrap: nowrap;
@@ -1424,6 +1448,18 @@
 			scrollbar-width: none;
 			background: var(--card);
 			border-top: 1.5px solid var(--rule);
+		}
+		/* #634: dynamic edge shadows show only when more toolbar buttons exist in that scroll direction */
+		.tools.typing.fade-l {
+			box-shadow: inset 16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent);
+		}
+		.tools.typing.fade-r {
+			box-shadow: inset -16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent);
+		}
+		.tools.typing.fade-l.fade-r {
+			box-shadow:
+				inset 16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent),
+				inset -16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent);
 		}
 		.tools.typing::-webkit-scrollbar {
 			display: none;

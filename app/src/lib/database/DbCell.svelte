@@ -265,6 +265,16 @@
 		cursor: pointer;
 	}
 	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		summary {
+			min-width: 48px;
+			min-height: 48px;
+		}
+		.cell > a {
+			min-width: 48px;
+			min-height: 48px;
+			display: inline-grid;
+			place-items: center;
+		}
 		.retry {
 			min-width: 48px;
 			min-height: 48px;

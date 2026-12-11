@@ -262,6 +262,13 @@
 			padding: 4px 4px 4px 16px;
 			font-size: 14px;
 		}
+		/* #609: reminder snackbar wraps its actions below the title so the title gets full width */
+		.toast:has(.acts) {
+			flex-wrap: wrap;
+		}
+		.toast:has(.acts) .open {
+			flex: 1 1 calc(100% - 56px);
+		}
 		.toast > span,
 		.open {
 			flex: 1;
