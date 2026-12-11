@@ -4,12 +4,11 @@ Caveman rules for Claude Code in this repo. Read `AGENTS.md` first (one page of 
 
 ## Now
 
-- **Latest release = v4.0.0** (dated 2026-11-26 per D-V4-38; one release holding v3.2 + v3.3 + Pages overhaul). `app/package.json` = 4.0.0. **Owner tags `v4.0.0` + deploys; agents never tag, release or deploy.**
-- Owner review fixes (2026-12-01) on top: DB-block delete guard, repeating planner blocks (timetable), deletable built-in types, 5 general starters, DB toolbar, `/print` range, editor fixes. See BUILD-NOTES v4.0.0 top. No migration.
-- **v4 sprint (2026-11-26 →)**: cards 00–31 + F-378/F-379 are merged; S3 verify loop runs (site gate → gap hunt → QA intake; a round is CLEAN only per SPRINT §2 item 4). Release prep = R1 on `v4/R1-release-prep`. `READY for v4.0.0` is written only when SPRINT §2 item 5 says so. Only the gate script (`C:\Users\Public\lt-v4\bin\gate.ps1`) says tests pass.
-- Live = `https://planner.jeremyjosh.org` (homelab Docker + Cloudflare Tunnel). Last verified 2026-11-19 via `/healthz` (then v3.0.0); v4.0.0 is **not deployed**. **Owner deploys. Agents never deploy, never touch live data.**
-- Last migration = **0012** (`pages.is_template`, `pages.cover_attachment_id`, `reminders.source_type` for `page_todo`); 0011 added `repeat_from_completion`, `ics_uid`, `types.on_calendar`, `users.digest_time`. Both ship in v4.0.0 (forward-only).
-- Tests at the v4.0.0 release-prep HEAD (site gate: 944 unit · desktop e2e 510 · phone e2e 332 + 318 landscape, 14 skipped). The gate result file is the only source.
+- **Latest release = v4.1.0** (release prep 2026-12-11; reliability, offline, phone polish & hardening release on top of v4.0.0; no database migration). `app/package.json` = 4.1.0. **Owner tags `v4.1.0` + deploys; agents never tag, release or deploy.**
+- Earlier: v4.0.0 (2026-11-26, one release holding v3.2 + v3.3 + Pages overhaul, migrations 0011 + 0012) + owner review fixes (2026-12-01). See BUILD-NOTES.
+- Live = `https://planner.jeremyjosh.org` (homelab Docker + Cloudflare Tunnel). Last verified 2026-11-19 via `/healthz` (then v3.0.0); v4.x is **not deployed**. **Owner deploys. Agents never deploy, never touch live data.**
+- Last migration = **0012** (`pages.is_template`, `pages.cover_attachment_id`, `reminders.source_type` for `page_todo`); 0011 added `repeat_from_completion`, `ics_uid`, `types.on_calendar`, `users.digest_time`. No migration in v4.1.0.
+- Tests at the v4.1.0 release-prep HEAD: **980 unit (1 skipped) · desktop e2e 544 · phone e2e 351 + 337 landscape (14 skipped)** — 0 failed, 0 flaky.
 - Known bugs before you touch anything: `AGENTS.md` §Known issues. v2.1 backlog (`docs/v2/CHAT-HANDOFF.md`) + `docs/REVIEW.md` Open items are parked. One branch + PR per issue off `main`.
 
 ## Docs
