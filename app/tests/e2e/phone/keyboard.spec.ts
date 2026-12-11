@@ -84,6 +84,8 @@ test('Pages: "/" menu and link picker stay above the keyboard (#282)', async () 
 
 test('Add sheet: Back closes the "/" menu first, then the sheet (#282)', async () => {
 	await page.goto('/today');
+	// Clear any saved Add draft from earlier tests in this shared session (#610)
+	await page.evaluate(() => sessionStorage.clear());
 	await bottomBar(page).getByRole('button', { name: 'Add' }).click();
 	const sheet = page.getByRole('dialog', { name: 'Add' });
 	const field = sheet.getByRole('combobox', { name: 'What and when' });

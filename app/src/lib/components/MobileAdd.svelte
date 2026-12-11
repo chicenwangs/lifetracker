@@ -6,7 +6,15 @@
 	import { enqueue, enqueueAction, isOffline } from '$lib/client/offline';
 	import { calendarChanged } from '$lib/client/bus.svelte';
 	import { qaPrefs } from '$lib/client/itemtypes.svelte';
-	import { addSheet, closeAdd } from '$lib/client/mobile.svelte';
+	import {
+		addSheet,
+		clearDraft,
+		closeAdd,
+		NOTE_DRAFT,
+		persistAddDrafts,
+		PLAN_DRAFT,
+		restoreAddDrafts,
+	} from '$lib/client/mobile.svelte';
 	import { buzz } from '$lib/client/haptics';
 	import { showError, showToast } from '$lib/client/toast.svelte';
 	import { undoLast } from '$lib/client/undo.svelte';
@@ -35,6 +43,21 @@
 	let starterBusy = $state(false);
 	let problem = $state('');
 	let note = $state('');
+	let syncedOpen = false;
+	$effect(() => {
+		if (!addSheet.open) {
+			syncedOpen = false;
+			return;
+		}
+		const planText = addSheet.text;
+		const noteText = note;
+		if (!syncedOpen) {
+			syncedOpen = true;
+			note = restoreAddDrafts(noteText);
+			return;
+		}
+		persistAddDrafts(planText, noteText);
+	});
 	// card 22 review: the Page tab places the copy with the same Put under chooser as desktop (default root)
 	let treePages = $state<PageNode[]>([]);
 	let treeLoaded = $state(false);
@@ -92,6 +115,7 @@
 				},
 			);
 			addSheet.text = ''; // batch add: sheet stays open
+			if (!addSheet.prefilled) clearDraft(PLAN_DRAFT);
 			problem = '';
 			calendarChanged();
 		} catch (e) {
@@ -105,6 +129,7 @@
 				buzz('success');
 				showToast(`Added "${parsed.title}" · Waiting to sync`);
 				addSheet.text = '';
+				if (!addSheet.prefilled) clearDraft(PLAN_DRAFT);
 				problem = '';
 				return;
 			}
@@ -121,6 +146,7 @@
 		try {
 			await post('/api/keep/notes', { body: note });
 			note = '';
+			clearDraft(NOTE_DRAFT);
 			buzz('success');
 			showToast('Note saved');
 			close();
@@ -133,6 +159,7 @@
 					payload: { body: note },
 				});
 				note = '';
+				clearDraft(NOTE_DRAFT);
 				buzz('success');
 				showToast('Note saved · Waiting to sync');
 				close();
@@ -208,6 +235,15 @@
 				{#if problem}<p class="alert" role="alert">{problem}</p>{/if}
 				<div class="row">
 					<button class="btn wide" type="button" onclick={close}>Close</button>
+					{#if addSheet.text.trim()}<button
+							class="btn ghost"
+							type="button"
+							onclick={() => {
+								addSheet.text = '';
+								if (!addSheet.prefilled) clearDraft(PLAN_DRAFT);
+								problem = '';
+							}}>Clear</button
+						>{/if}
 					<button class="btn primary" type="button" disabled={busy || !addSheet.text.trim()} onclick={plan}
 						>Add</button
 					>
@@ -249,6 +285,14 @@
 				></textarea>
 				<div class="row">
 					<button class="btn wide" type="button" onclick={close}>Close</button>
+					{#if note.trim()}<button
+							class="btn ghost"
+							type="button"
+							onclick={() => {
+								note = '';
+								clearDraft(NOTE_DRAFT);
+							}}>Clear</button
+						>{/if}
 					<button class="btn primary" type="button" disabled={busy || !note.trim()} onclick={saveNote}
 						>Save note</button
 					>

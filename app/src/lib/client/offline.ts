@@ -198,6 +198,8 @@ export const wipe = () => {
 	writeActions([]);
 	try {
 		localStorage.removeItem('lt-search-recent');
+		sessionStorage.removeItem('lt_add_plan_draft');
+		sessionStorage.removeItem('lt_add_note_draft');
 	} catch {
 		/* private mode */
 	}
