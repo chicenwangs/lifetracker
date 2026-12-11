@@ -25,7 +25,7 @@ import { undoable, type UndoRef } from './undo';
 export type Source = 'planner_item' | 'planner_block' | 'keep_note' | 'database_record' | 'page_todo';
 const db = () => handle().sqlite;
 export const MAX_OPEN = 500;
-type Row = { id: string; owner_id: string; source_type: Source; source_id: string; rule_kind: 'relative' | 'absolute'; rel_value: number | null; rel_unit: Unit | null; at_time: string | null; due_at: string | null; status: string; attempts: number; sent_at: string | null }; // prettier-ignore
+type Row = { id: string; owner_id: string; source_type: Source; source_id: string; rule_kind: 'relative' | 'absolute'; rel_value: number | null; rel_unit: Unit | null; at_time: string | null; due_at: string | null; status: string; attempts: number; sent_at: string | null; seen_at?: string | null }; // prettier-ignore
 
 export interface SourceInfo {
 	title: string;
@@ -332,6 +332,9 @@ export function recalc(ownerId: string, type: Source, sourceId: string, now = Da
 		// D-V4-46: a page to-do cancellation is final — a tick, a deleted block and a trashed page all cancel it, and
 		// unticking or restoring the page must not bring it back. Only the tick's toast Undo (a journal restore) does.
 		if (type === 'page_todo' && r.status === 'cancelled') continue;
+		// #635: a row that already fired and was cancelled (a completion) stays dead; only the undo journal brings
+		// it back. Unfired cancellations (trash, past due) still follow the source as before.
+		if (r.status === 'cancelled' && (r.seen_at || r.sent_at)) continue;
 		const due = info?.live ? dueOf(r, info, now) : null;
 		const status = due && Date.parse(due) > now ? 'scheduled' : 'cancelled';
 		db()
@@ -407,13 +410,14 @@ export function completionReminderIds(ownerId: string, sourceId: string): string
 	return rows.map((r) => r.id);
 }
 
-/** cancel reminders by id (the caller's undo entry captures them first); a row already gone is skipped */
+/** cancel reminders by id (the caller's undo entry captures them first); a row already gone is skipped.
+ *  seen_at marks it as handled so a recalc never schedules it again (#635 review). */
 export function cancelIds(ownerId: string, ids: string[], now = Date.now()): void {
 	const t = nowUtcIso(now);
 	const st = db().prepare(
-		`UPDATE reminders SET status = 'cancelled', updated_at = ? WHERE id = ? AND owner_id = ?`,
+		`UPDATE reminders SET status = 'cancelled', seen_at = COALESCE(seen_at, ?), updated_at = ? WHERE id = ? AND owner_id = ?`,
 	);
-	for (const id of ids) st.run(t, id, ownerId);
+	for (const id of ids) st.run(t, t, id, ownerId);
 }
 
 /** After a reminder on a repeating item fires (#72, #261), schedule the next occurrence if one exists. */
@@ -555,6 +559,15 @@ export function act(
 	action: 'done' | 'snooze10' | 'tomorrow',
 	now = Date.now(),
 ): ReminderDTO | null {
+	return actWithUndo(ownerId, id, action, now).reminder;
+}
+
+export function actWithUndo(
+	ownerId: string,
+	id: string,
+	action: 'done' | 'snooze10' | 'tomorrow',
+	now = Date.now(),
+): { reminder: ReminderDTO | null; undo?: { id: string; label: string } } {
 	const r = db().prepare(`SELECT * FROM reminders WHERE id = ? AND owner_id = ?`).get(id, ownerId) as Row | undefined; // prettier-ignore
 	if (!r) return notFound() as never;
 	// card 09: a completion cancels the finished occurrence's exact reminders; Done on one afterwards is gone
@@ -586,12 +599,13 @@ export function act(
 				const occ = expandRRule(rep.date, rep.rrule, rep.exdates, from, addDays(from, 400))[0];
 				if (occ) target = `${r.source_id}@${occ}`;
 			}
+			let undoRef: { id: string; label: string } | undefined;
 			try {
 				if (rep?.fromCompletion) {
 					// card 09: the finished occurrence's reminders die with it — the acting row whatever its kind,
 					// every exact row and the relative ones already fired — all in this action's undo entry
 					const finish = [...new Set([id, ...completionReminderIds(ownerId, r.source_id)])];
-					undoable(
+					undoRef = undoable(
 						ownerId,
 						`Status "${info?.title ?? 'item'}"`,
 						[{ t: 'items', id: target }, ...finish.map((rid) => ({ t: 'reminders' as const, id: rid }))],
@@ -609,21 +623,38 @@ export function act(
 								created: result.doneCopyId ? [{ t: 'items' as const, id: result.doneCopyId }] : [],
 							};
 						},
-					);
+					).undo;
 				} else {
-					markSent();
-					itemsRepo.patch(ownerId, target, { status: 'done', seenDate });
+					// #605: journal plain reminder Done (including created occurrence exception row) so Undo reverts cleanly
+					undoRef = undoable(
+						ownerId,
+						`Status "${info?.title ?? 'item'}"`,
+						[
+							{ t: 'items', id: r.source_id },
+							{ t: 'reminders', id },
+						],
+						() => {
+							markSent();
+							const result = itemsRepo.patch(ownerId, target, { status: 'done', seenDate });
+							return {
+								result,
+								created: result.id !== r.source_id ? [{ t: 'items' as const, id: result.id }] : [],
+							};
+						},
+					).undo;
 				}
 			} catch {
 				/* item gone meanwhile: the reminder is still marked handled */
+				markSent();
 			}
+			return { reminder: null, undo: undoRef };
 		} else {
 			markSent();
 			// a repeating block's series status is every date's: Done from a reminder leaves it alone
 			if (r.source_type === 'planner_block')
 				db().prepare(`UPDATE blocks SET status = 'done', updated_at = ? WHERE id = ? AND rrule IS NULL AND calendar_id IN (SELECT id FROM calendars WHERE owner_id = ?)`).run(t, r.source_id, ownerId); // prettier-ignore
 		}
-		return null;
+		return { reminder: null };
 	}
 	const tz = (db().prepare(`SELECT timezone FROM users WHERE id = ?`).get(ownerId) as { timezone: string } | undefined)?.timezone ?? 'Asia/Kuala_Lumpur'; // prettier-ignore
 	const due =
@@ -633,7 +664,7 @@ export function act(
 	db()
 		.prepare(`UPDATE reminders SET rule_kind = 'absolute', rel_value = NULL, rel_unit = NULL, at_time = ?, due_at = ?, status = 'scheduled', attempts = 0, sent_at = NULL, seen_at = NULL, last_error = NULL, updated_at = ? WHERE id = ?`)
 		.run(due, due, t, id); // prettier-ignore
-	return toDTO(db().prepare(`SELECT * FROM reminders WHERE id = ?`).get(id) as Row);
+	return { reminder: toDTO(db().prepare(`SELECT * FROM reminders WHERE id = ?`).get(id) as Row) };
 }
 
 export const backlog = () =>

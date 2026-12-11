@@ -73,6 +73,46 @@ describe('reminders', () => {
 		expect(rem.list(me, 'planner_item', i.id)).toHaveLength(1);
 	});
 
+	it('#635 a fired reminder cancelled by a completion is not rescheduled by a later recalc', () => {
+		const i = items.create(
+			me,
+			items.itemCreateSchema.parse({
+				title: 'QA-RESURRECT',
+				date: '2026-11-13',
+				time: '10:30',
+				rrule: 'FREQ=DAILY',
+			}),
+		);
+		items.patch(me, i.id, { repeatFromCompletion: true });
+		const r = add(i.id, '15min'); // due 02:15Z, after NOW
+		rem.act(me, r.id, 'done', NOW);
+		expect(rem.list(me, 'planner_item', i.id).some((x) => x.id === r.id)).toBe(false);
+		items.patch(me, i.id, { title: 'renamed' }); // any recalc
+		rem.recalcOwner(me, NOW);
+		expect(rem.list(me, 'planner_item', i.id).some((x) => x.id === r.id)).toBe(false); // stays cancelled
+	});
+
+	it('#635 review: an exact reminder cancelled by a completion stays cancelled too', () => {
+		const i = items.create(
+			me,
+			items.itemCreateSchema.parse({
+				title: 'QA-EXACT',
+				date: '2026-11-13',
+				time: '10:30',
+				rrule: 'FREQ=DAILY',
+			}),
+		);
+		items.patch(me, i.id, { repeatFromCompletion: true });
+		const r = rem.add(me, 'planner_item', i.id, { at: '2026-11-13T03:00:00Z' }, NOW);
+		const other = rem.add(me, 'planner_item', i.id, { at: '2026-11-13T04:00:00Z' }, NOW);
+		rem.act(me, r.id, 'done', NOW);
+		items.patch(me, i.id, { title: 'renamed' });
+		rem.recalcOwner(me, NOW);
+		const left = rem.list(me, 'planner_item', i.id).map((x) => x.id);
+		expect(left).not.toContain(r.id);
+		expect(left).not.toContain(other.id);
+	});
+
 	it('delete -> cancelled; restore -> back on (D-16: Keep trash stops, archive keeps)', () => {
 		const i = item('2026-11-20');
 		add(i.id, '1d');

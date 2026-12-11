@@ -4,6 +4,7 @@ import type { Actions, PageServerLoad } from './$types';
 import * as keys from '$lib/server/repo/sharekeys';
 import * as grants from '$lib/server/repo/grants';
 import * as itemTypes from '$lib/server/repo/itemtypes';
+import { ApiFail } from '$lib/server/http';
 
 const me = (l: App.Locals) => l.user as App.SafeUser;
 const shareKinds = (uid: string) => [...itemTypes.list(uid).map((t) => t.key), 'None', 'Blocks'];
@@ -23,8 +24,14 @@ export const actions: Actions = {
 			expiry: f.get('expiry') === '24h' ? '24h' : '7d',
 		});
 		if (!p.success) return fail(400, { makeMsg: 'Pick what they can see.' });
-		const r = keys.create(me(locals).id, p.data);
-		return { code: r.code, expiresAt: r.expiresAt };
+		try {
+			const r = keys.create(me(locals).id, p.data);
+			return { code: r.code, expiresAt: r.expiresAt };
+		} catch (e) {
+			// #600: the per-day code limit is a normal refusal, not a 500
+			if (e instanceof ApiFail) return fail(e.status, { makeMsg: e.message });
+			throw e;
+		}
 	},
 	cancel: async ({ locals, request }) => {
 		const id = String((await request.formData()).get('id') ?? '');

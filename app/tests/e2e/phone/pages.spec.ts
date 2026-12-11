@@ -85,3 +85,32 @@ test('Pin toast says Pinned, Unpin toast says Unpinned (#348)', async () => {
 	await page.getByRole('menuitem', { name: /^Unpin/ }).click();
 	await expect(page.getByText('Unpinned from header')).toBeVisible();
 });
+
+test('#578 Back with the slash menu open closes the menu, not the page', async () => {
+	// a fresh page: the earlier tests in this serial file left the shared page in a mixed state
+	const id = await page.evaluate(async () => {
+		const r = await fetch('/api/pages', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ title: 'Slash probe' }),
+		});
+		return ((await r.json()) as { page: { id: string } }).page.id;
+	});
+	await page.goto(`/pages/${id}`);
+	await page.getByLabel('Page content').click();
+	await page.keyboard.type('/');
+	const menu = page.getByRole('listbox', { name: 'Insert block' });
+	await expect(menu).toBeVisible();
+	await page.goBack();
+	await expect(menu).toBeHidden();
+	expect(page.url()).toContain(`/pages/${id}`); // still on the page
+});
+
+test('#540 the tree "+" is visible and 48 dp on phone', async () => {
+	await page.goto('/pages');
+	const add = page.locator('.row .mini.add').first();
+	await expect(add).toHaveCSS('opacity', '1');
+	const b = (await add.boundingBox())!;
+	expect(b.width).toBeGreaterThanOrEqual(48);
+	expect(b.height).toBeGreaterThanOrEqual(48);
+});

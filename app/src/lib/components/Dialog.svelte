@@ -65,7 +65,9 @@
 				</div>
 			{/if}
 			<div class="row">
-				<button class="btn" type="button" onclick={cancel}>Cancel</button>
+				<button class="btn" type="button" onclick={cancel}
+					>{d.kind === 'confirm' && d.cancel ? d.cancel : 'Cancel'}</button
+				>
 				<!-- svelte-ignore a11y_autofocus -->
 				<button
 					class="btn primary"
@@ -145,7 +147,8 @@
 	}
 	/* 48 dp on phone (#230; app.css leaves .in out of its input rule) */
 	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
-		.in {
+		.in,
+		.sopt {
 			min-height: 48px;
 		}
 	}

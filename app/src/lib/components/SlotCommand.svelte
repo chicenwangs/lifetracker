@@ -24,6 +24,7 @@
 		onparsed,
 		ondone,
 		oncancel,
+		onleave,
 	}: {
 		date: string;
 		start?: number;
@@ -33,6 +34,9 @@
 		onparsed?: (p: QAParse) => void;
 		ondone: () => void;
 		oncancel: () => void;
+		/** blur with an empty box: may be a stale blur (the pointer went down on the grid to open the next
+		 *  slot), so the host closes on its own terms. Default = oncancel. */
+		onleave?: () => void;
 	} = $props();
 
 	let text = $state('');
@@ -77,6 +81,7 @@
 			const r = await post<{
 				item: { id: string; title: string } | null;
 				block: { id: string; label: string } | null;
+				warnings?: string[];
 			}>('/api/quickadd', {
 				text: text.trim(),
 				slot: day ? { date, start: 0, end: 0, day: true } : { date, start, end },
@@ -89,7 +94,9 @@
 					: parsed.target === 'calendar'
 						? 'calendar'
 						: 'calendar + planner';
-			showToast(`Added "${name}" to ${where}`, {
+			// #636 review: a warning (title shortened, reminder time passed) is said here too
+			const extra = r.warnings?.length ? ` · ${r.warnings.join(' · ')}` : '';
+			showToast(`Added "${name}" to ${where}${extra}`, {
 				undo: async () => {
 					await del(path);
 					calendarChanged();
@@ -116,7 +123,7 @@
 		onenter={submit}
 		onescape={oncancel}
 		oninput={() => (problem = '')}
-		onblur={() => !text.trim() && !busy && oncancel()}
+		onblur={() => !text.trim() && !busy && (onleave ?? oncancel)()}
 	/>
 	<QASlots {parsed} slot />
 	<div class="row">

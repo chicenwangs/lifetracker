@@ -131,7 +131,7 @@
 				href="/pages/{p.id}"
 				class="pin"
 				class:on={page.url.pathname === `/pages/${p.id}`}
-				title="Pinned page">{p.title || 'Untitled'}</a
+				title={p.title || 'Untitled'}>{p.title || 'Untitled'}</a
 			>
 		{/each}
 	</nav>
@@ -267,7 +267,7 @@
 	onclick={(e) => menu && !(e.target as HTMLElement).closest('.acct') && (menu = false)}
 	onkeydown={(e) => {
 		if (e.key === 'Escape' && menu) menu = false;
-		else if (e.key === '?' && !typingIn(e.target) && !e.ctrlKey && !e.metaKey) help = !help;
+		else if (e.key === '?' && $finePointer && !typingIn(e.target) && !e.ctrlKey && !e.metaKey) help = !help;
 	}}
 />
 
@@ -409,6 +409,47 @@
 		gap: 10px;
 		justify-content: flex-end;
 		align-items: center;
+	}
+	/* #614: keep header on one row across narrow desktop widths (700–1360 px) by ellipsizing pinned pages */
+	@media (min-width: 700px) and (max-width: 1360px) {
+		.hdr {
+			gap: 8px;
+			padding: 8px 12px;
+			flex-wrap: nowrap;
+		}
+		nav {
+			flex: 0 1 auto;
+			min-width: 0;
+			flex-wrap: nowrap;
+			overflow: hidden;
+		}
+		nav a {
+			padding: 6px 10px;
+			font-size: 13px;
+			flex: 0 0 auto;
+			white-space: nowrap;
+		}
+		nav a.pin {
+			flex: 0 1 auto;
+			min-width: 0;
+			padding: 6px 8px;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+		nav .sep {
+			flex: 0 0 auto;
+		}
+		.right {
+			flex: 0 0 auto;
+			margin-left: auto;
+			gap: 6px;
+		}
+	}
+	@media (min-width: 700px) and (max-width: 840px) {
+		.search kbd {
+			display: none;
+		}
 	}
 	.acct {
 		position: relative;

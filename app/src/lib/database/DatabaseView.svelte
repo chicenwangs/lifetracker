@@ -7,14 +7,16 @@
 	import { onMount, tick } from 'svelte';
 	import { askConfirm, askText } from '$lib/client/dialog.svelte';
 	import { goto } from '$app/navigation';
-	import { del, get, patch, post, ApiError } from '$lib/client/api';
+	import { del, get, patch, post, ApiError, isNoReply, NO_REPLY } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
+	import { undoLast } from '$lib/client/undo.svelte';
 	import { asText, boardDefaults, cardDefaults, dateProps, NO_VALUE_OPS, OP_LABEL, OPTION_COLORS, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
-	import type { DatabaseDTO, DbProp, DbRow } from '$lib/types';
+	import type { DatabaseDTO, DbProp, DbRow, UndoRef } from '$lib/types';
 	import BoardView from './BoardView.svelte';
 	import CalendarView from './CalendarView.svelte';
 	import DbCell from './DbCell.svelte';
 	import GalleryView from './GalleryView.svelte';
+	import { uid } from '$lib/client/uid';
 
 	let { databaseId, access = 'view' }: { databaseId: string; access?: 'owner' | 'edit' | 'view' } = $props();
 	// D-V4-35: only the page owner may change the schema or a view (those routes are owner-scoped); an edit
@@ -54,6 +56,7 @@
 	let saving = $state(false);
 	let online = $state(true);
 	let loadingMore = $state(false);
+	let failedMsg = $state<string | null>(null); // #569: a failed load is a message + Retry, not an endless skeleton
 	let optDraft = $state<Record<string, string | undefined>>({}); // live preview of the choices being typed
 
 	const view = $derived(d?.views.find((v) => v.id === d?.viewId));
@@ -92,9 +95,13 @@
 			const cap = first?.type === 'board' || first?.type === 'calendar' || first?.type === 'gallery';
 			if (want < 500 && cap && d.rows.length < d.total)
 				d = (await get<{ database: DatabaseDTO }>(`/api/databases/${databaseId}?limit=500${q}`)).database;
+			failedMsg = null;
 		} catch (e) {
 			if (e instanceof ApiError && e.status === 404) gone = true;
-			else showError(e);
+			else {
+				failedMsg = e instanceof Error ? e.message : 'Could not load this database.';
+				showError(e);
+			}
 		}
 	}
 	async function more() {
@@ -152,10 +159,10 @@
 		await load();
 		return true;
 	}
-	const saveView = async (c: ViewConfig) => {
+	const saveView = async (c: Partial<ViewConfig>) => {
 		saving = true;
 		try {
-			const clean: ViewConfig = { ...c };
+			const clean: Partial<ViewConfig> = { ...c };
 			// a dead dateProp (deleted or retyped) must not block an unrelated filter/sort save
 			if (clean.dateProp && !dateCols.some((p) => p.id === clean.dateProp)) delete clean.dateProp;
 			await run(() => patch(`/api/database-views/${d?.viewId}`, { config: clean }));
@@ -185,7 +192,7 @@
 		const j = next.indexOf(v); // picking the other slot's property swaps the two
 		if (j >= 0 && j !== i) next[j] = next[i] ?? '';
 		next[i] = v;
-		void saveView({ ...cfg, cardProps: [...new Set(next.filter(Boolean))].slice(0, 2) });
+		void saveView({ cardProps: [...new Set(next.filter(Boolean))].slice(0, 2) });
 	}
 	async function renameView() {
 		const name = await askText('Rename the view', { value: view?.name, ok: 'Rename' });
@@ -210,7 +217,7 @@
 		const value =
 			p.type === 'number' ? Number(nf.value) : p.type === 'checkbox' ? nf.value === 'yes' : nf.value;
 		const f: Filter = noValue ? { prop: p.id, op: nf.op } : { prop: p.id, op: nf.op, value };
-		void saveView({ ...cfg, filters: [...(cfg.filters ?? []), f] });
+		void saveView({ filters: [...(cfg.filters ?? []), f] });
 		panel = null;
 		nf = { prop: '', op: '', value: '' };
 	}
@@ -231,7 +238,7 @@
 	// ---------- columns ----------
 	function toggleHidden(id: string) {
 		const h = cfg.hidden ?? [];
-		void saveView({ ...cfg, hidden: h.includes(id) ? h.filter((x) => x !== id) : [...h, id] });
+		void saveView({ hidden: h.includes(id) ? h.filter((x) => x !== id) : [...h, id] });
 	}
 	function shift(id: string, dir: -1 | 1) {
 		const ids = ordered.map((p) => p.id);
@@ -239,7 +246,7 @@
 		const j = i + dir;
 		if (j < 0 || j >= ids.length) return;
 		[ids[i], ids[j]] = [ids[j] as string, ids[i] as string];
-		void saveView({ ...cfg, order: ids });
+		void saveView({ order: ids });
 	}
 	async function addProp(type: PropType) {
 		const name = np.trim() || TYPE_LABEL[type].replace(/^\S+ /, '');
@@ -260,7 +267,7 @@
 						type: 'select',
 						config: {
 							options: ['To do', 'Doing', 'Done'].map((label, i) => ({
-								id: crypto.randomUUID().slice(0, 8),
+								id: uid().slice(0, 8),
 								label,
 								color: OPTION_COLORS[i % OPTION_COLORS.length] as string,
 							})),
@@ -282,7 +289,7 @@
 		const options = labels.map(
 			(label, i) =>
 				old.find((o) => o.label === label) ?? {
-					id: crypto.randomUUID().slice(0, 8),
+					id: uid().slice(0, 8),
 					label,
 					color: OPTION_COLORS[(old.length + i) % OPTION_COLORS.length] as string,
 				},
@@ -299,13 +306,27 @@
 	}
 
 	// ---------- records ----------
-	async function setValue(r: DbRow, p: DbProp, v: unknown): Promise<string | null> {
+	// #620: serialize saves per record so Tabbing between cells reads the updated revision after the first PATCH returns
+	const saves: Record<string, Promise<unknown>> = {};
+	function setValue(r: DbRow, p: DbProp, v: unknown): Promise<string | null> {
+		const next = (saves[r.id] ?? Promise.resolve()).then(() => setValueNow(r, p, v));
+		saves[r.id] = next.catch(() => null);
+		return next;
+	}
+	async function setValueNow(r: DbRow, p: DbProp, v: unknown): Promise<string | null> {
 		try {
-			const out = await patch<{ values: Record<string, unknown> }>(`/api/database-records/${r.id}`, {
-				values: { [p.id]: v },
-			});
+			const out = await patch<{ values: Record<string, unknown>; revision?: number }>(
+				`/api/database-records/${r.id}`,
+				{
+					values: { [p.id]: v },
+					...(r.revision !== undefined ? { revision: r.revision } : {}),
+				},
+			);
+			if (out.revision !== undefined) r.revision = out.revision;
 			r.values[p.id] = out.values[p.id];
 			r.invalid = r.invalid?.filter((x) => x !== p.id);
+			// #602: a filter or sort on this column must see the new value (a plain Tab between cells is not reloaded)
+			if (cfg.filters?.some((f) => f.prop === p.id) || cfg.sort?.prop === p.id) await load();
 			return null;
 		} catch (e) {
 			return e instanceof Error ? e.message : 'Not saved';
@@ -314,9 +335,16 @@
 	// a new record joins the list as is, even when the current filter would hide it: it must be fillable
 	const addRecord = () =>
 		run(async () => {
-			const r = await post<{ row: DbRow }>(`/api/databases/${databaseId}/records`, {});
-			d?.rows.push(r.row);
-			if (d) d.total++;
+			try {
+				const r = await post<{ row: DbRow }>(`/api/databases/${databaseId}/records`, {});
+				d?.rows.push(r.row);
+				if (d) d.total++;
+			} catch (e) {
+				// #593: the POST may have landed with its reply lost: show what the server has before another click
+				await load();
+				if (isNoReply(e)) return void showToast(NO_REPLY, { kind: 'error' });
+				throw e;
+			}
 		}, false);
 	const openRecord = (r: DbRow) =>
 		run(async () => {
@@ -331,7 +359,18 @@
 			}))
 		)
 			return;
-		void run(() => del(`/api/database-records/${r.id}`));
+		void run(async () => {
+			const res = await del<{ ok: true; undo?: UndoRef }>(`/api/database-records/${r.id}`);
+			const u = res.undo;
+			// #542: restore via server undo journal (exact id, position, raw values, and un-trashed page)
+			showToast('Row deleted', {
+				undo: u
+					? async () => {
+							if (await undoLast(u.id)) await load();
+						}
+					: undefined,
+			});
+		});
 	}
 	const toggle = (p: typeof panel) => (panel = panel === p ? null : p);
 </script>
@@ -350,12 +389,19 @@
 {#if gone}
 	<p class="hint dbv">This database is unavailable.</p>
 {:else if !d}
-	<div class="dbv" aria-busy="true">
-		<p class="sr-only" role="status">Loading database…</p>
-		<div class="lt-skel" style="height: 22px; width: 40%; margin-bottom: 12px"></div>
-		<div class="lt-skel" style="height: 30px; width: 70%; margin-bottom: 12px"></div>
-		{#each [0, 1, 2, 3] as i (i)}<div class="lt-skel" style="height: 34px; margin-bottom: 6px"></div>{/each}
-	</div>
+	{#if failedMsg}
+		<div class="dbv alert">
+			{failedMsg}
+			<button class="btn sm" type="button" onclick={() => load(d?.viewId)}>Retry</button>
+		</div>
+	{:else}
+		<div class="dbv" aria-busy="true">
+			<p class="sr-only" role="status">Loading database…</p>
+			<div class="lt-skel" style="height: 22px; width: 40%; margin-bottom: 12px"></div>
+			<div class="lt-skel" style="height: 30px; width: 70%; margin-bottom: 12px"></div>
+			{#each [0, 1, 2, 3] as i (i)}<div class="lt-skel" style="height: 34px; margin-bottom: 6px"></div>{/each}
+		</div>
+	{/if}
 {:else}
 	<section class="dbv" aria-label="Database {d.title || 'Untitled'}" data-db={d.id}>
 		{#if owner}
@@ -448,7 +494,7 @@
 							type="button"
 							class="pill on"
 							aria-label="Remove filter: {filterText(f)}"
-							onclick={() => saveView({ ...cfg, filters: (cfg.filters ?? []).filter((_, j) => j !== i) })}
+							onclick={() => saveView({ filters: (cfg.filters ?? []).filter((_, j) => j !== i) })}
 							>{filterText(f)} ✕</button
 						>
 					{:else}
@@ -461,7 +507,7 @@
 							type="button"
 							class="pill on"
 							aria-label="Remove sort: {prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'}"
-							onclick={() => saveView({ ...cfg, sort: null })}
+							onclick={() => saveView({ sort: null })}
 							>{prop(cfg.sort.prop)?.name} {cfg.sort.dir === 'asc' ? '↑' : '↓'} ✕</button
 						>
 					{:else}
@@ -469,14 +515,12 @@
 					{/if}
 				{/if}
 				{#if owner && (cfg.filters ?? []).length > 1}
-					<button type="button" class="pill" onclick={() => saveView({ ...cfg, filters: [] })}
-						>Clear all</button
-					>
+					<button type="button" class="pill" onclick={() => saveView({ filters: [] })}>Clear all</button>
 					<button
 						type="button"
 						class="pill"
 						title="Switch how filters combine"
-						onclick={() => saveView({ ...cfg, conj: cfg.conj === 'or' ? 'and' : 'or' })}
+						onclick={() => saveView({ conj: cfg.conj === 'or' ? 'and' : 'or' })}
 						>{cfg.conj === 'or' ? 'Any filter can match' : 'All filters must match'}</button
 					>
 				{/if}
@@ -539,7 +583,7 @@
 				class="panel"
 				onsubmit={(e) => {
 					e.preventDefault();
-					if (ns.prop) void saveView({ ...cfg, sort: { ...ns } });
+					if (ns.prop) void saveView({ sort: { ...ns } });
 					panel = null;
 				}}
 			>
@@ -647,7 +691,7 @@
 						aria-label="Group by"
 						disabled={!owner || saving}
 						value={bset.groupBy}
-						onchange={(e) => saveView({ ...cfg, groupBy: e.currentTarget.value })}
+						onchange={(e) => saveView({ groupBy: e.currentTarget.value })}
 					>
 						{#each selectProps as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 					</select>
@@ -683,7 +727,7 @@
 							aria-label="Date property"
 							disabled={!owner || saving}
 							value={dateCol}
-							onchange={(e) => saveView({ ...cfg, dateProp: e.currentTarget.value })}
+							onchange={(e) => saveView({ dateProp: e.currentTarget.value })}
 						>
 							{#if staleDate}<option value={cfg.dateProp} disabled>(gone)</option>{/if}
 							{#each dateCols as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
@@ -707,7 +751,6 @@
 						value={cardSize}
 						onchange={(e) =>
 							saveView({
-								...cfg,
 								// a deleted Card shows pick must not 400 the size save: write the sanitised pair too
 								cardProps: cardShows,
 								cardSize: e.currentTarget.value as 's' | 'm' | 'l',

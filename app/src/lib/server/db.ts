@@ -60,7 +60,7 @@ export function backupBeforeMigrate(h: Handle, folder: string, now = new Date())
 		.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'`)
 		.get();
 	if (!hasData) return null; // a fresh install: nothing to lose
-	const dir = resolve(dirname(resolve(path)), 'backups');
+	const dir = resolve(dirname(resolve(path)), 'pre-migrate');
 	const stamp = now.toISOString().replace(/[:.]/g, '-');
 	const out = resolve(dir, `pre-migrate-${String(appliedMigrations(h)).padStart(4, '0')}-${stamp}.db`);
 	try {

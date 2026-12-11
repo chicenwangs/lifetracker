@@ -56,6 +56,12 @@
 		flex-direction: column;
 		gap: 16px;
 	}
+	/* desktop lands on Account: hide the phone list there, but a landscape phone is still "phone" (#543 review) */
+	@media (min-width: 700px) and (min-height: 501px), (min-width: 700px) and (pointer: fine) {
+		.list {
+			display: none;
+		}
+	}
 	h2 {
 		margin: 0 4px 6px;
 		font-size: 12px !important;

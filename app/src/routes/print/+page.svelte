@@ -286,12 +286,18 @@
 			padding: 0;
 			margin: 0;
 			break-after: page;
+			/* #598 review: the sheet may grow (min-height, not height): long all-day lists stay readable,
+			   and a normal week is still one A4 landscape page */
+			min-height: 194mm;
+			display: flex;
+			flex-direction: column;
 		}
 		.sheet:last-of-type {
 			break-after: auto;
 		}
 		.grid {
-			grid-template-rows: auto auto 165mm;
+			flex: 1;
+			grid-template-rows: auto auto minmax(80mm, 1fr);
 		}
 	}
 </style>

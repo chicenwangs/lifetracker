@@ -810,6 +810,7 @@ export interface SlashItem {
 }
 
 /** "/" menu (PG-SLASH). Esc / cancel leaves "/text" as plain text. Not inside code. */
+export const SLASH_KEY = new PluginKey('slashMenu');
 export const Slash = Extension.create<{ items: (q: string) => SlashItem[] }>({
 	name: 'slash',
 	// the menu owns Enter while it is open: run before the toggle's Enter keymap (priority 1000)
@@ -817,10 +818,12 @@ export const Slash = Extension.create<{ items: (q: string) => SlashItem[] }>({
 	addOptions: () => ({ items: () => [] }),
 	addProseMirrorPlugins() {
 		const items = this.options.items;
+		const ed = this.editor; // `this` inside render() is not the extension
 		return [
 			Suggestion<SlashItem>({
 				editor: this.editor,
 				char: '/',
+				pluginKey: SLASH_KEY,
 				allow: ({ state, range }) => !state.doc.resolve(range.from).parent.type.spec.code,
 				items: ({ query }) => items(query),
 				command: ({ editor, range, props }) => props.run(editor, range),
@@ -839,7 +842,15 @@ export const Slash = Extension.create<{ items: (q: string) => SlashItem[] }>({
 							host = document.body.appendChild(document.createElement('div'));
 							host.dataset.slash = '';
 							sync(p);
-							comp = mount(SlashMenu, { target: host, props: { s, onpick: (i: SlashItem) => pick?.(i) } });
+							// issue 578: Back on the phone closes the menu, not the page (same as the link menu)
+							comp = mount(SlashMenu, {
+								target: host,
+								props: {
+									s,
+									onpick: (i: SlashItem) => pick?.(i),
+									onclose: () => exitSuggestion(ed.view, SLASH_KEY),
+								},
+							});
 						},
 						onUpdate: sync,
 						onKeyDown({ event }) {

@@ -4,7 +4,7 @@ import { nextStatus, type BlockDTO, type ItemDTO, type Status } from '$lib/types
 import { patch, post } from './api';
 import { buzz } from './haptics';
 import { enqueueAction, isOffline } from './offline';
-import { removeBlock, removeItem } from './remove';
+import { removeBlock, removeItem, blockScope } from './remove';
 import { raiseShield } from './tapShield';
 import { showError, showToast } from './toast.svelte';
 import { undoLast } from './undo.svelte';
@@ -138,12 +138,20 @@ export function deleteRow(x: Row, refresh: Refresh) {
 }
 
 /** hold + drag / ⋯ Move: shift by minutes (same day for items, clamped) and / or days */
-export function moveRow(x: Row, by: { minutes?: number; days?: number }, refresh: Refresh) {
+export async function moveRow(x: Row, by: { minutes?: number; days?: number }, refresh: Refresh) {
 	const dm = (by.minutes ?? 0) + (by.days ?? 0) * 1440;
 	if (!dm) return;
 	if (isBlock(x)) {
+		// #587: a repeating block's date must ask which dates move, like Week and delete do
+		const scope = await blockScope(x.id, `Move repeating block "${x.label}"?`, 'Move');
+		if (scope === null) return void (await refresh());
 		const ms = dm * 60_000;
-		return change(x, { startAt: isoPlus(x.startAt, ms), endAt: isoPlus(x.endAt, ms) }, `Moved "${x.label}"`, refresh); // prettier-ignore
+		return change(
+			x,
+			{ startAt: isoPlus(x.startAt, ms), endAt: isoPlus(x.endAt, ms), ...(scope ? { scope } : {}) },
+			`Moved "${x.label}"`,
+			refresh,
+		);
 	}
 	const body: Record<string, unknown> = {};
 	if (by.days && x.date) {

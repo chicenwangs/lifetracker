@@ -363,6 +363,47 @@ test('week drag box: same commands, typed time moves the selection', async () =>
 	await expect(page.locator('.fc-timegrid-slot-lane[data-time="23:00:00"]')).toHaveCount(1);
 });
 
+// #565: dragging one date of a repeating block to Not scheduled must be undoable from its toast
+test('week: unscheduling a repeating block occurrence is undoable', async () => {
+	const d = await today();
+	const made = await api('POST', '/api/blocks', {
+		label: 'e2e repeat unsch',
+		startAt: utc(d, '13:00'),
+		endAt: utc(d, '14:00'),
+		rrule: 'FREQ=DAILY',
+	});
+	const series = (made.j as { block: { id: string } }).block.id;
+	try {
+		await page.goto('/week');
+		const ev = page.locator('.lt-blk', { hasText: 'e2e repeat unsch' }).first();
+		await ev.scrollIntoViewIfNeeded();
+		const eb = (await ev.boundingBox())!;
+		const notsch = page.getByRole('region', { name: 'Not scheduled' });
+		const nb = (await notsch.boundingBox())!;
+		await page.mouse.move(eb.x + 30, eb.y + 8);
+		await page.mouse.down();
+		await page.mouse.move(eb.x + 60, eb.y + 40, { steps: 5 });
+		await page.mouse.move(nb.x + nb.width / 2, nb.y + 30, { steps: 12 });
+		await page.mouse.up();
+		// the date left the grid, an all-day item took its place
+		const state = async () => {
+			const r = await api('GET', `/api/calendar?from=${d}&to=${plusDay(d, 1)}`);
+			const j = r.j as { items: { title: string }[]; blocks: { label: string; startAt: string }[] };
+			return [
+				j.blocks.some((b) => b.label === 'e2e repeat unsch' && b.startAt === utc(d, '13:00')),
+				j.items.some((i) => i.title === 'e2e repeat unsch'),
+			];
+		};
+		await expect.poll(state).toEqual([false, true]);
+		await expect(notsch.locator('.row', { hasText: 'e2e repeat unsch' })).toBeVisible();
+		// Undo puts the occurrence back and removes the item
+		await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+		await expect.poll(state).toEqual([true, false]);
+	} finally {
+		await api('DELETE', `/api/blocks/${series}?scope=all`);
+	}
+});
+
 test('item opens as centre peek: blur, rename in place, notes, linked block, hover X', async () => {
 	const d = await today();
 	await page.goto(`/?d=${d}`);
@@ -939,6 +980,8 @@ test('v2 P2 phone: opens on Today, Now card, + Add, Keep quick note, no sideways
 	await ph.getByRole('tab', { name: 'Quick note' }).click();
 	await ph.getByLabel('Note').fill('phone idea');
 	await ph.getByRole('button', { name: 'Save note' }).click();
+	await expect(ph.locator('.toast')).toContainText('Note saved');
+	await expect(ph.getByRole('dialog', { name: 'Add' })).toBeHidden();
 	await ph.getByRole('link', { name: 'Keep' }).click();
 	await expect(ph.locator('article.note', { hasText: 'phone idea' })).toBeVisible();
 	// MOB-008: no horizontal overflow at 360 px on the phone screens
@@ -1241,7 +1284,7 @@ test('v2 P8: phone Week/Month/More, PWA manifest, offline badge + Keep queue, He
 	await expect(d.locator('[role=dialog].note .state')).toContainText("will save when you're back");
 	await d.locator('[role=dialog].note').getByRole('button', { name: 'Close' }).click();
 	await ctx.setOffline(false);
-	await expect(d.locator('.toast')).toContainText('Back online: 1 note change(s) sent');
+	await expect(d.locator('.toast')).toContainText('Back online: 1 note sent');
 	await expect(d.locator('article.note', { hasText: 'written on the train' })).toBeVisible();
 
 	// ONB-005/006: Help restarts the tour; a resize mid-tour keeps it usable; Finish is saved

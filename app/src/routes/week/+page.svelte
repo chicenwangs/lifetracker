@@ -19,6 +19,8 @@
 	import OverlapToggle from '$lib/components/OverlapToggle.svelte';
 	import { del } from '$lib/client/api';
 	import { blockScope, removeBlock, removeItem } from '$lib/client/remove';
+	import { undoLast } from '$lib/client/undo.svelte';
+	import type { UndoRef } from '$lib/types';
 	import type { QAParse } from '$lib/quickadd';
 	import { patch, post } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
@@ -33,6 +35,7 @@
 	let dragging = $state<'block' | 'item' | null>(null);
 	let menu = $state(false);
 	let weekCal: WeekCalendar | undefined = $state();
+	let slotPopEl: HTMLDivElement | undefined = $state();
 	// empty-slot drag -> command box (same grammar as N; default planner, /calendar optional)
 	let slot = $state<{ key: number; date: string; start: number; end: number; x: number; y: number } | null>(
 		null,
@@ -145,32 +148,30 @@
 		const b = data.cal.blocks.find((x) => x.id === id);
 		if (!b) return;
 		try {
-			// block first: if it fails nothing changed; if the item create fails, put the block back
-			const { batch } = await del<{ batch?: string }>(`/api/blocks/${id}`);
-			let made: string | null = null;
+			// block first: if it fails nothing changed; if the item create fails, undo the block change
+			const blockDel = await del<{ batch?: string; undo?: UndoRef }>(`/api/blocks/${id}`);
+			let itemUndo: UndoRef | undefined;
 			if (!b.itemId) {
 				try {
-					const r = await post<{ item: { id: string } }>('/api/items', {
+					const r = await post<{ item: { id: string }; undo?: UndoRef }>('/api/items', {
 						title: b.label,
 						type: b.type,
 						date: utcToLocal(b.startAt, tz).date,
 					});
-					made = r.item.id;
+					itemUndo = r.undo;
 				} catch (e) {
-					if (batch) await post(`/api/trash/${batch}/restore`).catch(() => {});
+					if (blockDel.undo) await undoLast(blockDel.undo.id);
 					await refresh();
 					throw e;
 				}
 			}
 			await refresh();
+			// #565: both actions are journaled; undo the newer one first (item create), then the block change
 			showToast(`Moved "${b.label}" to Not scheduled`, {
 				undo: async () => {
-					try {
-						if (batch) await post(`/api/trash/${batch}/restore`);
-						if (made) await del(`/api/items/${made}`);
-					} catch (e) {
-						showError(e);
-					}
+					// review: if the first undo fails, stop - restoring the block as well would leave both
+					if (itemUndo && !(await undoLast(itemUndo.id))) return void (await refresh());
+					if (blockDel.undo) await undoLast(blockDel.undo.id);
 					await refresh();
 				},
 			});
@@ -186,6 +187,14 @@
 		live = null;
 		weekCal?.clearSlot();
 	}
+	/** #624: an empty-box blur closes only if no new slot opened meanwhile (destroying the old SlotCommand
+	 *  via {#key slot.key} fires blur after `slot` already holds the next key, so bind the instance's own key) */
+	function closeSlotIfStale(key: number) {
+		if (slot?.key !== key) return;
+		setTimeout(() => {
+			if (slot?.key === key && !slotPopEl?.contains(document.activeElement)) closeSlot();
+		}, 250);
+	}
 	// typed day/time moves the grid selection live (only within the shown week)
 	let live = $state<{ date: string; start: number; end: number; thin: boolean } | null>(null);
 	function onSlotParsed(p: QAParse) {
@@ -198,11 +207,14 @@
 		if (p.date >= data.from && p.date < data.to) weekCal.showSlot(p.date, p.startMinutes, end);
 		else weekCal.clearSlot();
 	}
-	const fmtSlot = (s: { date: string; start: number; end: number; thin?: boolean }) =>
-		`${prettyDate(s.date).split(' ').slice(0, 3).join(' ')} · ${hhmm(s.start)}` +
-		(s.thin
-			? ' · calendar item'
-			: ` – ${s.end === 1440 ? '24:00' : hhmm(s.end)}${s.end > 1440 ? ' (+1 day)' : ''}`);
+	// #624: the stale blur of the previous slot can null `slot` while the header still renders it
+	const fmtSlot = (s: { date: string; start: number; end: number; thin?: boolean } | null) =>
+		!s
+			? ''
+			: `${prettyDate(s.date).split(' ').slice(0, 3).join(' ')} · ${hhmm(s.start)}` +
+				(s.thin
+					? ' · calendar item'
+					: ` – ${s.end === 1440 ? '24:00' : hhmm(s.end)}${s.end > 1440 ? ' (+1 day)' : ''}`);
 
 	$effect(() => {
 		void calendarBus.version;
@@ -396,9 +408,10 @@
 {#if slot}
 	<div
 		class="slotpop card"
+		bind:this={slotPopEl}
 		use:backCloses={closeSlot}
-		style:left="{slot.x}px"
-		style:top="{slot.y}px"
+		style:left="{slot?.x ?? 0}px"
+		style:top="{slot?.y ?? 0}px"
 		role="dialog"
 		tabindex="-1"
 		aria-label="New entry"
@@ -409,11 +422,13 @@
 			<button type="button" class="x" aria-label="Cancel" onclick={closeSlot}>×</button>
 		</div>
 		{#key slot.key}
+			{@const slotKey = slot.key}
 			<SlotCommand
 				date={slot.date}
 				start={slot.start}
 				end={slot.end}
 				onparsed={onSlotParsed}
+				onleave={() => closeSlotIfStale(slotKey)}
 				ondone={() => {
 					closeSlot();
 					refresh();

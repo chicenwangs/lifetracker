@@ -41,7 +41,8 @@ test('airplane mode: reload Today from cache, tick an item, see Waiting to sync,
 	await page.reload();
 	const row = page.locator('.ent', { hasText: T });
 	await expect(row).toBeVisible();
-	await expect(page.getByText(/Offline · changes aren't saved/)).toBeVisible();
+	// #568: nothing queued yet = the warning stays (page and database edits are not queued)
+	await expect(page.getByText("Offline · changes aren't saved")).toBeVisible();
 
 	// Tick the item while offline -> queued with "Waiting to sync"
 	await row.locator('button.sq').click();
@@ -107,4 +108,273 @@ test('Keep note: Offline status clears once the queued text is synced (#286)', a
 	await expect(status).toContainText('Offline');
 	await page.context().setOffline(false);
 	await expect(status).toHaveText('Saved', { timeout: 15_000 });
+});
+
+// #613: a never-cached route offline must not show someone else's cached Today
+test('offline: a never-cached route shows the offline page, not Today', async () => {
+	await page.goto('/today');
+	await page.evaluate(async () => {
+		await navigator.serviceWorker?.ready;
+	});
+	await page.reload(); // the worker controls this page now
+	await page.context().setOffline(true);
+	await page.goto('/week');
+	await expect(page.getByRole('heading', { name: "You're offline" })).toBeVisible();
+	await expect(page.locator('.ent')).toHaveCount(0);
+	await page.context().setOffline(false);
+});
+test('sign out while offline keeps the app and says why', async () => {
+	await page.goto('/more');
+	await page.context().setOffline(true);
+	await page.getByRole('button', { name: 'Sign out' }).click();
+	await expect(page.getByText(/You're offline\. Sign out when you're back online\./)).toBeVisible();
+	await expect(page.locator('h1')).toBeVisible(); // still the app's page
+	await page.context().setOffline(false);
+});
+
+// #630: a Settings form submitted offline keeps its page and the typed value
+test('a settings form submitted offline stays on the page with the typed value', async () => {
+	await page.goto('/settings/sharing');
+	const form = page.locator('form[action="?/redeem"]');
+	const input = form.locator('input[name=code]');
+	await input.fill('LT-TEST-0000-0000');
+	await page.context().setOffline(true);
+	await form.locator('button[type=submit]').click();
+	await expect(page.getByText(/Couldn't save: you're offline/)).toBeVisible();
+	await expect(page.locator('h1')).toBeVisible(); // not the 500 error page
+	await expect(input).toHaveValue('LT-TEST-0000-0000');
+	await page.context().setOffline(false);
+});
+
+// #547: an offline-created Keep note appears immediately with a Waiting to sync tag, can be edited offline, and syncs on reconnect
+test('offline-created Keep note shows Waiting to sync, can be edited offline, and syncs (#547)', async () => {
+	const title = `OfflineNote547 ${test.info().project.name}`;
+	await page.goto('/keep');
+	await page.context().setOffline(true);
+	await page.getByRole('button', { name: 'New note' }).click();
+	const dlg = page.getByRole('dialog');
+	await dlg.getByPlaceholder('Title').fill(title);
+	await dlg.locator('textarea').fill('Draft 1');
+	await dlg.getByRole('button', { name: 'Back', exact: true }).click();
+	const card = page.locator('article.note', { hasText: title });
+	await expect(card).toBeVisible();
+	await expect(card.getByText('Waiting to sync')).toBeVisible();
+	// reopen and edit while still offline
+	await card.getByRole('button', { name: /Open note/ }).click();
+	await page.getByRole('dialog').locator('textarea').fill('Draft 2');
+	await page.getByRole('dialog').getByRole('button', { name: 'Back', exact: true }).click();
+	await expect(card.getByText('Draft 2')).toBeVisible();
+	// reconnect -> syncs with "1 note sent"
+	await page.context().setOffline(false);
+	await expect(page.getByText(/Back online: 1 note sent/)).toBeVisible();
+	await expect(card.getByText('Waiting to sync')).toBeHidden();
+});
+
+// #547: waiting-to-sync note disables Share/Duplicate/Archive with hint, and Delete closes the editor cleanly
+test('waiting-to-sync note disables Archive/Duplicate/Share and Delete closes the editor (#547)', async () => {
+	const title = `WaitingDel ${test.info().project.name}`;
+	await page.goto('/keep');
+	await page.context().setOffline(true);
+	await page.getByRole('button', { name: 'New note' }).click();
+	const dlg = page.getByRole('dialog');
+	await dlg.getByPlaceholder('Title').fill(title);
+	await dlg.locator('textarea').fill('Offline body');
+	await dlg.getByRole('button', { name: 'Back', exact: true }).click();
+	const card = page.locator('article.note', { hasText: title });
+	await expect(card).toBeVisible();
+
+	await card.getByRole('button', { name: /Open note/ }).click();
+	const openDlg = page.getByRole('dialog', { name: title, exact: true });
+	await expect(openDlg).toBeVisible();
+	await openDlg.getByRole('button', { name: 'Note menu' }).click();
+	const menu = page.getByRole('dialog', { name: `Actions for ${title}` });
+	await expect(menu).toBeVisible();
+	for (const label of ['Share…', 'Duplicate', 'Archive']) {
+		const btn = menu.getByRole('button', { name: new RegExp(label) });
+		await expect(btn).toBeDisabled();
+		await expect(btn).toContainText('Waiting to sync');
+	}
+	await menu.getByRole('button', { name: 'Delete', exact: true }).click();
+	await expect(page.locator('.toast')).toContainText('Deleted offline draft');
+	await expect(openDlg).toBeHidden();
+	await expect(card).toBeHidden();
+	// going online must not resurrect the deleted draft
+	await page.context().setOffline(false);
+	await page.reload();
+	await expect(page.locator('article.note', { hasText: title })).toHaveCount(0);
+});
+
+// #629: refused 4xx conflict copy always shows error toast even when another note synced
+test('refused 4xx conflict copy shows error toast even when another note syncs (#629)', async () => {
+	await page.goto('/keep');
+	const existingId = await page.evaluate(async () => {
+		const r = await fetch('/api/keep/notes', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ title: 'Base629', body: 'v1' }),
+		});
+		return ((await r.json()) as { note: { id: string } }).note.id;
+	});
+	// seed localStorage queue with one valid new note and one stale edit whose conflict copy POST returns 400
+	await page.evaluate((id) => {
+		localStorage.setItem(
+			'lt_keep_queue',
+			JSON.stringify([
+				{
+					key: 'new_ok_629',
+					noteId: null,
+					payload: { title: `SyncedOK ${Date.now()}`, body: 'ok', type: 'text', items: [] },
+					editedAt: new Date().toISOString(),
+				},
+				{
+					key: id,
+					noteId: id,
+					revision: 0,
+					payload: { title: 'Conflicted629', body: 'bad', type: 'text', items: [] },
+					editedAt: new Date().toISOString(),
+				},
+			]),
+		);
+		window.dispatchEvent(new Event('lt:queue'));
+	}, existingId);
+
+	await page.route(`**/api/keep/notes/${existingId}`, (route) => {
+		if (route.request().method() === 'PATCH') {
+			return route.fulfill({ status: 409, contentType: 'application/json', body: '{"message":"conflict"}' });
+		}
+		return route.continue();
+	});
+	let copyPosts = 0;
+	let simulateOffline = false;
+	await page.route('**/api/keep/notes', (route) => {
+		if (route.request().method() === 'POST' && route.request().postData()?.includes('(offline copy)')) {
+			if (simulateOffline) return route.abort('internetdisconnected');
+			copyPosts++;
+			return route.fulfill({ status: 400, contentType: 'application/json', body: '{"message":"bad"}' });
+		}
+		return route.continue();
+	});
+
+	await page.context().setOffline(true);
+	await page.context().setOffline(false);
+	await expect(page.getByRole('alert')).toContainText("Couldn't sync 1 offline note");
+	// refused conflict copy stays reachable on /keep as a local "Couldn't sync" card and is not auto-retried
+	const failedCard = page.locator('article.note', { hasText: 'Conflicted629 (offline copy)' });
+	await expect(failedCard).toBeVisible();
+	await expect(failedCard.getByText("Couldn't sync")).toBeVisible();
+	await expect(failedCard.getByText('bad')).toBeVisible();
+	expect(copyPosts).toBe(1);
+	// another online flush must not retry the refused entry
+	await page.context().setOffline(true);
+	await page.context().setOffline(false);
+	await page.waitForTimeout(300);
+	expect(copyPosts).toBe(1);
+	// user can open it to read/copy its text, sees "Couldn't sync" on disabled actions, and can delete it
+	await failedCard.getByRole('button', { name: /Open note/ }).click();
+	const dlg = page.getByRole('dialog', { name: 'Conflicted629 (offline copy)', exact: true });
+	await expect(dlg.locator('textarea')).toHaveValue('bad');
+	for (const label of ['Share…', 'Duplicate', 'Archive']) {
+		await expect(dlg.locator('.bar button', { hasText: label })).toHaveAttribute('title', "Couldn't sync");
+	}
+	// editing a failed card offline and flushing against another 400 keeps the edited text on the device (#629)
+	simulateOffline = true;
+	await page.context().setOffline(true);
+	await dlg.locator('textarea').fill('edited bad draft');
+	await dlg.getByRole('button', { name: 'Back', exact: true }).click();
+	await expect(dlg).toBeHidden();
+	await expect(failedCard.getByText('Waiting to sync')).toBeVisible();
+	await expect(failedCard.getByText('edited bad draft')).toBeVisible();
+	simulateOffline = false;
+	await page.context().setOffline(false);
+	await expect(failedCard.getByText("Couldn't sync")).toBeVisible();
+	await expect(failedCard.getByText('edited bad draft')).toBeVisible();
+	expect(copyPosts).toBe(2);
+
+	await failedCard.getByRole('button', { name: /Open note/ }).click();
+	const dlg2 = page.getByRole('dialog', { name: 'Conflicted629 (offline copy)', exact: true });
+	await expect(dlg2.locator('textarea')).toHaveValue('edited bad draft');
+	await dlg2.getByRole('button', { name: 'Note menu' }).click();
+	const failedMenu = page.getByRole('dialog', { name: 'Actions for Conflicted629 (offline copy)' });
+	for (const label of ['Share…', 'Duplicate', 'Archive']) {
+		const btn = failedMenu.getByRole('button', { name: new RegExp(label) });
+		await expect(btn).toBeDisabled();
+		await expect(btn).toContainText("Couldn't sync");
+	}
+	await failedMenu.getByRole('button', { name: 'Delete', exact: true }).click();
+	await expect(failedCard).toBeHidden();
+	await page.unroute(`**/api/keep/notes/${existingId}`);
+	await page.unroute('**/api/keep/notes');
+});
+
+test('Delete pressed while initial note create is in flight keeps text typed during create (#547)', async () => {
+	const title = `InFlightDel ${test.info().project.name} ${Date.now()}`;
+	await page.goto('/keep');
+	let createStarted: () => void = () => {};
+	const started = new Promise<void>((r) => (createStarted = r));
+	let releaseCreate: () => void = () => {};
+	const gate = new Promise<void>((r) => (releaseCreate = r));
+
+	await page.route('**/api/keep/notes', async (route) => {
+		if (route.request().method() === 'POST' && route.request().postData()?.includes(title)) {
+			createStarted();
+			await gate;
+		}
+		return route.continue();
+	});
+
+	try {
+		// Seed a local unsynced note card so Delete is available while id is still null
+		await page.evaluate((t) => {
+			localStorage.setItem(
+				'lt_keep_queue',
+				JSON.stringify([
+					{
+						key: `new_inflight_${Date.now()}`,
+						noteId: null,
+						failed: true,
+						payload: {
+							id: `kn_inflight${Date.now().toString(36)}`,
+							title: t,
+							body: 'v1',
+							type: 'text',
+							items: [],
+						},
+						editedAt: new Date().toISOString(),
+					},
+				]),
+			);
+			window.dispatchEvent(new Event('lt:queue'));
+		}, title);
+
+		const card = page.locator('article.note', { hasText: title });
+		await expect(card).toBeVisible();
+		await card.getByRole('button', { name: /Open note/ }).click();
+		const dlg = page.getByRole('dialog', { name: title, exact: true });
+		await expect(dlg).toBeVisible();
+
+		// Trigger initial POST /api/keep/notes via autosave and hold it in flight
+		await dlg.locator('textarea').fill('v2-initial-post');
+		await started;
+
+		// Type additional text while the first create POST is still in flight, then tap Delete
+		await dlg.locator('textarea').fill('v3-typed-during-create');
+		await dlg.getByRole('button', { name: 'Note menu' }).click();
+		const menu = page.getByRole('dialog', { name: `Actions for ${title}` });
+		await menu.getByRole('button', { name: 'Delete', exact: true }).click();
+		await page.waitForTimeout(50);
+		releaseCreate();
+
+		await expect(dlg).toBeHidden({ timeout: 10_000 });
+		await expect(page.locator('.toast')).toContainText(/Trash/i);
+
+		const trashedBody = await page.evaluate(async (t) => {
+			const r = await fetch('/api/keep/notes?scope=trash');
+			const j = (await r.json()) as { notes: { title: string; body: string }[] };
+			return j.notes.find((n) => n.title === t)?.body ?? null;
+		}, title);
+		expect(trashedBody).toBe('v3-typed-during-create');
+	} finally {
+		releaseCreate();
+		await page.unroute('**/api/keep/notes');
+	}
 });

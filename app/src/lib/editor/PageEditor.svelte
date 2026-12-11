@@ -376,6 +376,8 @@
 	};
 	function pressDown(e: PointerEvent) {
 		if (!editor || !editor.isEditable || e.pointerType === 'mouse') return;
+		// #592: long-pressing a database board card must not also start page block-selection (keep database block header long-press working)
+		if ((e.target as HTMLElement | null)?.closest('.board .card')) return;
 		const i = blockIndexAt(e.clientX, e.clientY);
 		if (i === null) return;
 		const ed = editor;
@@ -693,6 +695,7 @@
 		timer = setTimeout(flush, 600);
 	}
 	let inflight: Promise<void> | null = null;
+	let lostDocJson: string | null = null;
 	/** true = nothing was pending or the save went through; false = the text is still here and unsaved */
 	export async function flush(): Promise<boolean> {
 		if (timer) clearTimeout(timer);
@@ -701,6 +704,7 @@
 		if (!pending || !editor) return true;
 		pending = false;
 		const doc = editor.getJSON();
+		const docJson = JSON.stringify(doc);
 		let ok = true;
 		inflight = (async () => {
 			try {
@@ -709,13 +713,45 @@
 					{ doc, revision },
 				);
 				revision = r.page.revision;
+				lostDocJson = null;
 				if (r.todoCancelled?.length) settleTodos(r.todoCancelled, r.undo);
 				onstate?.(pending ? 'saving' : 'saved');
 				onsaved?.(r.page);
 			} catch (e) {
+				const conflict = (e as { status?: number }).status === 409;
+				// #594: a lost reply may have committed on the server; verify before reporting a conflict
+				if (conflict) {
+					try {
+						const cur = await get<{ page: PageDTO }>(`/api/pages/${page.id}`);
+						const serverJson = JSON.stringify(cur.page.doc);
+						if (serverJson === docJson) {
+							revision = cur.page.revision;
+							lostDocJson = null;
+							onstate?.(pending ? 'saving' : 'saved');
+							onsaved?.(cur.page);
+							return;
+						}
+						if (lostDocJson && serverJson === lostDocJson) {
+							revision = cur.page.revision;
+							lostDocJson = null;
+							const r2 = await patch<{ page: PageDTO; undo?: UndoRef; todoCancelled?: string[] }>(
+								`/api/pages/${page.id}`,
+								{ doc, revision },
+							);
+							revision = r2.page.revision;
+							if (r2.todoCancelled?.length) settleTodos(r2.todoCancelled, r2.undo);
+							onstate?.(pending ? 'saving' : 'saved');
+							onsaved?.(r2.page);
+							return;
+						}
+					} catch {
+						/* fall through to conflict */
+					}
+				} else {
+					lostDocJson = docJson;
+				}
 				ok = false;
 				pending = true; // text stays here; next change or Retry tries again
-				const conflict = (e as { status?: number }).status === 409;
 				onstate?.(conflict ? 'conflict' : 'failed');
 				showError(e);
 			} finally {
@@ -725,10 +761,21 @@
 		await inflight;
 		return ok;
 	}
+	export const getRevision = () => revision;
 	export const setRevision = (r: number) => (revision = r);
 	export const retry = () => ((pending = true), flush());
 	export const dirty = () => pending || !!inflight;
+	/** #545: the title's Enter / Down moves into the editor */
+	export const focus = () => editor?.commands.focus('start');
 
+	/** #611: keep table-layout:fixed while giving wide tables a readable per-column minimum inside .tableWrapper */
+	function syncTables() {
+		if (!el) return;
+		for (const t of el.querySelectorAll<HTMLTableElement>('table')) {
+			const cols = t.querySelector('tr')?.children.length ?? 0;
+			t.style.minWidth = cols > 1 ? `${cols * 80}px` : '';
+		}
+	}
 	onMount(() => {
 		revision = page.revision;
 		const ed = new Editor({
@@ -758,7 +805,11 @@
 			content: (page.doc.content.length ? page.doc : { type: 'doc', content: [{ type: 'paragraph' }] }) as Content,
 			editable: page.access !== 'view',
 			editorProps: { attributes: { 'aria-label': 'Page content', class: 'pm' } },
-			onUpdate: changed,
+			onCreate: () => requestAnimationFrame(syncTables),
+			onUpdate: () => {
+				syncTables();
+				changed();
+			},
 			onTransaction: ({ editor: e }) => {
 				inTable = e.isActive('table');
 				inCallout = e.isActive('callout');
@@ -862,6 +913,25 @@
 	let typing = $state(false);
 	let blockMenu = $state(false);
 	let colourMenu = $state(false);
+	let toolsEl: HTMLDivElement | undefined = $state();
+	let toolsLeft = $state(false);
+	let toolsRight = $state(false);
+	function syncToolsScroll() {
+		if (!toolsEl) return;
+		toolsLeft = toolsEl.scrollLeft > 2;
+		toolsRight = toolsEl.scrollLeft + toolsEl.clientWidth < toolsEl.scrollWidth - 2;
+	}
+	$effect(() => {
+		if (!typing || !toolsEl) {
+			toolsLeft = false;
+			toolsRight = false;
+			return;
+		}
+		syncToolsScroll();
+		const ro = new ResizeObserver(syncToolsScroll);
+		ro.observe(toolsEl);
+		return () => ro.disconnect();
+	});
 	onMount(() => {
 		const dom = el?.querySelector('.pm');
 		const on = () => (typing = true);
@@ -883,6 +953,10 @@
 <div
 	class="tools"
 	class:typing
+	class:fade-l={toolsLeft}
+	class:fade-r={toolsRight}
+	bind:this={toolsEl}
+	onscroll={syncToolsScroll}
 	role="toolbar"
 	tabindex="-1"
 	aria-label="Formatting and block tools"
@@ -1000,6 +1074,7 @@
 <input
 	class="sr-only"
 	type="file"
+	tabindex="-1"
 	aria-label="Insert image or file"
 	bind:this={fileInput}
 	onchange={async (e) => {
@@ -1358,6 +1433,7 @@
 		.t {
 			min-width: 48px;
 			min-height: 48px;
+			padding: 0 6px;
 			flex: none;
 		}
 		.desk {
@@ -1378,7 +1454,7 @@
 			top: auto;
 			z-index: 60;
 			margin: 0;
-			padding: 0 calc(4px + env(safe-area-inset-right)) env(safe-area-inset-bottom)
+			padding: 0 calc(16px + env(safe-area-inset-right)) env(safe-area-inset-bottom)
 				calc(4px + env(safe-area-inset-left));
 			border-radius: 0;
 			flex-wrap: nowrap;
@@ -1386,6 +1462,18 @@
 			scrollbar-width: none;
 			background: var(--card);
 			border-top: 1.5px solid var(--rule);
+		}
+		/* #634: dynamic edge shadows show only when more toolbar buttons exist in that scroll direction */
+		.tools.typing.fade-l {
+			box-shadow: inset 16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent);
+		}
+		.tools.typing.fade-r {
+			box-shadow: inset -16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent);
+		}
+		.tools.typing.fade-l.fade-r {
+			box-shadow:
+				inset 16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent),
+				inset -16px 0 12px -12px color-mix(in srgb, var(--ink) 32%, transparent);
 		}
 		.tools.typing::-webkit-scrollbar {
 			display: none;
@@ -1479,8 +1567,14 @@
 		float: left;
 		height: 0;
 	}
+	.doc :global(.tableWrapper) {
+		overflow-x: auto;
+		max-width: 100%;
+		-webkit-overflow-scrolling: touch;
+	}
 	.doc :global(table) {
 		border-collapse: collapse;
+		table-layout: fixed;
 		width: 100%;
 		margin: 8px 0;
 		font-size: 14px;
@@ -1492,6 +1586,7 @@
 		min-width: 60px;
 		vertical-align: top;
 		text-align: left;
+		overflow-wrap: anywhere;
 	}
 	.doc :global(th) {
 		background: var(--ground);

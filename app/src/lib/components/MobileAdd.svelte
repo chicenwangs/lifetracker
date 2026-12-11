@@ -6,14 +6,23 @@
 	import { enqueue, enqueueAction, isOffline } from '$lib/client/offline';
 	import { calendarChanged } from '$lib/client/bus.svelte';
 	import { qaPrefs } from '$lib/client/itemtypes.svelte';
-	import { addSheet, closeAdd } from '$lib/client/mobile.svelte';
+	import {
+		addSheet,
+		clearDraft,
+		closeAdd,
+		NOTE_DRAFT,
+		persistAddDrafts,
+		PLAN_DRAFT,
+		restoreAddDrafts,
+	} from '$lib/client/mobile.svelte';
 	import { buzz } from '$lib/client/haptics';
 	import { showError, showToast } from '$lib/client/toast.svelte';
+	import { undoLast } from '$lib/client/undo.svelte';
 	import { createFromTemplate, createPage, createStarter } from '$lib/client/newPage';
 	import { raiseShield } from '$lib/client/tapShield';
 	import { parseQuickAdd } from '$lib/quickadd';
 	import { STARTERS, type StarterKind } from '$lib/starters';
-	import { nowLocalMinutes, todayLocal } from '$lib/time';
+	import { nowLocalMinutes, prettyDate, todayLocal } from '$lib/time';
 	import type { PageNode } from '$lib/types';
 	import BottomSheet from './BottomSheet.svelte';
 	import CommandInput from './CommandInput.svelte';
@@ -34,6 +43,21 @@
 	let starterBusy = $state(false);
 	let problem = $state('');
 	let note = $state('');
+	let syncedOpen = false;
+	$effect(() => {
+		if (!addSheet.open) {
+			syncedOpen = false;
+			return;
+		}
+		const planText = addSheet.text;
+		const noteText = note;
+		if (!syncedOpen) {
+			syncedOpen = true;
+			note = restoreAddDrafts(noteText);
+			return;
+		}
+		persistAddDrafts(planText, noteText);
+	});
 	// card 22 review: the Page tab places the copy with the same Put under chooser as desktop (default root)
 	let treePages = $state<PageNode[]>([]);
 	let treeLoaded = $state(false);
@@ -74,15 +98,24 @@
 		if (!parsed.ok) return void (problem = (parsed.problems[0] ?? '').replace(/`/g, ''));
 		busy = true;
 		try {
-			const r = await post<{ warnings?: string[] }>('/api/quickadd', {
+			const r = await post<{ warnings?: string[]; undo?: { id: string } }>('/api/quickadd', {
 				text: addSheet.text,
 				day: addSheet.day ?? undefined,
 			});
 			buzz('success');
-			showToast(`Added "${parsed.title}"` + (r.warnings?.length ? ` · ${r.warnings.join(' · ')}` : ''), {
-				ms: r.warnings?.length ? 8000 : undefined,
-			});
+			const when = [parsed.date ? prettyDate(parsed.date) : '', parsed.time].filter(Boolean).join(' · ');
+			const undoId = r.undo?.id;
+			showToast(
+				`Added "${parsed.title}"` +
+					(when ? ` · ${when}` : '') +
+					(r.warnings?.length ? ` · ${r.warnings.join(' · ')}` : ''),
+				{
+					ms: r.warnings?.length ? 8000 : undefined,
+					undo: undoId ? () => void undoLast(undoId) : undefined,
+				},
+			);
 			addSheet.text = ''; // batch add: sheet stays open
+			if (!addSheet.prefilled) clearDraft(PLAN_DRAFT);
 			problem = '';
 			calendarChanged();
 		} catch (e) {
@@ -96,6 +129,7 @@
 				buzz('success');
 				showToast(`Added "${parsed.title}" · Waiting to sync`);
 				addSheet.text = '';
+				if (!addSheet.prefilled) clearDraft(PLAN_DRAFT);
 				problem = '';
 				return;
 			}
@@ -112,6 +146,7 @@
 		try {
 			await post('/api/keep/notes', { body: note });
 			note = '';
+			clearDraft(NOTE_DRAFT);
 			buzz('success');
 			showToast('Note saved');
 			close();
@@ -124,6 +159,7 @@
 					payload: { body: note },
 				});
 				note = '';
+				clearDraft(NOTE_DRAFT);
 				buzz('success');
 				showToast('Note saved · Waiting to sync');
 				close();
@@ -199,6 +235,15 @@
 				{#if problem}<p class="alert" role="alert">{problem}</p>{/if}
 				<div class="row">
 					<button class="btn wide" type="button" onclick={close}>Close</button>
+					{#if addSheet.text.trim()}<button
+							class="btn ghost"
+							type="button"
+							onclick={() => {
+								addSheet.text = '';
+								if (!addSheet.prefilled) clearDraft(PLAN_DRAFT);
+								problem = '';
+							}}>Clear</button
+						>{/if}
 					<button class="btn primary" type="button" disabled={busy || !addSheet.text.trim()} onclick={plan}
 						>Add</button
 					>
@@ -240,6 +285,14 @@
 				></textarea>
 				<div class="row">
 					<button class="btn wide" type="button" onclick={close}>Close</button>
+					{#if note.trim()}<button
+							class="btn ghost"
+							type="button"
+							onclick={() => {
+								note = '';
+								clearDraft(NOTE_DRAFT);
+							}}>Clear</button
+						>{/if}
 					<button class="btn primary" type="button" disabled={busy || !note.trim()} onclick={saveNote}
 						>Save note</button
 					>
