@@ -176,4 +176,34 @@ describe('Keep', () => {
 		keep.move(me, a.id, null, bd.id);
 		expect(ids(keep.list(me, { binder: bd.id }))).toEqual([b.id, a.id]);
 	});
+
+	it('creating a copy with existing checklist item ids assigns fresh ids (#629)', () => {
+		const orig = keep.create(me, {
+			type: 'checklist',
+			title: 'Groceries',
+			items: [
+				{ text: 'Produce', checked: false, parentId: null },
+				{ text: 'Apples', checked: true, parentId: 'p1' },
+			].map((it, i) => (i === 0 ? { ...it, id: 'p1' } : it)),
+		});
+		const copy = keep.create(me, {
+			type: 'checklist',
+			title: 'Groceries (offline copy)',
+			items: orig.items.map((i) => ({ id: i.id, text: i.text, checked: i.checked, parentId: i.parentId })),
+		});
+		expect(copy.id).not.toBe(orig.id);
+		expect(copy.items).toHaveLength(2);
+		expect(copy.items[0]?.id).not.toBe(orig.items[0]?.id);
+		expect(copy.items[1]?.parentId).toBe(copy.items[0]?.id);
+		// update() keeps existing checklist item ids so typing does not lose focus
+		const updated = keep.update(me, orig.id, {
+			items: orig.items.map((i) => ({
+				id: i.id,
+				text: `${i.text}!`,
+				checked: i.checked,
+				parentId: i.parentId,
+			})),
+		});
+		expect(updated.items.map((i) => i.id)).toEqual(orig.items.map((i) => i.id));
+	});
 });

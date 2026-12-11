@@ -65,7 +65,9 @@
 				</div>
 			{/if}
 			<div class="row">
-				<button class="btn" type="button" onclick={cancel}>Cancel</button>
+				<button class="btn" type="button" onclick={cancel}
+					>{d.kind === 'confirm' && d.cancel ? d.cancel : 'Cancel'}</button
+				>
 				<!-- svelte-ignore a11y_autofocus -->
 				<button
 					class="btn primary"

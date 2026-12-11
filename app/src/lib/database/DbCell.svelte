@@ -24,12 +24,15 @@
 
 	let err = $state<string | null>(null);
 	let draft = $state<string | null>(null); // rejected text stays in the box
+	let lastAttempt = $state<{ v: unknown; typed?: string } | null>(null);
 	const shown = $derived(draft ?? (invalid ? String(value ?? '') : value == null ? '' : String(value)));
 	const opts = $derived(prop.config.options ?? []);
 	const picked = $derived(Array.isArray(value) ? (value as string[]) : []);
 
 	async function save(v: unknown, typed?: string) {
+		lastAttempt = { v, typed };
 		err = await onsave(v);
+		if (!err) lastAttempt = null;
 		draft = err && typed !== undefined ? typed : null;
 	}
 	// colour is a token name; anything else (old rows from before the schema check) falls back, never raw CSS
@@ -103,6 +106,9 @@
 			placeholder={prop.type === 'title' ? 'Untitled' : ''}
 			value={shown}
 			onchange={(e) => save(e.currentTarget.value, e.currentTarget.value)}
+			onblur={() => {
+				if (err && err !== 'Changed elsewhere' && lastAttempt) void save(lastAttempt.v, lastAttempt.typed);
+			}}
 			onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
 		/>
 		{#if prop.type === 'url' && value && !invalid}<a
@@ -117,7 +123,18 @@
 			>⚠ <span class="why">Doesn't fit this column</span>
 			<span class="sr-only">{asText('text', value)} doesn't fit the column type</span></span
 		>{/if}
-	{#if err}<div class="err" role="alert">{err}</div>{/if}
+	{#if err}<div class="err" role="alert">
+			{#if err === 'Changed elsewhere'}Changed elsewhere · <button
+					type="button"
+					class="retry"
+					onclick={() => location.reload()}>Reload</button
+				>{:else}{err}
+				{#if lastAttempt}<button
+						type="button"
+						class="retry"
+						onclick={() => lastAttempt && save(lastAttempt.v, lastAttempt.typed)}>Retry</button
+					>{/if}{/if}
+		</div>{/if}
 </div>
 
 <style>
@@ -235,6 +252,18 @@
 		align-items: center;
 		min-height: 24px;
 	}
+	.retry {
+		margin-left: 6px;
+		padding: 2px 8px;
+		min-height: 24px;
+		border: 1px solid currentColor;
+		border-radius: 6px;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
 	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
 		summary {
 			min-width: 48px;
@@ -245,6 +274,10 @@
 			min-height: 48px;
 			display: inline-grid;
 			place-items: center;
+		}
+		.retry {
+			min-width: 48px;
+			min-height: 48px;
 		}
 	}
 </style>

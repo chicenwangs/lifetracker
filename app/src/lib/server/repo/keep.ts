@@ -140,12 +140,12 @@ function mine(table: 'keep_labels' | 'keep_binders', ownerId: string, ids: strin
 
 /** checklist rules: parent must come earlier in the list (so no cycles), depth <= D-10. Client ids that aren't ours
  * (new rows, temp ids) get a fresh id; children follow their parent's new id. */
-function checkItems(items: z.infer<typeof zItem>[]): ChecklistItem[] {
+function checkItems(items: z.infer<typeof zItem>[], freshIds = false): ChecklistItem[] {
 	const out: ChecklistItem[] = [];
 	const ids = new Map<string, string>(); // client id -> stored id
 	const depth = new Map<string, number>(); // stored id -> depth
 	for (const it of items) {
-		const keep = it.id && /^kci_[0-9a-z]+$/.test(it.id) && !depth.has(it.id);
+		const keep = !freshIds && it.id && /^kci_[0-9a-z]+$/.test(it.id) && !depth.has(it.id);
 		const id = keep ? (it.id as string) : newId('kci');
 		if (it.id) ids.set(it.id, id);
 		let parentId: string | null = null;
@@ -162,9 +162,9 @@ function checkItems(items: z.infer<typeof zItem>[]): ChecklistItem[] {
 	return out;
 }
 
-function writeParts(ownerId: string, id: string, p: NoteInput) {
+function writeParts(ownerId: string, id: string, p: NoteInput, freshIds = false) {
 	if (p.items) {
-		const items = checkItems(p.items);
+		const items = checkItems(p.items, freshIds);
 		db().prepare(`DELETE FROM keep_checklist_items WHERE note_id = ?`).run(id);
 		const ins = db().prepare(`INSERT INTO keep_checklist_items (id, note_id, parent_item_id, text, checked, position) VALUES (?, ?, ?, ?, ?, ?)`); // prettier-ignore
 		items.forEach((it, i) => ins.run(it.id, id, it.parentId, it.text, it.checked ? 1 : 0, i));
@@ -190,9 +190,11 @@ function writeParts(ownerId: string, id: string, p: NoteInput) {
 } // prettier-ignore
 
 /** keep the search index in step (same transaction as the write): trash = out, archive = hidden by default */
-function reindex(ownerId: string, id: string) {
-	const n = get(ownerId, id);
-	if (n.trashed) return fts.unindex('note', id);
+export function reindex(ownerId: string, id: string) {
+	const r = db().prepare(`SELECT * FROM keep_notes WHERE id = ? AND owner_id = ?`).get(id, ownerId) as
+		NoteRow | undefined;
+	if (!r || r.deleted_at) return fts.unindex('note', id);
+	const n = hydrate([r])[0] as NoteDTO;
 	fts.index(ownerId, 'note', id, n.title, `${n.body} ${n.items.map((i) => i.text).join(' ')}`, n.archived);
 }
 
@@ -211,7 +213,7 @@ export function create(ownerId: string, p: NoteInput): NoteDTO {
 		db()
 			.prepare(`INSERT INTO keep_notes (id, owner_id, note_type, title, body, color, pinned, position, archived_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 			.run(id, ownerId, p.type ?? 'text', p.title ?? '', p.body ?? '', p.color ?? null, p.pinned ? 1 : 0, maxPos(`SELECT max(position) AS m FROM keep_notes WHERE owner_id = ?`, ownerId), p.archived ? now : null, now, now); // prettier-ignore
-		writeParts(ownerId, id, p);
+		writeParts(ownerId, id, p, true);
 		reindex(ownerId, id);
 		return get(ownerId, id);
 	});
