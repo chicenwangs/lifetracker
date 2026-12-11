@@ -376,6 +376,8 @@
 	};
 	function pressDown(e: PointerEvent) {
 		if (!editor || !editor.isEditable || e.pointerType === 'mouse') return;
+		// #592: long-pressing a database board card must not also start page block-selection (keep database block header long-press working)
+		if ((e.target as HTMLElement | null)?.closest('.board .card')) return;
 		const i = blockIndexAt(e.clientX, e.clientY);
 		if (i === null) return;
 		const ed = editor;
@@ -766,6 +768,14 @@
 	/** #545: the title's Enter / Down moves into the editor */
 	export const focus = () => editor?.commands.focus('start');
 
+	/** #611: keep table-layout:fixed while giving wide tables a readable per-column minimum inside .tableWrapper */
+	function syncTables() {
+		if (!el) return;
+		for (const t of el.querySelectorAll<HTMLTableElement>('table')) {
+			const cols = t.querySelector('tr')?.children.length ?? 0;
+			t.style.minWidth = cols > 1 ? `${cols * 80}px` : '';
+		}
+	}
 	onMount(() => {
 		revision = page.revision;
 		const ed = new Editor({
@@ -795,7 +805,11 @@
 			content: (page.doc.content.length ? page.doc : { type: 'doc', content: [{ type: 'paragraph' }] }) as Content,
 			editable: page.access !== 'view',
 			editorProps: { attributes: { 'aria-label': 'Page content', class: 'pm' } },
-			onUpdate: changed,
+			onCreate: () => requestAnimationFrame(syncTables),
+			onUpdate: () => {
+				syncTables();
+				changed();
+			},
 			onTransaction: ({ editor: e }) => {
 				inTable = e.isActive('table');
 				inCallout = e.isActive('callout');
@@ -1553,8 +1567,14 @@
 		float: left;
 		height: 0;
 	}
+	.doc :global(.tableWrapper) {
+		overflow-x: auto;
+		max-width: 100%;
+		-webkit-overflow-scrolling: touch;
+	}
 	.doc :global(table) {
 		border-collapse: collapse;
+		table-layout: fixed;
 		width: 100%;
 		margin: 8px 0;
 		font-size: 14px;
@@ -1566,6 +1586,7 @@
 		min-width: 60px;
 		vertical-align: top;
 		text-align: left;
+		overflow-wrap: anywhere;
 	}
 	.doc :global(th) {
 		background: var(--ground);
