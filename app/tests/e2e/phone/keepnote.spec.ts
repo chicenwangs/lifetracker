@@ -109,3 +109,70 @@ test('checklist row: grip is a named button; tap → Move down / Indent; Back cl
 	await sheet.getByRole('button', { name: 'Indent' }).click();
 	await expect(dlg.locator('li').nth(1)).toHaveCSS('padding-left', '22px');
 });
+
+// #616 #617: unfocused checklist row has no hit-testable x, item text has full width, and deleting offers Undo
+test('checklist row: unfocused right side does not delete, input has room, delete offers Undo (#616 #617)', async () => {
+	const title = `Chk ${test.info().project.name}`;
+	await page.evaluate(async (t) => {
+		await fetch('/api/keep/notes', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				title: t,
+				type: 'checklist',
+				items: ['Milk', 'Bread'].map((text) => ({ text, checked: false, parentId: null })),
+			}),
+		});
+	}, title);
+	await page.goto('/keep');
+	await page.locator('article.note', { hasText: title }).getByText(title).click();
+	const dlg = page.getByRole('dialog', { name: title, exact: true });
+	const firstInput = dlg.getByPlaceholder('List item').first();
+	const box = (await firstInput.boundingBox())!;
+	expect(box.width).toBeGreaterThan(150);
+	// blur everything and tap the right edge of the first row: must not delete
+	await dlg.getByRole('button', { name: 'Pin' }).focus();
+	await page.mouse.click(box.x + box.width - 10, box.y + box.height / 2);
+	await expect(dlg.getByPlaceholder('List item')).toHaveCount(2);
+	// focus row -> x appears -> delete -> Undo restores it
+	await firstInput.focus();
+	await dlg.getByRole('button', { name: 'Delete Milk' }).click();
+	await expect(dlg.getByPlaceholder('List item')).toHaveCount(1);
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(dlg.getByPlaceholder('List item')).toHaveCount(2);
+});
+
+// #618: an open note menu sheet must never be covered by an active Keep toast (portrait + landscape)
+test('note menu buttons are never covered by an active toast (#618)', async () => {
+	const title = `MenuToast ${test.info().project.name}`;
+	await page.evaluate(async (t) => {
+		await fetch('/api/keep/notes', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				title: t,
+				type: 'checklist',
+				items: ['Alpha', 'Beta'].map((text) => ({ text, checked: false, parentId: null })),
+			}),
+		});
+	}, title);
+	await page.goto('/keep');
+	await page.locator('article.note', { hasText: title }).getByText(title).click();
+	const dlg = page.getByRole('dialog', { name: title, exact: true });
+	await dlg.getByPlaceholder('List item').first().focus();
+	await dlg.getByRole('button', { name: 'Delete Alpha' }).click();
+	const toast = page.locator('.toast');
+	await expect(toast).toBeVisible();
+	await dlg.getByRole('button', { name: 'Note menu' }).click();
+	const menu = page.getByRole('dialog', { name: `Actions for ${title}` });
+	await expect(menu).toBeVisible();
+	const archive = menu.getByRole('button', { name: 'Archive', exact: true });
+	await expect(archive).toBeVisible();
+	const tb = (await toast.boundingBox())!;
+	const ab = (await archive.boundingBox())!;
+	const overlaps =
+		tb.x < ab.x + ab.width && tb.x + tb.width > ab.x && tb.y < ab.y + ab.height && tb.y + tb.height > ab.y;
+	expect(overlaps).toBe(false);
+	await page.goBack();
+	await page.goBack();
+});

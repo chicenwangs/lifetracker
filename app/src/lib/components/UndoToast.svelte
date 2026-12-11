@@ -232,6 +232,23 @@
 			transform: none;
 			bottom: calc(76px + env(safe-area-inset-bottom));
 		}
+		/* #618: in portrait phone, lift toast 8 px above the Keep note composer's measured bottom bar / Speak button;
+		   ignored while a BottomSheet (note menu) is open so html[data-sheet] keeps full control */
+		:global(html:not([data-sheet])[data-keep-note]) .wrap {
+			bottom: min(calc(var(--keep-bot, 76px) + 8px), calc(100dvh - 64px));
+		}
+		/* #618: in phone landscape, center a narrower toast at the bottom so the right-side Speak button stays exposed */
+		@media (pointer: coarse) and (max-height: 500px) {
+			.wrap,
+			:global(html:not([data-sheet])[data-keep-note]) .wrap {
+				left: 50%;
+				right: auto;
+				bottom: calc(76px + env(safe-area-inset-bottom));
+				transform: translateX(-50%);
+				width: max-content;
+				max-width: min(360px, calc(100vw - 16px));
+			}
+		}
 		/* O-10 / D-V4-17: an open BottomSheet publishes its height; the phone sheet is flush to the
 		   viewport bottom, so its top edge is (100dvh - height) and the toast sits 8 px above it, never
 		   covering the sheet's button row. A 92 dvh sheet (phone landscape) leaves too little room, so
@@ -244,6 +261,13 @@
 			min-height: 48px;
 			padding: 4px 4px 4px 16px;
 			font-size: 14px;
+		}
+		/* #609: reminder snackbar wraps its actions below the title so the title gets full width */
+		.toast:has(.acts) {
+			flex-wrap: wrap;
+		}
+		.toast:has(.acts) .open {
+			flex: 1 1 calc(100% - 56px);
 		}
 		.toast > span,
 		.open {

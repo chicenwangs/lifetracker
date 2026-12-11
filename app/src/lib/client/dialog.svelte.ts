@@ -3,7 +3,14 @@
 export type RepeatScope = 'this' | 'following' | 'all';
 
 export type Ask =
-	| { kind: 'confirm'; text: string; ok: string; danger: boolean; done: (v: boolean) => void }
+	| {
+			kind: 'confirm';
+			text: string;
+			ok: string;
+			cancel?: string;
+			danger: boolean;
+			done: (v: boolean) => void;
+	  }
 	| {
 			kind: 'text';
 			text: string;
@@ -36,12 +43,13 @@ function open(a: Ask) {
 }
 
 /** true = the user chose `ok`. `danger` paints it red (deletes). */
-export function askConfirm(text: string, opts: { ok?: string; danger?: boolean } = {}) {
+export function askConfirm(text: string, opts: { ok?: string; cancel?: string; danger?: boolean } = {}) {
 	return new Promise<boolean>((done) =>
 		open({
 			kind: 'confirm',
 			text,
 			ok: opts.ok ?? 'OK',
+			cancel: opts.cancel,
 			danger: opts.danger ?? false,
 			done: (v) => done(!!v),
 		}),

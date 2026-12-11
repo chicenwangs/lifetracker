@@ -206,6 +206,17 @@
 	}
 	/* phone: 48 dp (G5) */
 	@media (max-width: 699px), (pointer: coarse) and (max-height: 500px) {
+		.head {
+			flex-wrap: wrap;
+		}
+		.t {
+			flex-wrap: wrap;
+		}
+		.title {
+			white-space: normal;
+			overflow: visible;
+			overflow-wrap: anywhere;
+		}
 		.toggle,
 		.all,
 		.t,

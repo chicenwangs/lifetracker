@@ -17,11 +17,12 @@
 	} from '$lib/client/mobile.svelte';
 	import { buzz } from '$lib/client/haptics';
 	import { showError, showToast } from '$lib/client/toast.svelte';
+	import { undoLast } from '$lib/client/undo.svelte';
 	import { createFromTemplate, createPage, createStarter } from '$lib/client/newPage';
 	import { raiseShield } from '$lib/client/tapShield';
 	import { parseQuickAdd } from '$lib/quickadd';
 	import { STARTERS, type StarterKind } from '$lib/starters';
-	import { nowLocalMinutes, todayLocal } from '$lib/time';
+	import { nowLocalMinutes, prettyDate, todayLocal } from '$lib/time';
 	import type { PageNode } from '$lib/types';
 	import BottomSheet from './BottomSheet.svelte';
 	import CommandInput from './CommandInput.svelte';
@@ -97,14 +98,22 @@
 		if (!parsed.ok) return void (problem = (parsed.problems[0] ?? '').replace(/`/g, ''));
 		busy = true;
 		try {
-			const r = await post<{ warnings?: string[] }>('/api/quickadd', {
+			const r = await post<{ warnings?: string[]; undo?: { id: string } }>('/api/quickadd', {
 				text: addSheet.text,
 				day: addSheet.day ?? undefined,
 			});
 			buzz('success');
-			showToast(`Added "${parsed.title}"` + (r.warnings?.length ? ` · ${r.warnings.join(' · ')}` : ''), {
-				ms: r.warnings?.length ? 8000 : undefined,
-			});
+			const when = [parsed.date ? prettyDate(parsed.date) : '', parsed.time].filter(Boolean).join(' · ');
+			const undoId = r.undo?.id;
+			showToast(
+				`Added "${parsed.title}"` +
+					(when ? ` · ${when}` : '') +
+					(r.warnings?.length ? ` · ${r.warnings.join(' · ')}` : ''),
+				{
+					ms: r.warnings?.length ? 8000 : undefined,
+					undo: undoId ? () => void undoLast(undoId) : undefined,
+				},
+			);
 			addSheet.text = ''; // batch add: sheet stays open
 			if (!addSheet.prefilled) clearDraft(PLAN_DRAFT);
 			problem = '';
