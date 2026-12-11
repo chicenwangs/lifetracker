@@ -10,7 +10,7 @@
 	import BottomSheet from './BottomSheet.svelte';
 	import { page } from '$app/state';
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { get, patch, post } from '$lib/client/api';
+	import { apiFetch, get, patch, post } from '$lib/client/api';
 	import { isPhone } from '$lib/client/phone';
 	import { dropQueued, enqueue, isOffline, noteQueued, queuedNewNotes } from '$lib/client/offline';
 	import {
@@ -22,7 +22,8 @@
 		stopDictation,
 	} from '$lib/client/speech';
 	import { showError, showToast } from '$lib/client/toast.svelte';
-	import type { BinderDTO, ChecklistItem, LabelDTO, NoteDTO } from '$lib/types';
+	import { undoLast } from '$lib/client/undo.svelte';
+	import type { BinderDTO, ChecklistItem, LabelDTO, NoteDTO, UndoRef } from '$lib/types';
 	import { uid } from '$lib/client/uid';
 
 	let {
@@ -543,20 +544,38 @@
 		await flush();
 		if (!id) return onclose();
 		try {
-			await patch(`/api/keep/notes/${id}`, p);
+			const r = await patch<{ note: NoteDTO; undo?: UndoRef }>(`/api/keep/notes/${id}`, p);
 			if (p.trashed) {
 				deleted = true;
 				dirty = false;
 			}
 			const nid = id;
+			const opp = {
+				...('archived' in p ? { archived: !p.archived } : {}),
+				...('trashed' in p ? { trashed: !p.trashed } : {}),
+			};
 			showToast(msg, {
 				undo: async () => {
+					if (r.undo) {
+						let conflicted = false;
+						if (await undoLast(r.undo.id, { onConflict: () => (conflicted = true) })) {
+							onchanged();
+							return;
+						}
+						if (!conflicted) return;
+					}
 					// the opposite of each field sent (#211: Unarchive sends archived:false, its Undo archives again)
-					await patch(`/api/keep/notes/${nid}`, {
-						...('archived' in p ? { archived: !p.archived } : {}),
-						...('trashed' in p ? { trashed: !p.trashed } : {}),
-					});
-					onchanged();
+					try {
+						await apiFetch(
+							'PATCH',
+							`/api/keep/notes/${nid}`,
+							opp,
+							r.undo ? { 'x-undo-retire': r.undo.id } : undefined,
+						);
+						onchanged();
+					} catch (e) {
+						showError(e);
+					}
 				},
 			});
 			onchanged();

@@ -9,8 +9,9 @@
 	import { goto } from '$app/navigation';
 	import { del, get, patch, post, ApiError, isNoReply, NO_REPLY } from '$lib/client/api';
 	import { showError, showToast } from '$lib/client/toast.svelte';
+	import { undoLast } from '$lib/client/undo.svelte';
 	import { asText, boardDefaults, cardDefaults, dateProps, NO_VALUE_OPS, OP_LABEL, OPTION_COLORS, OPS, PROP_TYPES, type Filter, type PropType, type ViewConfig } from '$lib/dbvalues'; // prettier-ignore
-	import type { DatabaseDTO, DbProp, DbRow } from '$lib/types';
+	import type { DatabaseDTO, DbProp, DbRow, UndoRef } from '$lib/types';
 	import BoardView from './BoardView.svelte';
 	import CalendarView from './CalendarView.svelte';
 	import DbCell from './DbCell.svelte';
@@ -358,7 +359,18 @@
 			}))
 		)
 			return;
-		void run(() => del(`/api/database-records/${r.id}`));
+		void run(async () => {
+			const res = await del<{ ok: true; undo?: UndoRef }>(`/api/database-records/${r.id}`);
+			const u = res.undo;
+			// #542: restore via server undo journal (exact id, position, raw values, and un-trashed page)
+			showToast('Row deleted', {
+				undo: u
+					? async () => {
+							if (await undoLast(u.id)) await load();
+						}
+					: undefined,
+			});
+		});
 	}
 	const toggle = (p: typeof panel) => (panel = panel === p ? null : p);
 </script>

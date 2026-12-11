@@ -1,8 +1,8 @@
 // Ctrl+Z / Cmd+Z = undo my newest action (server journal). Inside a text field, the field's own undo wins.
-import { post } from './api';
+import { ApiError, post } from './api';
 import { calendarChanged } from './bus.svelte';
 import { invalidateAll } from './refresh';
-import { showError } from './toast.svelte';
+import { closeToast, showError } from './toast.svelte';
 
 /** centre "Undid: …" note (FEATURES §3: centre, 5 s, newest replaces old, never blocks clicks) */
 export const undid = $state<{ text: string; id: number }>({ text: '', id: 0 });
@@ -17,7 +17,7 @@ function note(label: string) {
 
 let busy = false;
 /** undo the newest action, or a given one (toast Undo buttons pass the id the API returned) */
-export async function undoLast(id?: string): Promise<boolean> {
+export async function undoLast(id?: string, opts?: { onConflict?: () => void }): Promise<boolean> {
 	if (busy) return false;
 	busy = true;
 	try {
@@ -26,6 +26,10 @@ export async function undoLast(id?: string): Promise<boolean> {
 		calendarChanged();
 		return true;
 	} catch (e) {
+		if (opts?.onConflict && e instanceof ApiError && e.status === 409) {
+			opts.onConflict();
+			return false;
+		}
 		showError(e);
 		return false;
 	} finally {
@@ -44,6 +48,8 @@ export function onUndoKey(e: KeyboardEvent) {
 	if (typing(e.target)) return; // native / editor undo
 	e.preventDefault();
 	void undoLast().then((ok) => {
-		if (ok) void invalidateAll();
+		if (!ok) return;
+		closeToast();
+		void invalidateAll();
 	});
 }
